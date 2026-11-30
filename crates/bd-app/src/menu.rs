@@ -69,6 +69,7 @@ pub fn entries(shared: &Shared) -> Vec<Entry> {
         State::Listening if status.voice => item(format!("Go to sleep   ({hotkey})"), Some(Act::Toggle)),
         State::Asleep => item(format!("Wake up   ({hotkey})"), Some(Act::Toggle)),
         State::MicOff => item("Microphone off", None),
+        State::Reconnecting if status.since.is_some() => item(format!("Go to sleep   ({hotkey})"), Some(Act::Toggle)),
         State::Reconnecting => item("Microphone reconnecting\u{2026} try now", Some(Act::Toggle)),
         State::Listening => item(format!("Stop dictating   ({hotkey})"), Some(Act::Toggle)),
         State::NeedsYou if status.detail.starts_with("Can't type") => item("Start dictating", None),
