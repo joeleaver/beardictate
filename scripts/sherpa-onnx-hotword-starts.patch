@@ -8,7 +8,7 @@ before and after the spoken one ("Claude Claude Claude"), and one cut short
 crates/bd-asr/tests/hotwords.rs.
 
 diff --git a/sherpa-onnx/csrc/online-transducer-modified-beam-search-nemo-decoder.cc b/sherpa-onnx/csrc/online-transducer-modified-beam-search-nemo-decoder.cc
-index 9cf71bf..5422733 100644
+index 9cf71bf..52eba74 100644
 --- a/sherpa-onnx/csrc/online-transducer-modified-beam-search-nemo-decoder.cc
 +++ b/sherpa-onnx/csrc/online-transducer-modified-beam-search-nemo-decoder.cc
 @@ -7,6 +7,7 @@
@@ -19,14 +19,16 @@ index 9cf71bf..5422733 100644
  #include <unordered_map>
  #include <utility>
  #include <vector>
-@@ -45,6 +46,58 @@ Ort::Value BuildDecoderInput(int32_t token, OrtAllocator *allocator) {
+@@ -45,6 +46,60 @@ Ort::Value BuildDecoderInput(int32_t token, OrtAllocator *allocator) {
    return decoder_input;
  }
  
 +// Advances `state` by a token. A token that would start a hotword while blank
-+// (less the blank penalty) is the best token without the boost starts nothing: it earns no boost (only the
-+// refund of the unfinished hotword it breaks off, if any) and the state goes
-+// back to the root. A hotword already started goes on as usual.
++// (less the blank penalty) is the best token without the boost starts nothing:
++// it earns no boost (only the refund of the unfinished hotword it breaks off,
++// if any) and the state goes back to the root. A token that goes on from
++// `state` itself is never refused; one that only completes a one-token hotword
++// through a fail link is treated as a start.
 +//
 +// Boosting says which word was spoken, not whether one was. Every token of a
 +// hotword earns the boost (a five-token word at 2.75: 13.75), which pays for
@@ -78,7 +80,7 @@ index 9cf71bf..5422733 100644
  void DecodeOne(const float *encoder_out, int32_t num_rows, int32_t num_cols,
                 OnlineTransducerNeMoModel *model, int32_t max_active_paths,
                 float blank_penalty, OnlineStream *s) {
-@@ -154,8 +207,15 @@ void DecodeOne(const float *encoder_out, int32_t num_rows, int32_t num_cols,
+@@ -154,8 +209,15 @@ void DecodeOne(const float *encoder_out, int32_t num_rows, int32_t num_cols,
        // only: the original values are restored right after, so path scores
        // and ys_probs stay purely acoustic and the context-graph score is
        // added exactly once via ForwardOneStep().
@@ -95,7 +97,7 @@ index 9cf71bf..5422733 100644
          for (const auto &pair : c.hyp.context_state->next) {
            int32_t token_id = pair.first;
            if (token_id >= 0 && token_id < vocab_size) {
-@@ -204,11 +264,11 @@ void DecodeOne(const float *encoder_out, int32_t num_rows, int32_t num_cols,
+@@ -204,11 +266,11 @@ void DecodeOne(const float *encoder_out, int32_t num_rows, int32_t num_cols,
            nc.num_symbols = c.num_symbols + 1;
  
            if (context_graph != nullptr) {
@@ -112,7 +114,7 @@ index 9cf71bf..5422733 100644
            }
          }
  
-@@ -219,9 +279,12 @@ void DecodeOne(const float *encoder_out, int32_t num_rows, int32_t num_cols,
+@@ -219,9 +281,13 @@ void DecodeOne(const float *encoder_out, int32_t num_rows, int32_t num_cols,
  
      // Recombine candidates that have an identical token sequence at the
      // same frame with the same per-frame symbol count, keeping only the
@@ -123,12 +125,13 @@ index 9cf71bf..5422733 100644
 +    // identical, a deterministic function of the emitted tokens. Their
 +    // context states may not be (a hotword starts or not by what its first
 +    // frame favored); each comes with the boost its own score has, so the
-+    // refunds stay right. Keeping the states apart was measured: fewer
-+    // names were found. Without recombination, the beam fills up with
++    // refunds stay right. Keeping the states apart was measured and found one
++    // invented name fewer of 88 at boosts 2 to 2.75 (the same at 3), and
++    // nothing more. Without recombination, the beam fills up with
      // alignments of one and the same token sequence, and paths that emit
      // tokens in low-confidence regions get pruned in favor of blank-only
      // paths, which causes deletions on long audio. Keeping the maximum
-@@ -278,12 +341,12 @@ void DecodeOne(const float *encoder_out, int32_t num_rows, int32_t num_cols,
+@@ -278,12 +344,12 @@ void DecodeOne(const float *encoder_out, int32_t num_rows, int32_t num_cols,
      hyps.Add(std::move(c.hyp));
    }
  

@@ -54,7 +54,7 @@ live: repeats at boost 2.75 41 → 1, at 2 15 → 1 (the one left is a clip
 where the name really was said several times), clips where "Claude" was
 found 83 → 84 and 76 → 83. Cost, at 2.75 only: of 20 clips of the name
 alone, found in 13 → 9 (9 → 9 at 2). On TTS with a known script,
-too many "Claude"s in 16 of 40 → 0, invented names found
+too many "Claude"s in 16 of 40 → 0, invented names found (of 88)
 49 → 49 (at 2: 42 → 41; at 3: 51 → 50). Stutters
 ("I I I", "very very") are unchanged: they don't come from the boost. The
 blank penalty (1.0, from Parakeet) raises the repeats but isn't the cause,
