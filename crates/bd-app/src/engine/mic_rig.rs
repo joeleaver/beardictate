@@ -140,9 +140,10 @@ impl Rig {
         rig
     }
 
-    /// Handles whatever audio and pipeline events are waiting.
+    /// Handles whatever audio and pipeline events are waiting: never many,
+    /// unless handling them makes more.
     pub fn pump(&mut self) {
-        loop {
+        for _ in 0..10_000 {
             let audio = self.w.capture.as_ref().and_then(|c| c.events().try_recv().ok());
             let event = self.w.pipeline.as_ref().and_then(|p| p.events().try_recv().ok());
             if audio.is_none() && event.is_none() {
@@ -155,6 +156,7 @@ impl Rig {
                 self.w.on_pipeline(e);
             }
         }
+        panic!("events keep coming: still {:?}", self.state());
     }
 
     /// Gives the pipeline's threads time to answer, then handles it.

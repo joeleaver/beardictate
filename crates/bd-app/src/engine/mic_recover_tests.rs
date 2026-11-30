@@ -1,6 +1,8 @@
 //! The microphone lost while always listening: one episode until audio
 //! arrives again, and the chosen microphone before the default one.
 
+use std::time::Duration;
+
 use super::mic_recover::RECONNECTING;
 use super::mic_rig::{BUILT_IN, ROOM, Rig, SPEECH, USB, devices_opened, gaps, loaded, settings};
 use super::State;
@@ -275,10 +277,10 @@ fn a_wake_from_before_the_loss_is_not_shown() {
     rig.w.voice_toggle();
     let from = rig.published();
     fake::last().lose();
-    while rig.w.recover.is_none() {
-        let e = rig.w.capture.as_ref().unwrap().events().recv().unwrap();
-        rig.w.on_audio(e);
-    }
+    // Only the microphone's event, not the pipeline's.
+    let e = rig.w.capture.as_ref().unwrap().events().recv_timeout(Duration::from_secs(5)).unwrap();
+    rig.w.on_audio(e);
+    assert!(rig.w.recover.is_some());
     rig.settle();
     reconnecting_since(&rig, from);
 }
