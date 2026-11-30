@@ -120,7 +120,10 @@ pub fn settings(microphone: &str) -> Settings {
 impl Rig {
     /// The models just loaded, with the microphone opened (or tried).
     pub fn new(microphone: &str) -> Rig {
-        let settings = settings(microphone);
+        Rig::with(settings(microphone))
+    }
+
+    pub fn with(settings: Settings) -> Rig {
         let (type_text, typed) = unbounded();
         let (reports, injected) = unbounded();
         let (to_self, commands) = unbounded();

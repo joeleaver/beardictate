@@ -89,12 +89,13 @@ impl<U: Ui> Worker<U> {
     }
 
     /// Opens and starts the microphone for always listening; audio hasn't
-    /// come from it yet.
-    pub(super) fn start_stream(&mut self, fall_back: bool) -> Result<()> {
-        self.open_mic(fall_back)?;
+    /// come from it yet. An error comes with the stream, when it opened but
+    /// didn't start.
+    pub(super) fn start_stream(&mut self, fall_back: bool) -> Result<(), (anyhow::Error, Option<Stream>)> {
+        self.open_mic(fall_back).map_err(|e| (e, None))?;
         if let Err(e) = self.capture.as_mut().expect("opened above").start().context("starting the microphone") {
-            self.close_mic();
-            return Err(e);
+            let stream = self.close_mic();
+            return Err((e, stream));
         }
         self.last_chunk = clock::now();
         Ok(())

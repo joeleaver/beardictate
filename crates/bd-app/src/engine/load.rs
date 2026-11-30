@@ -136,7 +136,7 @@ pub(super) fn cleanup_label(settings: &Settings) -> Option<String> {
 impl<U: Ui> Worker<U> {
     pub(super) fn start_load(&mut self) {
         self.reload_when_idle = false;
-        self.wake_after_load = self.standby && self.listening_since.is_some();
+        self.note_wake_after_load();
         self.load_error = None;
         let name = cleanup_label(&self.settings);
         self.loading_detail = match (self.cleanup_name.is_empty(), name) {
@@ -163,6 +163,14 @@ impl<U: Ui> Worker<U> {
         self.publish();
     }
 
+    /// Awake when a load starts, it's woken after. A load restarted before
+    /// its end changes nothing: it's still to be woken, or not.
+    pub(super) fn note_wake_after_load(&mut self) {
+        if self.pipeline.is_some() {
+            self.wake_after_load = self.standby && self.listening_since.is_some();
+        }
+    }
+
     pub(super) fn on_loaded(&mut self, loaded: Result<Loaded, String>) {
         self.loading = None;
         if std::mem::take(&mut self.reload_after_load) {
@@ -184,7 +192,7 @@ impl<U: Ui> Worker<U> {
                     self.record_mic(true);
                 }
                 if self.wants_standby() {
-                    let wake = starting || std::mem::take(&mut self.wake_after_load);
+                    let wake = std::mem::take(&mut self.wake_after_load) || starting;
                     self.stand_by(wake);
                 } else if starting
                     && !self.settings.voice_wake

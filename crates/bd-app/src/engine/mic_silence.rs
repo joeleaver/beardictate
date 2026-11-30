@@ -188,10 +188,11 @@ impl<U: Ui> Worker<U> {
     /// won't open, it's gone (`mic_recover.rs` keeps trying).
     pub(super) fn reopen_silent(&mut self) {
         let awake = self.listening_since.is_some();
-        self.close_mic();
         // Windows may be resetting it: not the default input if it's missing
-        // just now (mic_recover.rs).
-        if let Err(e) = self.open_standby(false) {
+        // just now (mic_recover.rs). The default already, it stays so.
+        let fall_back = self.stream.as_ref().is_some_and(|s| s.fell_back);
+        self.close_mic();
+        if let Err(e) = self.open_standby(fall_back) {
             tracing::warn!("reopening the silent microphone: {e:#}");
             self.lose_mic_as(Why::Silent, awake, error_code(&e));
         }

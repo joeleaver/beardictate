@@ -35,6 +35,11 @@ impl Opened {
         let _ = self.tx.send(CaptureEvent::Chunk(chunk));
     }
 
+    /// The stream has stopped, as asked.
+    pub fn stopped(&self) {
+        let _ = self.tx.send(CaptureEvent::Stopped { dropped_frames: 0 });
+    }
+
     /// The device goes away, as Windows reports it.
     pub fn lose(&self) {
         self.alive.store(false, Ordering::Relaxed);

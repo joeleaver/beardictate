@@ -81,7 +81,7 @@ impl<U: Ui> Worker<U> {
     /// Opens and starts the microphone for always listening; `fall_back`: on
     /// the default input when the chosen one is missing.
     pub(super) fn open_standby(&mut self, fall_back: bool) -> anyhow::Result<()> {
-        self.start_stream(fall_back)?;
+        self.start_stream(fall_back).map_err(|(e, _)| e)?;
         self.standby = true;
         Ok(())
     }
@@ -137,15 +137,17 @@ impl<U: Ui> Worker<U> {
     /// Always listening or the microphone switched in the settings. Turning
     /// the microphone on starts dictating straight away.
     pub(super) fn switch_mic(&mut self, was_on: bool) {
+        if !self.standby && self.listening_since.is_some() {
+            // Hotkey dictation in progress: it ends with its mode, whether
+            // the new one carries on or has the microphone off.
+            self.stop();
+        }
         if self.wants_standby() {
             let wake = !was_on && self.settings.microphone_on;
-            if !self.standby && self.listening_since.is_some() {
-                // Hotkey dictation in progress: carry on under the new mode.
-                self.stop();
-            }
             self.stand_by(wake);
         } else {
             self.stop_reconnecting();
+            self.wake_after_load = false;
             self.silence.reset();
             self.leave_standby();
         }

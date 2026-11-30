@@ -222,6 +222,68 @@ fn the_hotkeys_try_that_brings_nothing_does_not_wake_it_later() {
 }
 
 #[test]
+fn a_replaced_tries_wake_goes_with_it() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.ticks(120);
+    rig.tick_while(|w| w.capture.is_some());
+    rig.w.voice_toggle();
+    rig.tick();
+    // Pressed again, with the microphone now missing.
+    fake::devices(&[], None);
+    rig.w.voice_toggle();
+    assert!(rig.w.capture.is_none());
+    fake::devices(&[USB], Some(BUILT_IN));
+    rig.tick_while(|w| w.capture.is_none());
+    fake::last().send(ROOM);
+    rig.until(State::Asleep);
+    rig.settle();
+    assert_eq!(rig.state(), State::Asleep);
+}
+
+#[test]
+fn always_listening_with_the_microphone_off_ends_a_hotkey_dictation() {
+    fake::devices(&[USB], Some(BUILT_IN));
+    let mut hotkey = settings(USB);
+    hotkey.voice_wake = false;
+    let mut rig = Rig::with(hotkey);
+    rig.until(State::Listening);
+    rig.w.apply(off(settings(USB)));
+    assert!(rig.w.listening_since.is_none());
+    fake::last().stopped();
+    rig.settle();
+    assert_eq!(rig.state(), State::MicOff);
+    assert!(!rig.w.busy(), "not left finishing");
+}
+
+#[test]
+fn a_restarted_load_still_wakes_it() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.tick();
+    rig.w.pipeline = None;
+    fake::last().send(ROOM);
+    rig.pump();
+    assert!(rig.w.wake_after_load);
+    // What starting a load does first; the load itself needs the models.
+    rig.w.note_wake_after_load();
+    rig.w.on_loaded(Ok(loaded(&settings(USB))));
+    rig.until(State::Listening);
+}
+
+#[test]
+fn a_reload_waits_for_what_was_said_to_finish() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.w.reload_when_idle = true;
+    rig.w.on_pipeline(bd_pipeline::Event::Slept);
+    assert!(rig.w.pipeline.is_some(), "still cleaning");
+    rig.w.reload_when_idle = false;
+    rig.settle();
+    assert!(!rig.w.busy());
+}
+
+#[test]
 fn the_hotkey_says_when_there_is_no_microphone() {
     let mut rig = Rig::awake();
     fake::devices(&[], None);
@@ -446,6 +508,22 @@ fn another_microphone_chosen_meanwhile_is_opened_at_once() {
     fake::last().send(ROOM);
     rig.until(State::Listening);
     assert_eq!(states("mic_back").len(), 1);
+}
+
+#[test]
+fn a_silent_fallback_is_reopened_on_the_default() {
+    let mut rig = Rig::awake();
+    fake::devices(&[], Some(BUILT_IN));
+    rig.lose();
+    rig.tick_while(|w| w.capture.is_none());
+    for _ in 0..12 {
+        fake::last().send(0.0);
+        rig.pump();
+        rig.tick();
+    }
+    assert!(devices_opened()[1..].iter().all(|d| d == BUILT_IN));
+    assert!(devices_opened().len() >= 3, "reopened: {:?}", devices_opened());
+    assert_eq!(states("mic_reconnecting").len(), 1, "not lost again");
 }
 
 // ---- what telemetry says ------------------------------------------------

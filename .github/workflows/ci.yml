@@ -48,6 +48,9 @@ jobs:
       LLAMA_STATIC_CRT: "0"
       RUSTFLAGS: -C target-feature=-crt-static
       FEATURES: bd-app/vulkan-dl,bd-cli/vulkan-dl
+      # bd-app's own, with the releases' telemetry (docs/telemetry.md): its
+      # system code is only in alpha builds.
+      ALPHA_FEATURES: vulkan-dl,alpha
       # ggml-vulkan needs the SDK's headers, vulkan-1.lib and glslc to build;
       # the same version as the Linux headers releases are cross-built with.
       VULKAN_SDK_VERSION: 1.4.341.1
@@ -98,7 +101,7 @@ jobs:
 
       # Releases are alpha builds, whose telemetry has Windows code of its own.
       - name: Clippy (alpha telemetry)
-        run: cargo clippy -p bd-app --all-targets --locked --features ${{ env.FEATURES }},bd-app/alpha -- -D warnings
+        run: cargo clippy -p bd-app --all-targets --locked --features ${{ env.ALPHA_FEATURES }} -- -D warnings
 
       # Cargo's messages say where llama.cpp's build put its DLLs
       # (scripts/llama-out-dir.ps1); the steps below and the package read them.
@@ -147,10 +150,10 @@ jobs:
       - name: Test (alpha telemetry)
         shell: pwsh
         run: |
-          cargo test -p bd-app --release --locked --features "$env:FEATURES,bd-app/alpha" --no-run --message-format=json-render-diagnostics > C:\t\alpha-messages.jsonl
+          cargo test -p bd-app --release --locked --features $env:ALPHA_FEATURES --no-run --message-format=json-render-diagnostics > C:\t\alpha-messages.jsonl
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & scripts/dlls-beside-executables.ps1 C:\t\alpha-messages.jsonl C:\t\release
-          cargo test -p bd-app --release --locked --features "$env:FEATURES,bd-app/alpha" telemetry
+          cargo test -p bd-app --release --locked --features $env:ALPHA_FEATURES telemetry
 
       - name: Transcribe the test wav with bd
         run: C:\t\release\bd.exe file "%BD_MODELS_DIR%\test_wavs\en.wav" --cleanup off
@@ -189,6 +192,9 @@ jobs:
       # CPU cleanup here (Windows builds the Vulkan backend); PipeWire capture
       # and Nemotron's hotwords, as the release does.
       FEATURES: bd-app/pipewire,bd-app/nemotron-hotwords,bd-cli/nemotron-hotwords
+      # bd-app's own, with the releases' telemetry (docs/telemetry.md): its
+      # system code is only in alpha builds.
+      ALPHA_FEATURES: pipewire,nemotron-hotwords,alpha
     steps:
       - uses: actions/checkout@v4
 
@@ -229,7 +235,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked --features ${{ env.FEATURES }} -- -D warnings
 
       - name: Clippy (alpha telemetry)
-        run: cargo clippy -p bd-app --all-targets --locked --features ${{ env.FEATURES }},bd-app/alpha -- -D warnings
+        run: cargo clippy -p bd-app --all-targets --locked --features ${{ env.ALPHA_FEATURES }} -- -D warnings
 
       - name: Build
         run: cargo build --workspace --release --locked --features ${{ env.FEATURES }}
@@ -245,7 +251,7 @@ jobs:
         run: cargo test --workspace --release --locked --features ${{ env.FEATURES }}
 
       - name: Test (alpha telemetry)
-        run: cargo test -p bd-app --release --locked --features ${{ env.FEATURES }},bd-app/alpha telemetry
+        run: cargo test -p bd-app --release --locked --features ${{ env.ALPHA_FEATURES }} telemetry
 
       # Beam search with hotwords: the stock library would exit here.
       - name: Transcribe the test wav with bd and a hotword

@@ -75,7 +75,8 @@ impl<U: Ui> Worker<U> {
                 self.settle_pauses();
                 self.listening_since = None;
                 self.last_dictation = Some(Instant::now());
-                if self.reload_when_idle {
+                // Not before what's still being finished is (`SessionEnded`).
+                if self.reload_when_idle && !self.cleaning {
                     self.start_load();
                     return;
                 }

@@ -27,6 +27,7 @@
 //! too, as it changes when the microphone returns. So a missing choice is
 //! looked for for [`WAIT_FOR_CHOSEN`] before the default is opened.
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use bd_audio::AudioError;
@@ -68,7 +69,7 @@ fn retry_delay(failures: u32) -> Duration {
 }
 
 /// Whether the `n`th try of an episode is sent: the first 20, then every
-/// 20th (one that came out differently always is).
+/// 20th (one that came out as none did before always is).
 fn sent(n: u32) -> bool {
     n <= 20 || n.is_multiple_of(20)
 }
@@ -119,8 +120,8 @@ pub(super) struct Recover {
     chosen_first: bool,
     /// Since when the chosen microphone has been missing.
     missing_since: Option<Instant>,
-    /// How the last try came out (its result, code and device).
-    last: Option<(&'static str, Option<String>, Option<String>)>,
+    /// How its tries have come out (result, code and device).
+    outcomes: BTreeSet<(&'static str, Option<String>, Option<String>)>,
 }
 
 impl Recover {
@@ -137,7 +138,7 @@ impl Recover {
             why,
             chosen_first: why != Why::OpenFailed,
             missing_since: None,
-            last: None,
+            outcomes: BTreeSet::new(),
         }
     }
 
@@ -151,17 +152,18 @@ impl Recover {
     }
 
     /// Sends how a try came out: `stream`, if it opened; `error`, if it
-    /// didn't.
+    /// didn't open or start.
     fn note_try(&mut self, result: &'static str, stream: Option<&Stream>, error: Option<&anyhow::Error>) {
-        let code = stream.map_or_else(|| error.and_then(error_code), |s| s.code.clone());
+        let code = error.and_then(error_code).or_else(|| stream.and_then(|s| s.code.clone()));
         let outcome = (result, code.clone(), stream.map(|s| s.device.clone()));
-        let changed = self.last.as_ref() != Some(&outcome);
-        if !changed && !sent(self.tries) {
+        let first = self.outcomes.insert(outcome);
+        if !first && !sent(self.tries) {
             return;
         }
         tracing::info!(episode = self.id, attempt = self.tries, result, code, "reopening the microphone");
         crate::telemetry::record("state", None, || {
-            let mut data = stream.map_or_else(|| json!({"code": code}), Stream::telemetry);
+            let mut data = stream.map_or_else(|| json!({}), Stream::telemetry);
+            data["code"] = json!(code);
             data["state"] = json!("mic_reopen");
             data["episode"] = json!(self.id);
             data["try"] = json!(self.tries);
@@ -169,7 +171,6 @@ impl Recover {
             data["error"] = json!(error.map(|e| format!("{e:#}")));
             data
         });
-        self.last = Some(outcome);
     }
 }
 
@@ -217,6 +218,7 @@ impl<U: Ui> Worker<U> {
     /// The stream being tried went before its first chunk: the episode goes
     /// on.
     fn try_lost(&mut self, why: Why) {
+        let wake_asked = self.recover.as_mut().is_some_and(|r| std::mem::take(&mut r.wake_asked));
         self.end_try(why.name());
         let Some(r) = self.recover.as_mut() else { return };
         if why == Why::Lost {
@@ -226,16 +228,18 @@ impl<U: Ui> Worker<U> {
             r.missing_since = None;
         }
         r.failed();
-        if std::mem::take(&mut r.wake_asked) {
+        if wake_asked {
             self.notify_not_back();
         }
     }
 
     /// Closes the stream being tried, if one is open, and says how it went.
+    /// What the hotkey asked of it goes with it.
     fn end_try(&mut self, result: &'static str) {
         let stream = self.close_mic();
         if let (Some(r), Some(stream)) = (self.recover.as_mut(), stream) {
             r.note_try(result, Some(&stream), None);
+            r.wake_asked = false;
         }
     }
 
@@ -271,7 +275,7 @@ impl<U: Ui> Worker<U> {
         match opened {
             Ok(()) if found => r.missing_since = None,
             Ok(()) => {}
-            Err(e) => {
+            Err((e, stream)) => {
                 if r.tries == 1 {
                     tracing::warn!("reopening the microphone: {e:#}");
                 }
@@ -279,9 +283,13 @@ impl<U: Ui> Worker<U> {
                     r.missing_since.get_or_insert_with(clock::now);
                     r.next = clock::now();
                 } else {
+                    if !fall_back {
+                        // The chosen one was there, though it didn't work.
+                        r.missing_since = None;
+                    }
                     r.failed();
                 }
-                r.note_try("failed", None, Some(&e));
+                r.note_try("failed", stream.as_ref(), Some(&e));
             }
         }
     }
@@ -323,6 +331,9 @@ impl<U: Ui> Worker<U> {
 
     /// Ends an episode without the microphone back: it was turned off.
     pub(super) fn stop_reconnecting(&mut self) {
+        if !self.reconnecting() {
+            return;
+        }
         self.end_try("off");
         self.recover = None;
     }

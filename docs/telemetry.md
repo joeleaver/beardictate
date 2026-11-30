@@ -103,7 +103,7 @@ listening until audio comes again (`engine/mic_recover.rs`). Its events, all
   it away before any; `replaced`: the app tried again or chose another;
   `off`: turned off; `back`), the stream's fields when it opened, and
   `error` and `code` when it didn't. Only the first 20 tries, every 20th,
-  and those that came out differently from the last one sent.
+  and those that came out (result, code and device) as none had before.
 - `mic_back`, once, when its first audio arrives: `why`, `tries`,
   `away_ms` (from the loss), and the stream's fields but `chunks`. None
   when the microphone was turned off instead. **Up to 0.1.24 it was sent
