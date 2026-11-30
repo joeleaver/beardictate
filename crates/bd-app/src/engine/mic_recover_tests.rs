@@ -254,6 +254,36 @@ fn always_listening_with_the_microphone_off_ends_a_hotkey_dictation() {
     rig.settle();
     assert_eq!(rig.state(), State::MicOff);
     assert!(!rig.w.busy(), "not left finishing");
+    assert!(rig.w.capture.is_none(), "the device is released");
+}
+
+#[test]
+fn a_microphone_kept_open_is_released_when_switched_off() {
+    fake::devices(&[USB], Some(BUILT_IN));
+    let mut hotkey = settings(USB);
+    hotkey.voice_wake = false;
+    hotkey.keep_mic_open = true;
+    let mut rig = Rig::with(hotkey);
+    rig.until(State::Listening);
+    rig.w.stop();
+    fake::last().stopped();
+    rig.until(State::Idle);
+    assert!(rig.w.capture.is_some());
+    rig.w.apply(off(settings(USB)));
+    assert!(rig.w.capture.is_none());
+    assert_eq!(rig.state(), State::MicOff);
+}
+
+#[test]
+fn off_and_on_during_a_load_comes_back_awake() {
+    let mut rig = Rig::awake();
+    rig.w.note_wake_after_load();
+    rig.w.pipeline = None;
+    rig.w.apply(off(settings(USB)));
+    rig.w.apply(settings(USB));
+    rig.w.on_loaded(Ok(loaded(&settings(USB))));
+    fake::last().send(ROOM);
+    rig.until(State::Listening);
 }
 
 #[test]
@@ -274,7 +304,11 @@ fn a_restarted_load_still_wakes_it() {
 #[test]
 fn a_reload_waits_for_what_was_said_to_finish() {
     let mut rig = Rig::awake();
-    rig.lose();
+    // Only the microphone's event: not yet the pipeline's own answer to it.
+    fake::last().lose();
+    let e = rig.w.capture.as_ref().unwrap().events().recv_timeout(Duration::from_secs(5)).unwrap();
+    rig.w.on_audio(e);
+    assert!(rig.w.cleaning);
     rig.w.reload_when_idle = true;
     rig.w.on_pipeline(bd_pipeline::Event::Slept);
     assert!(rig.w.pipeline.is_some(), "still cleaning");
@@ -526,6 +560,27 @@ fn a_silent_fallback_is_reopened_on_the_default() {
     assert_eq!(states("mic_reconnecting").len(), 1, "not lost again");
 }
 
+#[test]
+fn a_chosen_microphone_there_but_failing_is_waited_for_when_it_goes_again() {
+    let mut rig = Rig::awake();
+    fake::devices(&[], None);
+    rig.lose();
+    rig.ticks(8);
+    // There again but not starting, long past the wait; then missing, with
+    // a default to be had.
+    fake::devices(&[USB], Some(BUILT_IN));
+    fake::fail_starts(true);
+    rig.ticks(40);
+    fake::devices(&[], Some(BUILT_IN));
+    fake::fail_starts(false);
+    let opens = fake::opens().len();
+    let missing = || states("mic_reopen").iter().filter(|t| t["code"] == "DeviceNotFound").count();
+    let before = missing();
+    rig.tick_while(|_| fake::opens().len() == opens);
+    assert!(missing() >= before + 3, "looked for it first");
+    assert!(fake::last().fell_back);
+}
+
 // ---- what telemetry says ------------------------------------------------
 
 #[test]
@@ -595,4 +650,37 @@ fn telemetry_says_a_fallback_and_an_ordinary_close() {
     assert_eq!(closed().len(), 1);
     assert_eq!(closed()[0]["detail"]["chunks"], 1);
     assert_eq!(closed()[0]["device"], BUILT_IN);
+}
+
+#[test]
+fn a_stream_that_does_not_start_is_described() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    fake::fail_starts(true);
+    rig.tick();
+    let tried = &states("mic_reopen")[0];
+    assert_eq!((&tried["result"], &tried["device"], &tried["code"]), (&"failed".into(), &USB.into(), &"0x8889000a".into()));
+    assert_eq!(tried["chunks"], 0);
+
+    // At first start too.
+    fake::devices(&[USB], Some(BUILT_IN));
+    let before = states("mic_reconnecting").len();
+    let _other = Rig::new(USB);
+    let gone = &states("mic_reconnecting")[before];
+    assert_eq!((&gone["why"], &gone["device"], &gone["code"]), (&"open_failed".into(), &USB.into(), &"0x8889000a".into()));
+}
+
+#[test]
+fn alternating_outcomes_are_not_each_sent() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    for n in 0..200 {
+        rig.tick_while(|w| w.capture.is_none());
+        if n % 2 == 0 {
+            rig.lose();
+        } else {
+            rig.tick_while(|w| w.capture.is_some());
+        }
+    }
+    assert!(states("mic_reopen").len() <= 20 + 200 / 20 + 2, "{}", states("mic_reopen").len());
 }

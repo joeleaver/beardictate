@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 use bd_audio::AudioError;
 use serde_json::json;
 
-use super::mic_stream::{Stream, error_code};
+use super::mic_stream::{NotStarted, Stream, error_code};
 use super::{Ui, Worker};
 use crate::clock;
 
@@ -186,9 +186,9 @@ impl<U: Ui> Worker<U> {
         self.lose_mic_as(why, awake, None);
     }
 
-    /// Starts an episode, coming back awake (if soon) when `awake`; `code`:
-    /// why a stream didn't open.
-    pub(super) fn lose_mic_as(&mut self, why: Why, awake: bool, code: Option<String>) {
+    /// Starts an episode, coming back awake (if soon) when `awake`;
+    /// `failed`: how a stream didn't open or start.
+    pub(super) fn lose_mic_as(&mut self, why: Why, awake: bool, failed: Option<NotStarted>) {
         if let Some(pipeline) = self.pipeline.as_ref() {
             pipeline.set_awake(false);
             // What was said before it went is still typed.
@@ -200,7 +200,9 @@ impl<U: Ui> Worker<U> {
         self.episodes += 1;
         // Before closing the stream, as the episode says what it delivered.
         self.recover = Some(Recover::new(self.episodes, awake, why));
-        let stream = self.close_mic();
+        let closed = self.close_mic();
+        let code = failed.as_ref().and_then(|(e, _)| error_code(e));
+        let stream = closed.or(failed.and_then(|(_, stream)| stream));
         tracing::warn!(episode = self.episodes, why = why.name(), awake, "microphone gone: reconnecting");
         crate::telemetry::record("state", None, || {
             let mut data = stream.as_ref().map_or_else(|| json!({}), Stream::telemetry);
@@ -270,6 +272,9 @@ impl<U: Ui> Worker<U> {
         r.tries += 1;
         let fall_back = r.may_fall_back();
         let opened = self.start_stream(fall_back);
+        // It didn't work, but it's there: not missing any more.
+        let chosen = &self.settings.microphone;
+        let there = opened.is_err() && !chosen.is_empty() && crate::mic::is_present(chosen);
         let found = self.stream.as_ref().is_some_and(|s| !s.fell_back);
         let Some(r) = self.recover.as_mut() else { return };
         match opened {
@@ -283,8 +288,7 @@ impl<U: Ui> Worker<U> {
                     r.missing_since.get_or_insert_with(clock::now);
                     r.next = clock::now();
                 } else {
-                    if !fall_back {
-                        // The chosen one was there, though it didn't work.
+                    if there {
                         r.missing_since = None;
                     }
                     r.failed();

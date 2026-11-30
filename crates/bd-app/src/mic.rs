@@ -101,7 +101,7 @@ impl Mic {
         match self {
             Mic::Device(c) => Ok(c.start()?),
             #[cfg(test)]
-            Mic::Fake(_) => Ok(()),
+            Mic::Fake(f) => f.start(),
             Mic::File(f) => {
                 f.start();
                 Ok(())
@@ -120,6 +120,15 @@ impl Mic {
             }
         }
     }
+}
+
+/// Whether a microphone of this name is there now.
+pub fn is_present(name: &str) -> bool {
+    #[cfg(test)]
+    if let Some(present) = fake::is_present(name) {
+        return present;
+    }
+    bd_audio::list_input_devices().is_ok_and(|all| all.iter().any(|d| d.name == name))
 }
 
 pub struct FileMic {

@@ -77,7 +77,7 @@ pub(crate) fn select_input(wanted: Option<&str>, fallback: bool) -> Result<Selec
         if !fallback {
             return Err(AudioError::DeviceNotFound(wanted.to_owned()));
         }
-        tracing::warn!(
+        tracing::debug!(
             device = wanted,
             "input device not found; using the default input"
         );

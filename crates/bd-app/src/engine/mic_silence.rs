@@ -24,7 +24,6 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::mic_recover::Why;
-use super::mic_stream::error_code;
 use super::{Ui, Worker};
 use crate::clock;
 
@@ -192,9 +191,9 @@ impl<U: Ui> Worker<U> {
         // just now (mic_recover.rs). The default already, it stays so.
         let fall_back = self.stream.as_ref().is_some_and(|s| s.fell_back);
         self.close_mic();
-        if let Err(e) = self.open_standby(fall_back) {
-            tracing::warn!("reopening the silent microphone: {e:#}");
-            self.lose_mic_as(Why::Silent, awake, error_code(&e));
+        if let Err(failed) = self.open_standby(fall_back) {
+            tracing::warn!("reopening the silent microphone: {:#}", failed.0);
+            self.lose_mic_as(Why::Silent, awake, Some(failed));
         }
     }
 }
@@ -266,6 +265,7 @@ mod tests {
             s.opened();
             let start = t;
             while !s.due(t) {
+                assert!(t - start < Duration::from_secs(120), "never due");
                 s.chunk(0.0, t);
                 t += CHUNK;
             }

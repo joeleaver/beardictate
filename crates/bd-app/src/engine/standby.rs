@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::mic_recover::Why;
-use super::mic_stream::error_code;
+use super::mic_stream::NotStarted;
 use super::{Ui, Worker};
 use crate::clock;
 
@@ -58,7 +58,11 @@ impl<U: Ui> Worker<U> {
             }
             return;
         }
-        let Some(pipeline) = self.pipeline.as_ref() else { return };
+        let Some(pipeline) = self.pipeline.as_ref() else {
+            // Loading: the microphone opens when the models have.
+            self.wake_after_load |= wake;
+            return;
+        };
         if wake {
             pipeline.set_awake(true);
         }
@@ -67,11 +71,11 @@ impl<U: Ui> Worker<U> {
         }
         match self.open_standby(true) {
             Ok(()) => tracing::info!(wake, "always listening: microphone on"),
-            Err(e) => {
-                tracing::warn!("opening the microphone: {e:#}");
+            Err(failed) => {
+                tracing::warn!("opening the microphone: {:#}", failed.0);
                 // Not off in the settings: it keeps trying (mic_recover.rs),
                 // and says so on the bear meanwhile.
-                self.lose_mic_as(Why::OpenFailed, wake, error_code(&e));
+                self.lose_mic_as(Why::OpenFailed, wake, Some(failed));
                 return;
             }
         }
@@ -80,8 +84,8 @@ impl<U: Ui> Worker<U> {
 
     /// Opens and starts the microphone for always listening; `fall_back`: on
     /// the default input when the chosen one is missing.
-    pub(super) fn open_standby(&mut self, fall_back: bool) -> anyhow::Result<()> {
-        self.start_stream(fall_back).map_err(|(e, _)| e)?;
+    pub(super) fn open_standby(&mut self, fall_back: bool) -> Result<(), NotStarted> {
+        self.start_stream(fall_back)?;
         self.standby = true;
         Ok(())
     }
@@ -137,7 +141,7 @@ impl<U: Ui> Worker<U> {
     /// Always listening or the microphone switched in the settings. Turning
     /// the microphone on starts dictating straight away.
     pub(super) fn switch_mic(&mut self, was_on: bool) {
-        if !self.standby && self.listening_since.is_some() {
+        if self.settings.voice_wake && !self.standby && self.listening_since.is_some() {
             // Hotkey dictation in progress: it ends with its mode, whether
             // the new one carries on or has the microphone off.
             self.stop();
@@ -149,7 +153,17 @@ impl<U: Ui> Worker<U> {
             self.stop_reconnecting();
             self.wake_after_load = false;
             self.silence.reset();
-            self.leave_standby();
+            if self.standby {
+                self.leave_standby();
+            } else if self.settings.voice_wake {
+                // Hotkey dictation's, which may be kept open: released, once
+                // the dictation just ended is finished.
+                if self.busy() {
+                    self.reopen_mic = true;
+                } else {
+                    self.close_mic();
+                }
+            }
         }
         self.publish();
     }

@@ -51,6 +51,9 @@ impl Stream {
     }
 }
 
+/// Why a stream didn't open or start, and the stream if it opened.
+pub(super) type NotStarted = (anyhow::Error, Option<Stream>);
+
 /// The error's code, when it's the microphone's.
 pub(super) fn error_code(e: &anyhow::Error) -> Option<String> {
     e.downcast_ref::<AudioError>().map(AudioError::code)
@@ -76,7 +79,8 @@ impl<U: Ui> Worker<U> {
                 // stay dead for days, and the log isn't capped.
                 tracing::debug!(device = %capture.name(), "microphone open");
             } else {
-                tracing::info!(device = %capture.name(), "microphone open");
+                let format = capture.format().unwrap_or_default();
+                tracing::info!(device = %capture.name(), format, fell_back = capture.fell_back(), "microphone open");
             }
             crate::telemetry::known_microphone(&capture.name());
             let again = self.silence.showing() || self.reconnecting();
@@ -91,7 +95,7 @@ impl<U: Ui> Worker<U> {
     /// Opens and starts the microphone for always listening; audio hasn't
     /// come from it yet. An error comes with the stream, when it opened but
     /// didn't start.
-    pub(super) fn start_stream(&mut self, fall_back: bool) -> Result<(), (anyhow::Error, Option<Stream>)> {
+    pub(super) fn start_stream(&mut self, fall_back: bool) -> Result<(), NotStarted> {
         self.open_mic(fall_back).map_err(|e| (e, None))?;
         if let Err(e) = self.capture.as_mut().expect("opened above").start().context("starting the microphone") {
             let stream = self.close_mic();

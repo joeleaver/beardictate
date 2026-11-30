@@ -54,6 +54,7 @@ struct Devices {
     present: Vec<String>,
     default: Option<String>,
     opens: Vec<Opened>,
+    fail_starts: bool,
 }
 
 thread_local! {
@@ -67,6 +68,26 @@ pub fn devices(present: &[&str], default: Option<&str>) {
         d.present = present.iter().map(ToString::to_string).collect();
         d.default = default.map(str::to_string);
     });
+}
+
+/// Whether streams opened from here on fail to start.
+pub fn fail_starts(fail: bool) {
+    DEVICES.with_borrow_mut(|d| d.get_or_insert_default().fail_starts = fail);
+}
+
+/// Whether this fake microphone is there; `None` when this test has no fakes.
+pub fn is_present(name: &str) -> Option<bool> {
+    DEVICES.with_borrow(|d| d.as_ref().map(|d| d.present.iter().any(|p| p == name)))
+}
+
+impl FakeMic {
+    pub fn start(&self) -> anyhow::Result<()> {
+        if DEVICES.with_borrow(|d| d.as_ref().is_some_and(|d| d.fail_starts)) {
+            let error = BackendError::with_message(BackendErrorKind::DeviceNotAvailable, "busy (os error -2004287478)");
+            return Err(AudioError::Backend { context: "starting the stream", source: error }.into());
+        }
+        Ok(())
+    }
 }
 
 /// Every stream opened so far on this thread.

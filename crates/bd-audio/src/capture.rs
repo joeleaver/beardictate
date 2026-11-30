@@ -119,7 +119,8 @@ impl Capture {
             channels: supported.channels(),
             sample_format: supported.sample_format(),
         };
-        tracing::info!(device = %selected.name, ?native, "opening capture");
+        // The app logs the opens that matter: a dead microphone's are endless.
+        tracing::debug!(device = %selected.name, ?native, "opening capture");
 
         let shared = Arc::new(Shared::default());
         let (control, control_rx) = crossbeam_channel::unbounded();
