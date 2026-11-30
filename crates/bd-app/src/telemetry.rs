@@ -55,9 +55,11 @@ pub fn first_start(paths: &Paths) -> bool {
 
 /// Records one event. `data` is only built when telemetry is on.
 pub fn record(kind: &'static str, segment: Option<u64>, data: impl FnOnce() -> Value) {
-    #[cfg(feature = "alpha")]
+    #[cfg(test)]
+    return testing::record(kind, segment, data());
+    #[cfg(all(feature = "alpha", not(test)))]
     spool::record(kind, segment, data());
-    #[cfg(not(feature = "alpha"))]
+    #[cfg(not(any(feature = "alpha", test)))]
     let _ = (kind, segment, data);
 }
 
@@ -99,4 +101,30 @@ pub fn dictating() -> bool {
 /// Milliseconds of a duration, for event data.
 pub fn ms(d: std::time::Duration) -> u64 {
     d.as_millis().try_into().unwrap_or(u64::MAX)
+}
+
+/// Events recorded by a test's own thread, which sends nothing.
+#[cfg(test)]
+pub mod testing {
+    use std::cell::RefCell;
+
+    use serde_json::Value;
+
+    thread_local! {
+        static RECORDED: RefCell<Vec<(&'static str, Value)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn record(kind: &'static str, _segment: Option<u64>, data: Value) {
+        RECORDED.with_borrow_mut(|r| r.push((kind, data)));
+    }
+
+    /// The `state` events recorded with this `state`.
+    pub fn states(state: &str) -> Vec<Value> {
+        events("state").into_iter().filter(|d| d["state"] == state).collect()
+    }
+
+    /// The events recorded of this kind.
+    pub fn events(kind: &str) -> Vec<Value> {
+        RECORDED.with_borrow(|r| r.iter().filter(|(k, _)| *k == kind).map(|(_, d)| d.clone()).collect())
+    }
 }

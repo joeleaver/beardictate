@@ -14,6 +14,7 @@
 mod autostart;
 mod bear;
 mod bear_view;
+mod clock;
 mod control;
 mod engine;
 mod hotkey_wiring;

@@ -16,6 +16,7 @@ use bd_audio::{AudioError, CaptureConfig, CaptureEvent, StreamPolicy};
 use bd_pipeline::Pipeline;
 use crossbeam_channel::{Receiver, Sender, never, select, tick, unbounded};
 
+use crate::clock;
 use crate::mic::Mic;
 use crate::notify::Notifier;
 use crate::settings::{Paths, Settings};
@@ -29,6 +30,10 @@ mod notes;
 mod inject;
 mod mic_check;
 mod mic_recover;
+#[cfg(test)]
+mod mic_recover_tests;
+#[cfg(test)]
+mod mic_rig;
 mod mic_silence;
 mod pad;
 mod pauses;
@@ -44,6 +49,9 @@ use load::pipeline_config;
 /// the cleanup model gets no context from before (you have probably moved on,
 /// or to another window).
 const NEW_PASSAGE_AFTER: Duration = Duration::from_secs(60);
+
+/// How often the engine looks at what only time changes.
+const TICK: Duration = Duration::from_secs(2);
 
 pub enum Command {
     /// Start dictating, or stop.
@@ -203,8 +211,21 @@ struct Worker<U> {
 
 impl<U: Ui> Worker<U> {
     fn new(paths: Paths, settings: Settings, ui: U, commands: Receiver<Command>, to_self: Sender<Command>) -> Self {
+        let typing = spawn_injector(&paths);
+        Self::typing_to(typing, paths, settings, ui, commands, to_self)
+    }
+
+    /// [`Self::new`], with the typing thread's ends given (tests have their
+    /// own).
+    fn typing_to(
+        (type_text, injected): (Sender<TypeJob>, Receiver<Injected>),
+        paths: Paths,
+        settings: Settings,
+        ui: U,
+        commands: Receiver<Command>,
+        to_self: Sender<Command>,
+    ) -> Self {
         notes::settings(&settings);
-        let (type_text, injected) = spawn_injector(&paths);
         let gains = paths.load_gains();
         let pauses = pauses::Pauses::load(&paths.pauses);
         pauses.tell(&ui);
@@ -228,11 +249,11 @@ impl<U: Ui> Worker<U> {
             mic_check: None,
             recover: None,
             silence: mic_silence::Silence::default(),
-            last_chunk: Instant::now(),
+            last_chunk: clock::now(),
             reopen_mic: false,
             reload_after_load: false,
             quiet: mic_check::Quiet::default(),
-            last_heard: Instant::now(),
+            last_heard: clock::now(),
             active_at: Instant::now(),
             gains,
             pauses,
@@ -256,7 +277,7 @@ impl<U: Ui> Worker<U> {
 
     fn run(mut self) {
         self.start_load();
-        let ticks = tick(Duration::from_secs(2));
+        let ticks = tick(TICK);
         loop {
             let commands = self.commands.clone();
             let audio = self.capture.as_ref().map_or_else(never, Mic::events);
@@ -292,16 +313,7 @@ impl<U: Ui> Worker<U> {
                 recv(events) -> ev => if let Ok(ev) = ev { self.on_pipeline(ev) },
                 recv(loading) -> loaded => self.on_loaded(loaded.unwrap_or_else(|_| Err("model loading stopped".into()))),
                 recv(injected) -> report => if let Ok(report) = report { self.on_injected(report) },
-                recv(ticks) -> _ => {
-                    self.watch_files();
-                    self.check_mic_level();
-                    self.check_stalled();
-                    self.check_silent();
-                    self.retry_mic(false);
-                    self.expire_clipboard_warning();
-                    self.sleep_if_unspoken_to();
-                    self.restart_if_idle_for_update();
-                }
+                recv(ticks) -> _ => self.on_tick(),
             }
         }
         if let Some(capture) = self.capture.as_mut() {
@@ -309,6 +321,17 @@ impl<U: Ui> Worker<U> {
         }
     }
 
+    /// Every [`TICK`].
+    fn on_tick(&mut self) {
+        self.watch_files();
+        self.check_mic_level();
+        self.check_stalled();
+        self.check_silent();
+        self.retry_mic(false);
+        self.expire_clipboard_warning();
+        self.sleep_if_unspoken_to();
+        self.restart_if_idle_for_update();
+    }
 
     // ---- dictation ----------------------------------------------------------
 
@@ -362,7 +385,7 @@ impl<U: Ui> Worker<U> {
         }
         self.capture.as_mut().expect("opened above").start().context("starting the microphone")?;
         self.listening_since = Some(Instant::now());
-        self.last_heard = Instant::now();
+        self.last_heard = clock::now();
         self.pad.dismissed = false;
         self.publish();
         Ok(())
@@ -384,7 +407,7 @@ impl<U: Ui> Worker<U> {
         if let CaptureEvent::Chunk(chunk) = &event {
             // Also while models load: the stream is alive (mic_recover.rs),
             // and how loud it is doesn't depend on the models.
-            self.last_chunk = Instant::now();
+            self.last_chunk = clock::now();
             self.note_level(chunk.rms);
             self.note_silence(chunk.rms);
         }

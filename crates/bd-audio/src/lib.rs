@@ -21,6 +21,8 @@ mod tests;
 pub use capture::{Capture, CaptureConfig, NativeFormat, StreamPolicy};
 pub use device::{InputDeviceInfo, list_input_devices};
 pub use dsp::{PreRoll, downmix_into, rms};
+/// The audio backend's own error, inside [`AudioError`]'s.
+pub use cpal::{Error as BackendError, ErrorKind as BackendErrorKind};
 pub use resample::{StreamResampler, resample_to_16k};
 
 /// A run of captured audio at [`bd_core::SAMPLE_RATE`], mono.

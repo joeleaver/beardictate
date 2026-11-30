@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::{Ui, Worker};
+use crate::clock;
 
 /// What the tray and Settings say while it's reconnecting.
 pub(super) const RECONNECTING: &str = "The microphone stopped working: reconnecting\u{2026}";
@@ -54,7 +55,7 @@ pub(super) struct Recover {
 
 impl Recover {
     pub fn new(awake: bool, why: &'static str) -> Self {
-        let now = Instant::now();
+        let now = clock::now();
         Self { since: now, next: now, tries: 0, awake, why }
     }
 }
@@ -95,13 +96,13 @@ impl<U: Ui> Worker<U> {
             self.recover = None;
             return self.publish();
         }
-        if self.pipeline.is_none() || self.loading.is_some() || (!now && Instant::now() < r.next) {
+        if self.pipeline.is_none() || self.loading.is_some() || (!now && clock::now() < r.next) {
             return;
         }
         let mut r = self.recover.take().expect("checked above");
         match self.open_standby() {
             Ok(()) => {
-                let away = r.since.elapsed();
+                let away = clock::since(r.since);
                 let wake = r.awake && away <= RESUME_AWAKE_WITHIN;
                 tracing::info!(tries = r.tries + 1, away_s = away.as_secs(), wake, "microphone back");
                 crate::telemetry::record("state", None, || {
@@ -117,7 +118,7 @@ impl<U: Ui> Worker<U> {
                     tracing::warn!("reopening the microphone: {e:#}");
                 }
                 r.tries += 1;
-                r.next = Instant::now() + retry_delay(r.tries);
+                r.next = clock::now() + retry_delay(r.tries);
                 self.recover = Some(r);
             }
         }
@@ -132,7 +133,7 @@ impl<U: Ui> Worker<U> {
     /// is as good as gone.
     pub(super) fn check_stalled(&mut self) {
         let device = self.capture.as_ref().is_some_and(crate::mic::Mic::is_device);
-        if self.standby && device && self.last_chunk.elapsed() >= STALLED_AFTER {
+        if self.standby && device && clock::since(self.last_chunk) >= STALLED_AFTER {
             self.notifier.notify("mic", "Microphone stopped", "No audio is arriving from the microphone; reconnecting.");
             self.lose_mic("stalled");
         }

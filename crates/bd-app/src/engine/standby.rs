@@ -15,6 +15,7 @@ use anyhow::Context;
 use serde_json::json;
 
 use super::{Ui, Worker};
+use crate::clock;
 
 /// Whether a dictation that last heard the user at `last_heard` has gone on
 /// `minutes` unspoken to; 0 never has.
@@ -27,13 +28,13 @@ impl<U: Ui> Worker<U> {
     /// to sleep, or stops it.
     pub(super) fn sleep_if_unspoken_to(&mut self) {
         let minutes = self.settings.sleep_after_mins;
-        if self.listening_since.is_none() || self.testing || !unspoken_to(self.last_heard, Instant::now(), minutes) {
+        if self.listening_since.is_none() || self.testing || !unspoken_to(self.last_heard, clock::now(), minutes) {
             return;
         }
         let Some(pipeline) = self.pipeline.as_ref() else { return };
         tracing::info!("nothing said to it for {minutes} minutes: going to sleep");
         crate::telemetry::record("state", None, || json!({"state": "unspoken_to", "minutes": minutes}));
-        self.last_heard = Instant::now();
+        self.last_heard = clock::now();
         if self.standby {
             // The pipeline says when it's asleep (Event::Slept).
             pipeline.set_awake(false);
@@ -80,7 +81,7 @@ impl<U: Ui> Worker<U> {
         }
         self.standby = true;
         self.recover = None;
-        self.last_chunk = Instant::now();
+        self.last_chunk = clock::now();
         Ok(())
     }
 

@@ -12,6 +12,7 @@ use serde_json::json;
 const METER_EVERY: Duration = Duration::from_millis(100);
 
 use super::{Ui, Worker};
+use crate::clock;
 
 /// How long to listen before judging.
 const LISTEN: Duration = Duration::from_secs(8);
@@ -64,7 +65,7 @@ impl MicCheck {
             let format = mic.format();
             crate::telemetry::record("mic", None, || json!({"device": name, "event": "opened", "detail": format}));
         }
-        Self { name, opened: Instant::now(), peak: 0.0, zeros: true, reopened }
+        Self { name, opened: clock::now(), peak: 0.0, zeros: true, reopened }
     }
 }
 
@@ -80,7 +81,7 @@ impl<U: Ui> Worker<U> {
     /// On the engine's tick: judge the microphone once it has had time.
     pub(super) fn check_mic_level(&mut self) {
         let Some(check) = self.mic_check.as_ref() else { return };
-        if check.opened.elapsed() < LISTEN {
+        if clock::since(check.opened) < LISTEN {
             return;
         }
         let db = 20.0 * check.peak.max(1e-9).log10();

@@ -1,0 +1,452 @@
+//! The microphone lost while always listening: one episode until audio
+//! arrives again, and the chosen microphone before the default one.
+
+use super::mic_recover::RECONNECTING;
+use super::mic_rig::{BUILT_IN, ROOM, Rig, SPEECH, USB, devices_opened, gaps, loaded, settings};
+use super::State;
+use crate::mic::fake;
+use crate::settings::Settings;
+use crate::telemetry::testing::states;
+
+/// Every surface says it's reconnecting, and none that it's awake, since
+/// the first `from` statuses.
+fn reconnecting_since(rig: &Rig, from: usize) {
+    for s in rig.since(from) {
+        assert_eq!((s.state, s.since), (State::Reconnecting, None), "{s:?}");
+        assert_eq!(s.detail, RECONNECTING);
+    }
+    assert_eq!(rig.state(), State::Reconnecting);
+    assert_eq!(rig.w.pad_status(), RECONNECTING);
+}
+
+fn off(mut settings: Settings) -> Settings {
+    settings.microphone_on = false;
+    settings
+}
+
+#[test]
+fn a_dead_microphone_is_one_episode_until_audio_arrives() {
+    let mut rig = Rig::awake();
+    let from = rig.published();
+    rig.lose();
+    rig.settle();
+    for _ in 0..(23 * 60 / 2) {
+        rig.tick();
+    }
+    rig.settle();
+    reconnecting_since(&rig, from);
+    assert!(states("mic_back").is_empty(), "no audio came");
+    assert_eq!(states("mic_reconnecting").len(), 1, "one episode");
+    assert_eq!(rig.notices(), 1);
+    // The streams opened after the loss: 6 s to find each dead, then a
+    // growing wait.
+    let gaps = &gaps()[1..];
+    assert!(gaps.windows(2).all(|w| w[0] <= w[1]), "{gaps:?}");
+    assert!(gaps[0] < 10 && *gaps.last().unwrap() >= 6 + 15, "{gaps:?}");
+
+    fake::last().send(ROOM);
+    rig.until(State::Asleep);
+    rig.settle();
+    assert_eq!(rig.state(), State::Asleep, "the room has moved on");
+    let back = states("mic_back");
+    assert_eq!(back.len(), 1);
+    assert_eq!(back[0]["tries"], fake::opens().len() as u64 - 1);
+    assert!(back[0]["away_ms"].as_u64().unwrap() >= 22 * 60 * 1000, "{}", back[0]);
+    rig.quiet_room(60);
+    assert_eq!((rig.state(), states("mic_back").len()), (State::Asleep, 1));
+}
+
+#[test]
+fn opening_is_not_coming_back() {
+    let mut rig = Rig::awake();
+    let from = rig.published();
+    rig.lose();
+    rig.tick();
+    assert_eq!(fake::opens().len(), 2, "reopened");
+    rig.settle();
+    reconnecting_since(&rig, from);
+    assert!(states("mic_back").is_empty());
+}
+
+#[test]
+fn audio_within_a_minute_stays_awake() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    // The first two streams opened deliver nothing.
+    rig.ticks(20);
+    assert!(fake::opens().len() >= 3);
+    fake::last().send(ROOM);
+    rig.until(State::Listening);
+    assert_eq!(states("mic_back").len(), 1);
+    assert_eq!(states("mic_reconnecting").len(), 1);
+    rig.quiet_room(20);
+    assert_eq!((rig.state(), states("mic_back").len()), (State::Listening, 1));
+}
+
+#[test]
+fn the_minute_counts_from_the_first_loss() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.ticks(64);
+    fake::last().send(ROOM);
+    rig.until(State::Asleep);
+    rig.settle();
+    assert_eq!(rig.state(), State::Asleep);
+}
+
+#[test]
+fn asleep_comes_back_asleep() {
+    let mut rig = Rig::awake();
+    rig.w.voice_toggle();
+    rig.until(State::Asleep);
+    rig.lose();
+    rig.tick();
+    fake::last().send(ROOM);
+    rig.until(State::Asleep);
+    rig.settle();
+    assert_eq!(rig.state(), State::Asleep);
+}
+
+#[test]
+fn a_replaced_streams_audio_is_not_recovery() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.ticks(14);
+    let opens = fake::opens();
+    assert!(opens.len() >= 3);
+    let from = rig.published();
+    for old in &opens[..opens.len() - 1] {
+        old.send(ROOM);
+    }
+    rig.settle();
+    rig.tick();
+    reconnecting_since(&rig, from);
+    assert!(states("mic_back").is_empty());
+}
+
+#[test]
+fn a_stream_lost_before_its_first_chunk_is_the_same_episode() {
+    let mut rig = Rig::awake();
+    let from = rig.published();
+    rig.lose();
+    for _ in 0..10 {
+        // Each stream opened is lost 2 s later.
+        rig.ticks(2);
+        if rig.w.capture.is_some() {
+            rig.lose();
+        }
+    }
+    let tried = fake::opens().len() - 1;
+    assert!((3..10).contains(&tried), "backed off: {tried} tries in 20 s");
+    rig.settle();
+    reconnecting_since(&rig, from);
+    assert_eq!(states("mic_reconnecting").len(), 1);
+    assert_eq!(rig.notices(), 1);
+    while rig.w.capture.is_none() {
+        rig.tick();
+    }
+    fake::last().send(ROOM);
+    rig.until(State::Listening);
+    assert_eq!(states("mic_back").len(), 1);
+}
+
+#[test]
+fn turning_the_microphone_off_ends_the_episode() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.tick();
+    let stream = fake::last();
+    rig.w.apply(off(settings(USB)));
+    rig.settle();
+    assert_eq!(rig.state(), State::MicOff);
+    assert!(rig.w.capture.is_none(), "the device is released");
+    stream.send(ROOM);
+    let opens = fake::opens().len();
+    rig.ticks(60);
+    assert_eq!((rig.state(), fake::opens().len()), (State::MicOff, opens));
+    assert!(states("mic_back").is_empty());
+    // On again: a fresh start, awake.
+    rig.w.apply(settings(USB));
+    fake::last().send(ROOM);
+    rig.until(State::Listening);
+    assert!(states("mic_back").is_empty(), "not a recovery");
+}
+
+#[test]
+fn turning_the_microphone_off_while_none_is_open_ends_the_episode() {
+    let mut rig = Rig::awake();
+    fake::devices(&[], None);
+    rig.lose();
+    rig.ticks(4);
+    rig.w.apply(off(settings(USB)));
+    assert_eq!(rig.state(), State::MicOff);
+    fake::devices(&[USB], Some(BUILT_IN));
+    rig.ticks(60);
+    assert_eq!((rig.state(), fake::opens().len()), (State::MicOff, 1));
+}
+
+#[test]
+fn the_hotkey_tries_at_once_and_wakes_it_when_audio_comes() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.ticks(120);
+    while rig.w.capture.is_some() {
+        rig.tick();
+    }
+    let opens = fake::opens().len();
+    rig.w.voice_toggle();
+    assert_eq!(fake::opens().len(), opens + 1, "without waiting for the backoff");
+    rig.settle();
+    assert_eq!(rig.state(), State::Reconnecting, "nothing heard yet");
+    fake::last().send(ROOM);
+    rig.until(State::Listening);
+    assert_eq!(states("mic_back").len(), 1);
+}
+
+#[test]
+fn the_hotkeys_try_that_brings_nothing_does_not_wake_it_later() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.ticks(120);
+    while rig.w.capture.is_some() {
+        rig.tick();
+    }
+    rig.w.voice_toggle();
+    let asked = fake::opens().len();
+    while fake::opens().len() == asked {
+        rig.tick();
+    }
+    assert_eq!(states("mic_reconnecting").len(), 1);
+    assert!(rig.notices() >= 2, "the press is answered");
+    fake::last().send(ROOM);
+    rig.until(State::Asleep);
+    rig.settle();
+    assert_eq!(rig.state(), State::Asleep);
+}
+
+#[test]
+fn the_hotkey_says_when_there_is_no_microphone() {
+    let mut rig = Rig::awake();
+    fake::devices(&[], None);
+    rig.lose();
+    rig.ticks(120);
+    let before = rig.notices();
+    rig.w.voice_toggle();
+    assert_eq!(rig.notices(), before + 1);
+    assert_eq!(rig.state(), State::Reconnecting);
+}
+
+#[test]
+fn what_was_said_before_the_loss_is_typed() {
+    let mut rig = Rig::awake();
+    for _ in 0..10 {
+        fake::last().send(SPEECH);
+    }
+    rig.lose();
+    assert!(rig.typed().contains("It was late"));
+    rig.settle();
+    assert_eq!(rig.state(), State::Reconnecting);
+}
+
+#[test]
+fn silent_chunks_are_a_microphone_that_is_back() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.tick();
+    for _ in 0..3 {
+        fake::last().send(0.0);
+        rig.pump();
+        rig.tick();
+    }
+    rig.until(State::Listening);
+    assert_eq!(states("mic_back").len(), 1);
+    // mic_silence.rs takes it from here.
+    for _ in 0..4 {
+        fake::last().send(0.0);
+        rig.pump();
+        rig.tick();
+    }
+    assert_eq!(states("mic_silent").len(), 1);
+    assert_eq!(states("mic_reconnecting").len(), 1, "not stalled");
+}
+
+#[test]
+fn a_wake_from_before_the_loss_is_not_shown() {
+    let mut rig = Rig::awake();
+    rig.w.voice_toggle();
+    rig.until(State::Asleep);
+    // The hotkey wakes it, and the microphone goes before the pipeline
+    // answers.
+    rig.w.voice_toggle();
+    let from = rig.published();
+    fake::last().lose();
+    while rig.w.recover.is_none() {
+        let e = rig.w.capture.as_ref().unwrap().events().recv().unwrap();
+        rig.w.on_audio(e);
+    }
+    rig.settle();
+    reconnecting_since(&rig, from);
+}
+
+#[test]
+fn a_model_reload_meanwhile_does_not_wake_it_or_open_a_second_stream() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.tick();
+    let (opens, from) = (fake::opens().len(), rig.published());
+    rig.w.pipeline = None;
+    rig.w.on_loaded(Ok(loaded(&settings(USB))));
+    rig.settle();
+    reconnecting_since(&rig, from);
+    assert_eq!(fake::opens().len(), opens);
+    fake::last().send(ROOM);
+    rig.until(State::Listening);
+    assert_eq!(states("mic_back").len(), 1);
+}
+
+#[test]
+fn audio_during_a_model_reload_brings_it_back() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.tick();
+    rig.w.pipeline = None;
+    fake::last().send(ROOM);
+    rig.pump();
+    assert_eq!(states("mic_back").len(), 1);
+    rig.w.on_loaded(Ok(loaded(&settings(USB))));
+    rig.until(State::Listening);
+    assert_eq!(fake::opens().len(), 2);
+}
+
+#[test]
+fn a_loss_during_a_model_reload_is_an_episode_too() {
+    let mut rig = Rig::awake();
+    rig.w.pipeline = None;
+    rig.lose();
+    assert_eq!(states("mic_reconnecting").len(), 1);
+    rig.w.on_loaded(Ok(loaded(&settings(USB))));
+    rig.settle();
+    assert_eq!(rig.state(), State::Reconnecting);
+    rig.tick();
+    fake::last().send(ROOM);
+    rig.until(State::Listening);
+}
+
+// ---- the chosen microphone before the default one ------------------------
+
+#[test]
+fn a_chosen_microphone_gone_for_a_moment_is_waited_for() {
+    let mut rig = Rig::awake();
+    fake::devices(&[], Some(BUILT_IN));
+    rig.lose();
+    rig.ticks(4);
+    fake::devices(&[USB], Some(BUILT_IN));
+    rig.ticks(2);
+    fake::last().send(ROOM);
+    rig.until(State::Listening);
+    assert_eq!(devices_opened(), [USB, USB], "never the default");
+}
+
+#[test]
+fn a_chosen_microphone_that_is_gone_ends_on_the_default() {
+    let mut rig = Rig::awake();
+    fake::devices(&[], Some(BUILT_IN));
+    rig.lose();
+    rig.ticks(6);
+    assert_eq!(devices_opened(), [USB], "not at once");
+    rig.ticks(6);
+    assert_eq!(devices_opened(), [USB, BUILT_IN]);
+    assert!(fake::last().fell_back);
+    fake::last().send(ROOM);
+    rig.until(State::Listening);
+}
+
+#[test]
+fn it_waits_again_when_the_chosen_microphone_goes_late_in_an_episode() {
+    // Dead for minutes, then invalidated and missing for a moment, as it
+    // comes back.
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.ticks(20 * 60);
+    while rig.w.capture.is_none() {
+        rig.tick();
+    }
+    fake::devices(&[], Some(BUILT_IN));
+    rig.lose();
+    // The next try is up to 15 s away; it's missing for 4 s from then.
+    rig.ticks(18);
+    fake::devices(&[USB], Some(BUILT_IN));
+    rig.ticks(4);
+    assert!(devices_opened().iter().all(|d| d == USB));
+    fake::last().send(ROOM);
+    rig.until(State::Asleep);
+}
+
+#[test]
+fn a_silent_microphone_missing_at_a_reopen_is_waited_for() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.tick();
+    for _ in 0..4 {
+        fake::last().send(0.0);
+        rig.pump();
+        rig.tick();
+    }
+    fake::devices(&[], Some(BUILT_IN));
+    while states("mic_silent").is_empty() {
+        fake::last().send(0.0);
+        rig.pump();
+        rig.tick();
+    }
+    rig.ticks(2);
+    fake::devices(&[USB], Some(BUILT_IN));
+    rig.ticks(2);
+    assert!(devices_opened().iter().all(|d| d == USB), "{:?}", devices_opened());
+}
+
+#[test]
+fn the_default_input_is_reopened_at_once() {
+    fake::devices(&[], Some(BUILT_IN));
+    let mut rig = Rig::new("");
+    fake::last().send(ROOM);
+    rig.until(State::Listening);
+    rig.lose();
+    rig.tick();
+    assert_eq!(devices_opened(), [BUILT_IN, BUILT_IN]);
+    assert!(!fake::last().fell_back);
+}
+
+#[test]
+fn at_first_start_a_missing_choice_is_the_default_at_once() {
+    fake::devices(&[], Some(BUILT_IN));
+    let mut rig = Rig::new(USB);
+    assert_eq!(devices_opened(), [BUILT_IN]);
+    fake::last().send(ROOM);
+    rig.until(State::Listening);
+}
+
+#[test]
+fn no_microphone_at_first_start_takes_the_first_that_comes() {
+    fake::devices(&[], None);
+    let mut rig = Rig::new(USB);
+    rig.settle();
+    assert_eq!(rig.state(), State::Reconnecting);
+    fake::devices(&[], Some(BUILT_IN));
+    rig.tick();
+    assert_eq!(devices_opened(), [BUILT_IN]);
+    fake::last().send(ROOM);
+    rig.until(State::Listening);
+}
+
+#[test]
+fn another_microphone_chosen_meanwhile_is_opened_at_once() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.ticks(30);
+    fake::devices(&[USB, "Headset"], Some(BUILT_IN));
+    rig.w.apply(settings("Headset"));
+    assert_eq!(devices_opened().last().unwrap(), "Headset");
+    fake::last().send(ROOM);
+    rig.until(State::Listening);
+    assert_eq!(states("mic_back").len(), 1);
+}

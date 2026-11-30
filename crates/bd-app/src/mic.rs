@@ -18,13 +18,22 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 
 pub const TEST_WAV_ENV: &str = "BD_TEST_WAV";
 
+#[cfg(test)]
+pub mod fake;
+
 pub enum Mic {
     Device(Box<Capture>),
+    #[cfg(test)]
+    Fake(fake::FakeMic),
     File(FileMic),
 }
 
 impl Mic {
     pub fn open(config: CaptureConfig) -> Result<Mic> {
+        #[cfg(test)]
+        if let Some(opened) = fake::open(&config) {
+            return Ok(Mic::Fake(opened?));
+        }
         if let Some(path) = std::env::var_os(TEST_WAV_ENV) {
             tracing::warn!(path = ?path, "{TEST_WAV_ENV} is set: dictating from a file, not the microphone");
             return Ok(Mic::File(FileMic::open(path.into())?));
@@ -35,6 +44,8 @@ impl Mic {
     pub fn name(&self) -> String {
         match self {
             Mic::Device(c) => c.device_name().to_string(),
+            #[cfg(test)]
+            Mic::Fake(f) => f.name.clone(),
             Mic::File(f) => f.path.display().to_string(),
         }
     }
@@ -42,6 +53,8 @@ impl Mic {
     pub fn events(&self) -> Receiver<CaptureEvent> {
         match self {
             Mic::Device(c) => c.events().clone(),
+            #[cfg(test)]
+            Mic::Fake(f) => f.events.clone(),
             Mic::File(f) => f.events.clone(),
         }
     }
@@ -54,18 +67,22 @@ impl Mic {
                 let f = c.native_format();
                 Some(format!("{} Hz, {} ch, {:?}", f.sample_rate, f.channels, f.sample_format))
             }
+            #[cfg(test)]
+            Mic::Fake(_) => None,
             Mic::File(_) => None,
         }
     }
 
     /// A real microphone, rather than a file played as one.
     pub fn is_device(&self) -> bool {
-        matches!(self, Mic::Device(_))
+        !matches!(self, Mic::File(_))
     }
 
     pub fn is_alive(&self) -> bool {
         match self {
             Mic::Device(c) => c.is_alive(),
+            #[cfg(test)]
+            Mic::Fake(f) => f.alive.load(Ordering::Relaxed),
             Mic::File(_) => true,
         }
     }
@@ -73,6 +90,8 @@ impl Mic {
     pub fn start(&mut self) -> Result<()> {
         match self {
             Mic::Device(c) => Ok(c.start()?),
+            #[cfg(test)]
+            Mic::Fake(_) => Ok(()),
             Mic::File(f) => {
                 f.start();
                 Ok(())
@@ -83,6 +102,8 @@ impl Mic {
     pub fn stop(&mut self) -> Result<()> {
         match self {
             Mic::Device(c) => Ok(c.stop()?),
+            #[cfg(test)]
+            Mic::Fake(_) => Ok(()),
             Mic::File(f) => {
                 f.stop();
                 Ok(())
