@@ -1,10 +1,22 @@
 # beardictate — handover
 
-Last updated: 2026-11-30 (hotword repeats fixed, unreleased). Read this, then
+Last updated: 2026-11-30 (0.1.24 published for Windows). Read this, then
 [DESIGN.md](DESIGN.md), which is canonical for *what* we're building. This
 file is *where things stand*.
 
-## Start here (2026-11-10: 0.1.23 published, site v26)
+## Start here (2026-11-30: 0.1.24 published for Windows, site v27)
+
+0.1.24 (`6e1affb`, merged as `425b6ec`) is published for Windows only (site
+v27); Linux stays at 0.1.23, and Windows 0.1.23 is kept as a fallback. It has
+#1, #3 (Windows build only), #4, #5, #6 and #7, and the sherpa-onnx `bd2` build. On NICO-TOP: silent
+install, `bd file paused.wav --realtime` gave the same final text as 0.1.23,
+and `ignore-claude.wav` and `claude-claude.wav` (boosts 2 and 2.75) were right
+4 of 4, where the `bd1` library was wrong in 3; uninstalled cleanly. Not
+tried on Windows: the app with a live microphone (silent mic, sleep, sentence
+wait). Windows CI builds without hotwords, so this check is by hand each
+release. After testers update, check telemetry for repeated names, lone names
+missed at high boost (the fix's known cost), `mic_silent`/`mic_sound`,
+`rejoined`, and sentences lost at sleep.
 
 0.1.23 (`8b59bf7`) is published (site v26, 0.1.22 pruned): `dist/beardictate-0.1.23-linux-x86_64.tar.gz`
 and `/mnt/data/beardictate-targets/win-dist/beardictate-0.1.23-windows-x64{-setup.exe,.zip}`,
@@ -14,7 +26,7 @@ deploy the telemetry server, tell the testers (draft reply in that
 session's scratchpad). After the testers update, check telemetry for
 `mic_reconnecting`/`mic_back`, clipboard fallbacks and "what's new".
 
-**After 0.1.23 (2026-11-26, unreleased): a silent microphone is reopened**
+**After 0.1.23 (2026-11-26, in 0.1.24): a silent microphone is reopened**
 (`engine/mic_silence.rs`, WHATS_NEW 0.1.24). Will's Orca USB mic sent only
 digital silence after ~30 first starts of the day (`mic-silent` at 14 s;
 chunks kept coming, so 0.1.23's recovery never acted). The silence ends on
@@ -29,7 +41,7 @@ on, expect amber within ~10 s, unmute, expect it back within a minute.
 After Will updates: `mic_sound`'s `silent_ms`/`reopens`, and `mic` `level`
 `zeros`. `engine.rs`'s status code moved to `engine/status.rs`.
 
-**Sleep keeps the sentence being said** (2026-11-27, unreleased, tests
+**Sleep keeps the sentence being said** (2026-11-27, in 0.1.24, tests
 only; WHATS_NEW 0.1.24). Will's "one-word dictation does nothing": sleep
 by hotkey overtook an utterance the VAD hadn't ended, so its text reached
 the voice wake gate after it closed (26 sentences in his 0.1.23 telemetry,
@@ -41,7 +53,7 @@ whose last event is under 2 s before `asleep` should all have
 `transcribed`. Quitting mid-sentence still loses it (the engine stops
 reading the pipeline's events before it drains); a choice for Joe.
 
-**A name in the word list typed several times** (2026-11-30, unreleased;
+**A name in the word list typed several times** (2026-11-30, in 0.1.24;
 WHATS_NEW 0.1.24). Will's "Claude Claude Claude" was the beam search, not
 him: the hotword boost (per token; "Claude" is five) paid for a whole extra
 word on frames where the model itself heard nothing, before and after the
@@ -60,13 +72,13 @@ too many "Claude"s in 16 of 40 → 0, invented names found (of 88)
 blank penalty (1.0, from Parakeet) raises the repeats but isn't the cause,
 and stays: without it 200 ordinary clips lose 62 words of 1267.
 
-**Since 0.1.23 (2026-11-26, unreleased, tests only):** pauses
+**Since 0.1.23 (2026-11-26, in 0.1.24, tests only):** pauses
 (`stages/list_join.rs`). In a list, words said after a short pause stay on
 the same item (setting `list_join_pauses`, on, under Writing › Pauses;
 telemetry `rejoined`). Try by voice: a list item with a pause in it.
 Next idea there: fillers ("um") in the listener's UNFINISHED words, so it
 waits.
-**The sentence wait is a setting** (unreleased, tests only; Writing ›
+**The sentence wait is a setting** (in 0.1.24, tests only; Writing ›
 Pauses, `sentence_wait_secs`, 1–3 s, default 1.5), with a wait suggested
 from the user's own pauses once 150 are kept (`sentence_wait.rs`,
 `engine/pauses.rs`, `sentence-pauses.json` in the state dir; DESIGN
@@ -148,7 +160,7 @@ proved by tests only, not yet in a build or by voice:
    `case.rs`), like list mode: until switched back, not saved, not tidied,
    special words keep their spelling. Proved by pipeline tests; not yet by
    voice in the app.
-5. **Unreleased (2026-10-20), testers' asks**: special-word spellings may
+5. **Released since (written 2026-10-20), testers' asks**: special-word spellings may
    hold `<new line>`/`<paragraph>` (`\n`, `\n\n`) breaks (bd-vocab
    `breaks.rs`, typed by the command pass even with break commands off);
    Writing › Spelling, American by default or British (no "leave it")

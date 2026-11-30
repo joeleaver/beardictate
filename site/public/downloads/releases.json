@@ -50,6 +50,26 @@
       "sha256": "4ef3bb8ffd125cbd463ec02c365377b67bbb7d2588c8fd0633be718a703ccbd3",
       "date": "2026-11-10",
       "signature": "250922e8344008fb5e801245bdd5d7b2853ebe6178d0da9e7498ac3345a40de853f8d7f66aadd7abffd65094944445708a3da8fda9f4d0ee269fd87cf1da920a"
+    },
+    {
+      "platform": "windows",
+      "version": "0.1.24",
+      "kind": "Installer",
+      "file": "beardictate-0.1.24-windows-x64-setup.exe",
+      "size": 27790010,
+      "sha256": "e953c2e0757006ecda4ebee95e289e07514d8d3f42f61c908a6647b0c1eea0de",
+      "date": "2026-11-30",
+      "signature": "b10e5b1eeb06b823fbe2f22a2b62c2aad353d314f2b53fe3b2c8f491bccb9699eb6a05b4bf63a659178a006fd259713fce4885ca5353d2d4d7fcf1f5adff2206"
+    },
+    {
+      "platform": "windows",
+      "version": "0.1.24",
+      "kind": "Portable zip",
+      "file": "beardictate-0.1.24-windows-x64.zip",
+      "size": 47478182,
+      "sha256": "618eb651a838f88debf17132ad298f90615092cd91ecf68427893e95a9c80e3d",
+      "date": "2026-11-30",
+      "signature": "983fb5ad52f5cd6e0d6393eadbff7ada83e6eaae13295540c8128d19a8d0adcef7686d9cc0c1c782278122e0893b757b5e51a6425cd947f289a9f13a929f1707"
     }
   ]
 }
