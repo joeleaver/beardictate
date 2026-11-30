@@ -71,7 +71,13 @@ impl<U: Ui> Worker<U> {
                 ..CaptureConfig::default()
             };
             let capture = Mic::open(config).context("opening the microphone")?;
-            tracing::info!(device = %capture.name(), "microphone open");
+            if self.reconnecting() {
+                // `note_try` logs it, and not every time: a microphone can
+                // stay dead for days, and the log isn't capped.
+                tracing::debug!(device = %capture.name(), "microphone open");
+            } else {
+                tracing::info!(device = %capture.name(), "microphone open");
+            }
             crate::telemetry::known_microphone(&capture.name());
             let again = self.silence.showing() || self.reconnecting();
             self.mic_check = Some(mic_check::MicCheck::new(&capture, again));
