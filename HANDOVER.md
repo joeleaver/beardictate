@@ -160,7 +160,7 @@ proved by tests only, not yet in a build or by voice:
    `case.rs`), like list mode: until switched back, not saved, not tidied,
    special words keep their spelling. Proved by pipeline tests; not yet by
    voice in the app.
-5. **Unreleased (2026-10-20), testers' asks**: special-word spellings may
+5. **Released since (written 2026-10-20), testers' asks**: special-word spellings may
    hold `<new line>`/`<paragraph>` (`\n`, `\n\n`) breaks (bd-vocab
    `breaks.rs`, typed by the command pass even with break commands off);
    Writing › Spelling, American by default or British (no "leave it")
