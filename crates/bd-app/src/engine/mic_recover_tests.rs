@@ -6,7 +6,7 @@ use super::mic_rig::{BUILT_IN, ROOM, Rig, SPEECH, USB, devices_opened, gaps, loa
 use super::State;
 use crate::mic::fake;
 use crate::settings::Settings;
-use crate::telemetry::testing::states;
+use crate::telemetry::testing::{events, states};
 
 /// Every surface says it's reconnecting, and none that it's awake, since
 /// the first `from` statuses.
@@ -444,4 +444,75 @@ fn another_microphone_chosen_meanwhile_is_opened_at_once() {
     fake::last().send(ROOM);
     rig.until(State::Listening);
     assert_eq!(states("mic_back").len(), 1);
+}
+
+// ---- what telemetry says ------------------------------------------------
+
+#[test]
+fn telemetry_says_what_each_try_delivered() {
+    let mut rig = Rig::awake();
+    fake::last().send(ROOM);
+    rig.pump();
+    rig.lose();
+    let gone = &states("mic_reconnecting")[0];
+    assert_eq!((&gone["episode"], &gone["why"]), (&1.into(), &"lost".into()));
+    assert_eq!((&gone["code"], &gone["chunks"]), (&"0x88890004".into(), &2.into()));
+    assert_eq!((&gone["device"], &gone["fell_back"]), (&USB.into(), &false.into()));
+    assert!(gone["first_chunk_ms"].is_u64(), "{gone}");
+
+    // The first try delivers nothing, the second is lost, the third finds
+    // no microphone, and the fourth brings it back.
+    rig.tick();
+    rig.ticks(8);
+    rig.lose();
+    fake::devices(&[], None);
+    rig.ticks(16);
+    fake::devices(&[USB], Some(BUILT_IN));
+    rig.tick_while(|w| w.capture.is_none());
+    fake::last().send(ROOM);
+    rig.pump();
+    let tries = states("mic_reopen");
+    let results: Vec<_> = tries.iter().map(|t| t["result"].as_str().unwrap()).collect();
+    assert_eq!(results[..3], ["stalled", "lost", "failed"]);
+    assert_eq!(*results.last().unwrap(), "back");
+    assert_eq!((&tries[0]["try"], &tries[0]["chunks"], &tries[0]["first_chunk_ms"]), (&1.into(), &0.into(), &().into()));
+    assert!(tries[0]["stream_ms"].as_u64().unwrap() >= 6000, "{}", tries[0]);
+    assert_eq!(tries[1]["code"], "0x88890004");
+    assert_eq!(tries[2]["code"], "DeviceNotFound");
+    assert!(tries.iter().all(|t| t["episode"] == 1));
+
+    let back = &states("mic_back")[0];
+    assert_eq!((&back["episode"], &back["device"], &back["fell_back"]), (&1.into(), &USB.into(), &false.into()));
+    assert!(back["first_chunk_ms"].is_u64(), "{back}");
+    // The next loss is another episode.
+    rig.lose();
+    assert_eq!(states("mic_reconnecting")[1]["episode"], 2);
+}
+
+#[test]
+fn a_dead_microphone_sends_few_events() {
+    let mut rig = Rig::awake();
+    rig.lose();
+    rig.ticks(3 * 3600);
+    let opens = fake::opens().len();
+    assert!(opens > 300, "{opens}");
+    assert!(states("mic_reopen").len() < 20 + opens / 20 + 1);
+}
+
+#[test]
+fn telemetry_says_a_fallback_and_an_ordinary_close() {
+    let mut rig = Rig::awake();
+    fake::devices(&[], Some(BUILT_IN));
+    rig.lose();
+    rig.tick_while(|w| w.capture.is_none());
+    fake::last().send(ROOM);
+    rig.until(State::Listening);
+    let back = &states("mic_back")[0];
+    assert_eq!((&back["device"], &back["fell_back"]), (&BUILT_IN.into(), &true.into()));
+    let closed = || events("mic").into_iter().filter(|e| e["event"] == "closed").collect::<Vec<_>>();
+    assert!(closed().is_empty(), "an episode's own events say it");
+    rig.w.apply(off(settings(USB)));
+    assert_eq!(closed().len(), 1);
+    assert_eq!(closed()[0]["detail"]["chunks"], 1);
+    assert_eq!(closed()[0]["device"], BUILT_IN);
 }

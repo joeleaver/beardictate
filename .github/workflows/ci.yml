@@ -96,6 +96,10 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked --features ${{ env.FEATURES }} -- -D warnings
 
+      # Releases are alpha builds, whose telemetry has Windows code of its own.
+      - name: Clippy (alpha telemetry)
+        run: cargo clippy -p bd-app --all-targets --locked --features ${{ env.FEATURES }},bd-app/alpha -- -D warnings
+
       # Cargo's messages say where llama.cpp's build put its DLLs
       # (scripts/llama-out-dir.ps1); the steps below and the package read them.
       - name: Build
@@ -139,6 +143,14 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & scripts/dlls-beside-executables.ps1 C:\t\test-messages.jsonl C:\t\release
           cargo test --workspace --release --locked --features $env:FEATURES
+
+      - name: Test (alpha telemetry)
+        shell: pwsh
+        run: |
+          cargo test -p bd-app --release --locked --features "$env:FEATURES,bd-app/alpha" --no-run --message-format=json-render-diagnostics > C:\t\alpha-messages.jsonl
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & scripts/dlls-beside-executables.ps1 C:\t\alpha-messages.jsonl C:\t\release
+          cargo test -p bd-app --release --locked --features "$env:FEATURES,bd-app/alpha" telemetry
 
       - name: Transcribe the test wav with bd
         run: C:\t\release\bd.exe file "%BD_MODELS_DIR%\test_wavs\en.wav" --cleanup off
@@ -216,6 +228,9 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked --features ${{ env.FEATURES }} -- -D warnings
 
+      - name: Clippy (alpha telemetry)
+        run: cargo clippy -p bd-app --all-targets --locked --features ${{ env.FEATURES }},bd-app/alpha -- -D warnings
+
       - name: Build
         run: cargo build --workspace --release --locked --features ${{ env.FEATURES }}
 
@@ -228,6 +243,9 @@ jobs:
 
       - name: Test
         run: cargo test --workspace --release --locked --features ${{ env.FEATURES }}
+
+      - name: Test (alpha telemetry)
+        run: cargo test -p bd-app --release --locked --features ${{ env.FEATURES }},bd-app/alpha telemetry
 
       # Beam search with hotwords: the stock library would exit here.
       - name: Transcribe the test wav with bd and a hotword

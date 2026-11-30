@@ -196,8 +196,10 @@ impl<U: Ui> Worker<U> {
         }
         self.standby = false;
         self.listening_since = None;
-        let stream = self.close_mic();
         self.episodes += 1;
+        // Before closing the stream, as the episode says what it delivered.
+        self.recover = Some(Recover::new(self.episodes, awake, why));
+        let stream = self.close_mic();
         tracing::warn!(episode = self.episodes, why = why.name(), awake, "microphone gone: reconnecting");
         crate::telemetry::record("state", None, || {
             let mut data = stream.as_ref().map_or_else(|| json!({}), Stream::telemetry);
@@ -209,7 +211,6 @@ impl<U: Ui> Worker<U> {
             }
             data
         });
-        self.recover = Some(Recover::new(self.episodes, awake, why));
         self.publish();
     }
 

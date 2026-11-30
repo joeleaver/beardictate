@@ -22,6 +22,8 @@ mod spool;
 mod system;
 #[cfg(feature = "alpha")]
 mod upload;
+#[cfg(feature = "alpha")]
+mod watch;
 
 #[cfg(feature = "alpha")]
 pub use logs::Layer;
@@ -55,12 +57,28 @@ pub fn first_start(paths: &Paths) -> bool {
 
 /// Records one event. `data` is only built when telemetry is on.
 pub fn record(kind: &'static str, segment: Option<u64>, data: impl FnOnce() -> Value) {
-    #[cfg(test)]
-    return testing::record(kind, segment, data());
-    #[cfg(all(feature = "alpha", not(test)))]
-    spool::record(kind, segment, data());
+    #[cfg(any(feature = "alpha", test))]
+    {
+        let data = data();
+        #[cfg(test)]
+        testing::record(kind, &data);
+        // Sends only once started, which no test does.
+        #[cfg(feature = "alpha")]
+        spool::record(kind, segment, data);
+        #[cfg(not(feature = "alpha"))]
+        let _ = segment;
+    }
     #[cfg(not(any(feature = "alpha", test)))]
     let _ = (kind, segment, data);
+}
+
+/// The app chose or opened this microphone, so its name is sent anyway:
+/// events about it may name it.
+pub fn known_microphone(name: &str) {
+    #[cfg(feature = "alpha")]
+    watch::known(name);
+    #[cfg(not(feature = "alpha"))]
+    let _ = name;
 }
 
 /// Sends what's waiting, briefly, before the app quits (or after a panic).
@@ -114,8 +132,8 @@ pub mod testing {
         static RECORDED: RefCell<Vec<(&'static str, Value)>> = const { RefCell::new(Vec::new()) };
     }
 
-    pub(super) fn record(kind: &'static str, _segment: Option<u64>, data: Value) {
-        RECORDED.with_borrow_mut(|r| r.push((kind, data)));
+    pub(super) fn record(kind: &'static str, data: &Value) {
+        RECORDED.with_borrow_mut(|r| r.push((kind, data.clone())));
     }
 
     /// The `state` events recorded with this `state`.

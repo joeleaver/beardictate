@@ -41,6 +41,20 @@ test("a good line becomes an event, with its words copied out", () => {
   assert.equal(toEvent(JSON.stringify({ ...event, segment: null }), "").segment, undefined);
 });
 
+test("kinds and fields the server has never heard of are kept", () => {
+  for (const [kind, data] of [
+    ["state", { state: "mic_reopen", episode: 2, try: 3, result: "lost", chunks: 0, first_chunk_ms: null, code: "0x88890004" }],
+    ["device", { event: "not_present", device: null }],
+    ["power", { event: "resume", asleep_ms: 5000 }],
+    // An older app's.
+    ["state", { state: "mic_back", why: "lost", tries: 1, away_ms: 900 }],
+  ]) {
+    const e = toEvent(JSON.stringify({ ...event, kind, segment: null, data }), "");
+    assert.equal(e.kind, kind);
+    assert.deepEqual(e.data, data);
+  }
+});
+
 test("bad lines are refused", () => {
   for (const bad of [
     { install: "NOT HEX" },

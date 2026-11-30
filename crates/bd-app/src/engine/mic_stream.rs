@@ -62,6 +62,7 @@ impl<U: Ui> Worker<U> {
     pub(super) fn open_mic(&mut self, fall_back: bool) -> Result<()> {
         if self.capture.as_ref().is_none_or(|c| !c.is_alive()) {
             self.close_mic();
+            crate::telemetry::known_microphone(&self.settings.microphone);
             let keep_open = self.settings.keep_mic_open || self.settings.voice_wake;
             let config = CaptureConfig {
                 device: Some(self.settings.microphone.clone()).filter(|m| !m.is_empty()),
@@ -71,6 +72,7 @@ impl<U: Ui> Worker<U> {
             };
             let capture = Mic::open(config).context("opening the microphone")?;
             tracing::info!(device = %capture.name(), "microphone open");
+            crate::telemetry::known_microphone(&capture.name());
             let again = self.silence.showing() || self.reconnecting();
             self.mic_check = Some(mic_check::MicCheck::new(&capture, again));
             self.silence.opened();

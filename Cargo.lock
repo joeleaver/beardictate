@@ -499,6 +499,7 @@ dependencies = [
  "hex",
  "hound",
  "rinch",
+ "rustix",
  "serde",
  "serde_json",
  "sha2 0.11.1",
@@ -508,6 +509,8 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ureq 3.4.2",
+ "windows",
+ "windows-core",
  "windows-sys 0.61.2",
 ]
 

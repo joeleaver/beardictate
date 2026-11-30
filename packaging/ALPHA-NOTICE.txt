@@ -8,7 +8,9 @@ the next post-processing model trained on real dictation:
 - the spoken commands it heard, the post-processing model's text before and
   after, and what was typed into your app;
 - timings, warnings and errors, your settings, and your computer's operating
-  system, processor, memory and graphics card.
+  system, processor, memory and graphics card;
+- the microphones it uses, the versions of your audio and USB drivers, and
+  when a microphone comes or goes or the computer sleeps and wakes.
 
 Only what you say while dictating is sent. With "Always listening" on,
 nothing said while beardictate is asleep leaves your computer, and it goes
