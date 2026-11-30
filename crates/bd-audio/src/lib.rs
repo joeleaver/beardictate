@@ -80,3 +80,32 @@ pub enum AudioError {
     #[error("the capture worker thread has exited")]
     WorkerGone,
 }
+
+impl AudioError {
+    /// A short code for logs and telemetry: the system's own error number
+    /// when the backend gives one (Windows' HRESULTs as `0x88890004`),
+    /// otherwise what kind of error it is.
+    pub fn code(&self) -> String {
+        match self {
+            AudioError::Backend { source, .. } | AudioError::DeviceLost(source) | AudioError::Stream(source) => {
+                source.message().and_then(os_error).unwrap_or_else(|| format!("{:?}", source.kind()))
+            }
+            AudioError::NoInputDevice => "NoInputDevice".into(),
+            AudioError::DeviceNotFound(_) => "DeviceNotFound".into(),
+            AudioError::DeviceGone => "DeviceGone".into(),
+            AudioError::UnsupportedFormat(_) => "UnsupportedFormat".into(),
+            AudioError::Resampler(_) => "Resampler".into(),
+            AudioError::Thread(_) => "Thread".into(),
+            AudioError::WorkerGone => "WorkerGone".into(),
+        }
+    }
+}
+
+/// The number in the `(os error N)` that [`std::io::Error`] ends its text
+/// with, which is how cpal passes a system error on. Windows' HRESULTs are
+/// negative there, and written in hexadecimal everywhere else.
+fn os_error(message: &str) -> Option<String> {
+    let (_, rest) = message.rsplit_once("(os error ")?;
+    let n: i32 = rest.split_once(')')?.0.trim().parse().ok()?;
+    Some(if n < 0 { format!("{:#010x}", n.cast_unsigned()) } else { n.to_string() })
+}

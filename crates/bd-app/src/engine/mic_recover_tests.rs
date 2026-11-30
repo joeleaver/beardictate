@@ -34,7 +34,6 @@ fn a_dead_microphone_is_one_episode_until_audio_arrives() {
         rig.tick();
     }
     rig.settle();
-    reconnecting_since(&rig, from);
     assert!(states("mic_back").is_empty(), "no audio came");
     assert_eq!(states("mic_reconnecting").len(), 1, "one episode");
     assert_eq!(rig.notices(), 1);
@@ -43,6 +42,8 @@ fn a_dead_microphone_is_one_episode_until_audio_arrives() {
     let gaps = &gaps()[1..];
     assert!(gaps.windows(2).all(|w| w[0] <= w[1]), "{gaps:?}");
     assert!(gaps[0] < 10 && *gaps.last().unwrap() >= 6 + 15, "{gaps:?}");
+
+    reconnecting_since(&rig, from);
 
     fake::last().send(ROOM);
     rig.until(State::Asleep);
@@ -74,7 +75,8 @@ fn audio_within_a_minute_stays_awake() {
     rig.lose();
     // The first two streams opened deliver nothing.
     rig.ticks(20);
-    assert!(fake::opens().len() >= 3);
+    rig.tick_while(|w| w.capture.is_none());
+    assert_eq!(fake::opens().len(), 4);
     fake::last().send(ROOM);
     rig.until(State::Listening);
     assert_eq!(states("mic_back").len(), 1);
@@ -142,9 +144,7 @@ fn a_stream_lost_before_its_first_chunk_is_the_same_episode() {
     reconnecting_since(&rig, from);
     assert_eq!(states("mic_reconnecting").len(), 1);
     assert_eq!(rig.notices(), 1);
-    while rig.w.capture.is_none() {
-        rig.tick();
-    }
+    rig.tick_while(|w| w.capture.is_none());
     fake::last().send(ROOM);
     rig.until(State::Listening);
     assert_eq!(states("mic_back").len(), 1);
@@ -179,6 +179,7 @@ fn turning_the_microphone_off_while_none_is_open_ends_the_episode() {
     rig.lose();
     rig.ticks(4);
     rig.w.apply(off(settings(USB)));
+    rig.settle();
     assert_eq!(rig.state(), State::MicOff);
     fake::devices(&[USB], Some(BUILT_IN));
     rig.ticks(60);
@@ -190,9 +191,7 @@ fn the_hotkey_tries_at_once_and_wakes_it_when_audio_comes() {
     let mut rig = Rig::awake();
     rig.lose();
     rig.ticks(120);
-    while rig.w.capture.is_some() {
-        rig.tick();
-    }
+    rig.tick_while(|w| w.capture.is_some());
     let opens = fake::opens().len();
     rig.w.voice_toggle();
     assert_eq!(fake::opens().len(), opens + 1, "without waiting for the backoff");
@@ -208,14 +207,10 @@ fn the_hotkeys_try_that_brings_nothing_does_not_wake_it_later() {
     let mut rig = Rig::awake();
     rig.lose();
     rig.ticks(120);
-    while rig.w.capture.is_some() {
-        rig.tick();
-    }
+    rig.tick_while(|w| w.capture.is_some());
     rig.w.voice_toggle();
     let asked = fake::opens().len();
-    while fake::opens().len() == asked {
-        rig.tick();
-    }
+    rig.tick_while(|_| fake::opens().len() == asked);
     assert_eq!(states("mic_reconnecting").len(), 1);
     assert!(rig.notices() >= 2, "the press is answered");
     fake::last().send(ROOM);
@@ -368,9 +363,7 @@ fn it_waits_again_when_the_chosen_microphone_goes_late_in_an_episode() {
     let mut rig = Rig::awake();
     rig.lose();
     rig.ticks(20 * 60);
-    while rig.w.capture.is_none() {
-        rig.tick();
-    }
+    rig.tick_while(|w| w.capture.is_none());
     fake::devices(&[], Some(BUILT_IN));
     rig.lose();
     // The next try is up to 15 s away; it's missing for 4 s from then.
@@ -387,18 +380,20 @@ fn a_silent_microphone_missing_at_a_reopen_is_waited_for() {
     let mut rig = Rig::awake();
     rig.lose();
     rig.tick();
-    for _ in 0..4 {
+    for _ in 0..2 {
         fake::last().send(0.0);
         rig.pump();
         rig.tick();
     }
     fake::devices(&[], Some(BUILT_IN));
-    while states("mic_silent").is_empty() {
+    rig.tick_while(|w| {
         fake::last().send(0.0);
-        rig.pump();
-        rig.tick();
-    }
+        w.capture.is_some() && states("mic_silent").is_empty()
+    });
+    // Reopening it is what finds it missing.
     rig.ticks(2);
+    assert_eq!(states("mic_reconnecting").len(), 2, "the loss, and this");
+    assert_eq!(states("mic_reconnecting")[1]["why"], "silent");
     fake::devices(&[USB], Some(BUILT_IN));
     rig.ticks(2);
     assert!(devices_opened().iter().all(|d| d == USB), "{:?}", devices_opened());

@@ -188,6 +188,17 @@ impl Rig {
         }
     }
 
+    /// Ticks while `so`, for at most a few minutes.
+    pub fn tick_while(&mut self, so: impl Fn(&Worker<Screen>) -> bool) {
+        for _ in 0..150 {
+            if !so(&self.w) {
+                return;
+            }
+            self.tick();
+        }
+        panic!("it never changed");
+    }
+
     /// The open stream sends room noise for `secs` of ticks.
     pub fn quiet_room(&mut self, secs: u64) {
         for _ in 0..secs / TICK.as_secs() {

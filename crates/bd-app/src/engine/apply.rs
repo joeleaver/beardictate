@@ -38,12 +38,16 @@ impl<U: Ui> Worker<U> {
             let awake = self.listening_since.is_some();
             self.leave_standby();
             self.stand_by(awake);
+        } else if self.reconnecting() {
+            if old.microphone != s.microphone {
+                self.reconnect_to_chosen();
+            }
         } else if old.microphone != s.microphone || old.keep_mic_open != s.keep_mic_open {
             if self.busy() {
                 tracing::info!("microphone change applies after this dictation");
                 self.reopen_mic = true;
             } else {
-                self.capture = None;
+                self.close_mic();
             }
         }
         self.apply_rest(&old);

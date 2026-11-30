@@ -52,20 +52,30 @@ pub(super) struct MicCheck {
     peak: f32,
     /// Every chunk so far was exactly zero (not just very quiet).
     zeros: bool,
-    /// Reopened while silent: logged, not sent again (`mic_silence.rs`).
+    /// Reopened while silent (`mic_silence.rs`) or reconnecting
+    /// (`mic_recover.rs`): logged, not sent again.
     reopened: bool,
 }
 
 impl MicCheck {
     /// Starts measuring `mic`, just opened; `reopened` when it's being
-    /// reopened because it sent only silence.
+    /// reopened because it sent only silence, or nothing.
     pub fn new(mic: &crate::mic::Mic, reopened: bool) -> Self {
         let name = mic.name();
         if !reopened {
             let format = mic.format();
-            crate::telemetry::record("mic", None, || json!({"device": name, "event": "opened", "detail": format}));
+            crate::telemetry::record("mic", None, || json!({"device": name, "event": "opened", "detail": format, "fell_back": mic.fell_back()}));
         }
         Self { name, opened: clock::now(), peak: 0.0, zeros: true, reopened }
+    }
+
+    /// The microphone reopened after it went away delivers audio: its format
+    /// and level are sent after all.
+    pub fn delivering(&mut self, format: Option<String>, fell_back: bool) {
+        let name = &self.name;
+        crate::telemetry::record("mic", None, || json!({"device": name, "event": "opened", "detail": format, "fell_back": fell_back}));
+        self.reopened = false;
+        self.opened = clock::now();
     }
 }
 
@@ -165,7 +175,9 @@ impl<U: Ui> Worker<U> {
         tracing::info!(on, "microphone test");
         if on {
             if self.settings.voice_wake {
-                if !self.standby && self.settings.microphone_on {
+                if self.reconnecting() {
+                    self.retry_mic(true);
+                } else if !self.standby && self.settings.microphone_on {
                     self.stand_by(false);
                 }
             } else if self.listening_since.is_none() && self.pipeline.is_some() {

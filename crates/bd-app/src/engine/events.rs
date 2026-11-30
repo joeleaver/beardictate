@@ -29,9 +29,9 @@ impl<U: Ui> Worker<U> {
             Event::SessionEnded => {
                 self.cleaning = false;
                 self.settle_pauses();
-                if std::mem::take(&mut self.reopen_mic) && !self.standby {
+                if std::mem::take(&mut self.reopen_mic) && !self.standby && !self.reconnecting() {
                     // The next dictation opens the newly chosen microphone.
-                    self.capture = None;
+                    self.close_mic();
                 }
                 if self.reload_when_idle && !self.busy() {
                     self.start_load();
@@ -62,6 +62,9 @@ impl<U: Ui> Worker<U> {
             }
             Event::Woke => {
                 tracing::info!("voice wake: awake");
+                if self.woke_while_reconnecting() {
+                    return;
+                }
                 self.listening_since = Some(Instant::now());
                 self.last_heard = clock::now();
                 self.pad.dismissed = false;

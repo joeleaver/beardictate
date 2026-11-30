@@ -334,3 +334,23 @@ fn live_record_two_seconds() {
     eprintln!("captured {secs:.2} s, peak chunk rms {peak_rms:.4}");
     assert!((1.8..3.0).contains(&secs), "captured {secs} s");
 }
+
+#[test]
+fn an_errors_code_is_the_systems_own_where_there_is_one() {
+    let lost = |message: &'static str| {
+        AudioError::DeviceLost(BackendError::with_message(BackendErrorKind::DeviceNotAvailable, message)).code()
+    };
+    assert_eq!(lost("The device is gone. (os error -2004287484)"), "0x88890004");
+    assert_eq!(lost("Failed to get frames: No such device (os error 19)"), "19");
+    assert_eq!(lost("something (os error soon)"), "DeviceNotAvailable");
+    assert_eq!(AudioError::DeviceLost(BackendErrorKind::StreamInvalidated.into()).code(), "StreamInvalidated");
+    assert_eq!(AudioError::NoInputDevice.code(), "NoInputDevice");
+}
+
+/// Windows' errors reach [`AudioError::code`] as `std::io::Error` text.
+#[test]
+fn the_systems_error_text_ends_with_its_number() {
+    let message = std::io::Error::from_raw_os_error(-2004287484).to_string();
+    let error = BackendError::with_message(BackendErrorKind::DeviceNotAvailable, message);
+    assert_eq!(AudioError::DeviceLost(error).code(), "0x88890004");
+}

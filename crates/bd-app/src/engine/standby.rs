@@ -11,9 +11,10 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::Context;
 use serde_json::json;
 
+use super::mic_recover::Why;
+use super::mic_stream::error_code;
 use super::{Ui, Worker};
 use crate::clock;
 
@@ -50,6 +51,13 @@ impl<U: Ui> Worker<U> {
 
     /// Starts the microphone, asleep, or awake when `wake`.
     pub(super) fn stand_by(&mut self, wake: bool) {
+        if self.reconnecting() {
+            // It's awake, or asleep, once audio comes (mic_recover.rs).
+            if wake {
+                self.woke_while_reconnecting();
+            }
+            return;
+        }
         let Some(pipeline) = self.pipeline.as_ref() else { return };
         if wake {
             pipeline.set_awake(true);
@@ -57,31 +65,24 @@ impl<U: Ui> Worker<U> {
         if self.standby {
             return;
         }
-        match self.open_standby() {
+        match self.open_standby(true) {
             Ok(()) => tracing::info!(wake, "always listening: microphone on"),
             Err(e) => {
                 tracing::warn!("opening the microphone: {e:#}");
                 // Not off in the settings: it keeps trying (mic_recover.rs),
                 // and says so on the bear meanwhile.
-                self.lose_mic_as("open_failed", wake);
+                self.lose_mic_as(Why::OpenFailed, wake, error_code(&e));
                 return;
             }
         }
         self.publish();
     }
 
-    /// Opens and starts the microphone for always listening.
-    pub(super) fn open_standby(&mut self) -> anyhow::Result<()> {
-        let started = self
-            .open_mic()
-            .and_then(|()| self.capture.as_mut().expect("opened above").start().context("starting the microphone"));
-        if let Err(e) = started {
-            self.capture = None;
-            return Err(e);
-        }
+    /// Opens and starts the microphone for always listening; `fall_back`: on
+    /// the default input when the chosen one is missing.
+    pub(super) fn open_standby(&mut self, fall_back: bool) -> anyhow::Result<()> {
+        self.start_stream(fall_back)?;
         self.standby = true;
-        self.recover = None;
-        self.last_chunk = clock::now();
         Ok(())
     }
 
@@ -99,8 +100,7 @@ impl<U: Ui> Worker<U> {
         if let Some(capture) = self.capture.as_mut() {
             let _ = capture.stop();
         }
-        // Release the device, so the desktop stops showing it in use.
-        self.capture = None;
+        self.close_mic();
         self.silence.reset();
         self.listening_since = None;
         tracing::info!("always listening: microphone off");
@@ -120,13 +120,7 @@ impl<U: Ui> Worker<U> {
             }
         }
         if self.reconnecting() {
-            // Try now rather than at the next retry; once it's back, the
-            // hotkey wakes it as usual.
-            self.retry_mic(true);
-            if self.reconnecting() {
-                self.notifier.notify("mic", "The microphone isn't back yet", "beardictate keeps trying. Check that it's plugged in, or pick another in Settings › Microphone.");
-                return;
-            }
+            return self.reconnect_now();
         }
         if self.standby {
             let awake = self.listening_since.is_some();
@@ -151,7 +145,7 @@ impl<U: Ui> Worker<U> {
             }
             self.stand_by(wake);
         } else {
-            self.recover = None;
+            self.stop_reconnecting();
             self.silence.reset();
             self.leave_standby();
         }

@@ -19,12 +19,12 @@ fn db(level: f32) -> f32 {
 }
 
 /// What the banner at the top of the page says about the microphone, if
-/// anything: it's quiet, it sends no sound, or it's being reconnected.
+/// anything: it's being reconnected, it's quiet, or it sends no sound.
 /// Also on the bear and in the tray: Windows may silence the notification.
 fn mic_banner(st: &Status) -> Option<String> {
     match (&st.warning, st.state) {
-        (Some(w @ (Warning::Quiet | Warning::Silent)), _) => Some(format!("{}.", w.text())),
         (_, State::Reconnecting) => Some(st.detail.clone()),
+        (Some(w @ (Warning::Quiet | Warning::Silent)), _) => Some(format!("{}.", w.text())),
         _ => None,
     }
 }

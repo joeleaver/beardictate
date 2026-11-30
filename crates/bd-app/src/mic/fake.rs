@@ -12,6 +12,7 @@ use crossbeam_channel::{Receiver, Sender, unbounded};
 /// A stream opened on a fake microphone.
 pub struct FakeMic {
     pub name: String,
+    pub fell_back: bool,
     pub events: Receiver<CaptureEvent>,
     pub alive: Arc<AtomicBool>,
 }
@@ -89,6 +90,6 @@ impl Devices {
         let (tx, events) = unbounded();
         let alive = Arc::new(AtomicBool::new(true));
         self.opens.push(Opened { device: device.clone(), fell_back, at: crate::clock::now(), tx, alive: alive.clone() });
-        Ok(FakeMic { name: device, events, alive })
+        Ok(FakeMic { name: device, fell_back, events, alive })
     }
 }

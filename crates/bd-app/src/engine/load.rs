@@ -191,7 +191,7 @@ impl<U: Ui> Worker<U> {
                     && let Err(e) = self.start()
                 {
                     self.notifier.notify("mic", "Microphone problem", &format!("{e:#}"));
-                    self.capture = None;
+                    self.close_mic();
                 }
             }
             Err(e) => {

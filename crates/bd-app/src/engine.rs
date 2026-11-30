@@ -12,7 +12,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
-use bd_audio::{AudioError, CaptureConfig, CaptureEvent, StreamPolicy};
+use bd_audio::{AudioError, CaptureEvent};
 use bd_pipeline::Pipeline;
 use crossbeam_channel::{Receiver, Sender, never, select, tick, unbounded};
 
@@ -35,11 +35,13 @@ mod mic_recover_tests;
 #[cfg(test)]
 mod mic_rig;
 mod mic_silence;
+mod mic_stream;
 mod pad;
 mod pauses;
 mod standby;
 mod status;
 pub use status::{State, Status, Warning};
+use mic_recover::Why;
 use inject::{Injected, TypeJob, spawn_injector};
 
 mod load;
@@ -155,6 +157,8 @@ struct Worker<U> {
     reload_when_idle: bool,
     load_error: Option<String>,
     capture: Option<Mic>,
+    /// What the open stream has delivered (see `mic_stream.rs`).
+    stream: Option<mic_stream::Stream>,
     listening_since: Option<Instant>,
     /// Always listening, with the microphone running (see `standby.rs`).
     standby: bool,
@@ -165,6 +169,8 @@ struct Worker<U> {
     /// Always listening, waiting for a microphone that went away to come
     /// back (see `mic_recover.rs`).
     recover: Option<mic_recover::Recover>,
+    /// How many times it went away this run.
+    episodes: u32,
     /// Whether the open stream sends only silence (see `mic_silence.rs`).
     silence: mic_silence::Silence,
     /// When the microphone last delivered audio.
@@ -243,11 +249,13 @@ impl<U: Ui> Worker<U> {
             reload_when_idle: false,
             load_error: None,
             capture: None,
+            stream: None,
             listening_since: None,
             standby: false,
             start_on_load: !quiet_start,
             mic_check: None,
             recover: None,
+            episodes: 0,
             silence: mic_silence::Silence::default(),
             last_chunk: clock::now(),
             reopen_mic: false,
@@ -348,34 +356,17 @@ impl<U: Ui> Worker<U> {
             self.start_load();
         } else if let Err(e) = self.start() {
             self.notifier.notify("mic", "Microphone problem", &format!("{e:#}"));
-            self.capture = None;
+            self.close_mic();
             self.publish();
         }
-    }
-
-    fn open_mic(&mut self) -> Result<()> {
-        if self.capture.as_ref().is_none_or(|c| !c.is_alive()) {
-            let keep_open = self.settings.keep_mic_open || self.settings.voice_wake;
-            let config = CaptureConfig {
-                device: Some(self.settings.microphone.clone()).filter(|m| !m.is_empty()),
-                policy: if keep_open { StreamPolicy::KeepOpen } else { StreamPolicy::OpenOnStart },
-                ..CaptureConfig::default()
-            };
-            let capture = Mic::open(config).context("opening the microphone")?;
-            tracing::info!(device = %capture.name(), "microphone open");
-            self.mic_check = Some(mic_check::MicCheck::new(&capture, self.silence.showing()));
-            self.silence.opened();
-            self.capture = Some(capture);
-        }
-        Ok(())
     }
 
     fn start(&mut self) -> Result<()> {
         if self.silence.showing() {
             // It sent only silence last time: open it afresh.
-            self.capture = None;
+            self.close_mic();
         }
-        self.open_mic()?;
+        self.open_mic(true)?;
         // The stream was stopped since the last dictation (its last chunks
         // drain after `stop`): the time between isn't silence it sent.
         self.silence.paused();
@@ -404,12 +395,32 @@ impl<U: Ui> Worker<U> {
     }
 
     fn on_audio(&mut self, event: CaptureEvent) {
+        if let Some(stream) = self.stream.as_mut() {
+            match &event {
+                CaptureEvent::Chunk(_) => stream.chunk(),
+                CaptureEvent::Error(e) => stream.code = Some(e.code()),
+                CaptureEvent::Stopped { .. } => {}
+            }
+        }
         if let CaptureEvent::Chunk(chunk) = &event {
             // Also while models load: the stream is alive (mic_recover.rs),
             // and how loud it is doesn't depend on the models.
             self.last_chunk = clock::now();
+            if self.reconnecting() {
+                self.audio_arrived();
+            }
             self.note_level(chunk.rms);
             self.note_silence(chunk.rms);
+        }
+        if let CaptureEvent::Error(e @ AudioError::DeviceLost(_)) = &event
+            && (self.standby || self.reconnecting())
+        {
+            // It keeps trying to get it back (mic_recover.rs), and says so
+            // once.
+            if !self.reconnecting() {
+                self.notifier.notify("mic", "Microphone lost", &e.to_string());
+            }
+            return self.lose_mic(Why::Lost);
         }
         let Some(pipeline) = self.pipeline.as_ref() else { return };
         match event {
@@ -425,16 +436,12 @@ impl<U: Ui> Worker<U> {
             }
             CaptureEvent::Error(e @ AudioError::DeviceLost(_)) => {
                 self.notifier.notify("mic", "Microphone lost", &e.to_string());
-                if self.standby {
-                    // It keeps trying to get it back (mic_recover.rs).
-                    return self.lose_mic("lost");
-                }
                 if self.listening_since.is_some() {
                     self.listening_since = None;
                     self.cleaning = true;
                     pipeline.end_session();
                 }
-                self.capture = None;
+                self.close_mic();
                 self.publish();
             }
             CaptureEvent::Error(e) => tracing::warn!("capture: {e}"),

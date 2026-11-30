@@ -73,6 +73,16 @@ impl Mic {
         }
     }
 
+    /// The chosen microphone was missing: this is the default input.
+    pub fn fell_back(&self) -> bool {
+        match self {
+            Mic::Device(c) => c.fell_back_to_default(),
+            #[cfg(test)]
+            Mic::Fake(f) => f.fell_back,
+            Mic::File(_) => false,
+        }
+    }
+
     /// A real microphone, rather than a file played as one.
     pub fn is_device(&self) -> bool {
         !matches!(self, Mic::File(_))
