@@ -8,7 +8,7 @@ item? This is what `crates/bd-pipeline/src/stages/rejoin.rs` was built on.
 
 ## The set
 
-The Windows tester's telemetry (install `1e61263e…`): 110 runs of
+The Windows tester's telemetry: 110 runs of
 consecutive segments from six sessions of normal dictation and every
 session's list mode (`segments.pick`, seed 7), 373 pauses between two
 segments, each under 10 s. Each pause's
@@ -112,7 +112,7 @@ it outside the repo (the scripts refuse a `--data` inside it), and delete
 it afterwards: it holds a tester's words.
 
 ```
-telemetry/pull.sh export $D/will.jsonl --install 1e61263ef559c1873d45ab09a82ba59d
+telemetry/pull.sh export $D/will.jsonl --install $INSTALL
 python3 eval/rejoin/boundaries.py --export $D/will.jsonl --data $D
 # label boundaries.jsonl into $D/labels.jsonl: id, label (mid/end/unsure)
 llama-server -m MODEL.gguf -ngl 99 -c 4096 --port 18431 &

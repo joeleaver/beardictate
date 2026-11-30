@@ -209,6 +209,8 @@ fn state_line(status: &Status, hotkey: &str) -> String {
         State::Idle => format!("{hotkey} to dictate\n{}", status.detail),
         State::Asleep => format!("Asleep · say \u{201C}bear, wake up\u{201D} or press {hotkey}\n{}", status.detail),
         State::MicOff => "Microphone off · turn it on from this menu".into(),
+        // Awake, the hotkey still sends it to sleep (`standby.rs`).
+        State::Reconnecting if status.since.is_some() => format!("{} · press {hotkey} to sleep", status.detail),
         State::Reconnecting => format!("{} · press {hotkey} to try now", status.detail),
         State::Listening if status.voice => {
             let secs = status.since.map_or(0, |t| t.elapsed().as_secs());
@@ -332,6 +334,7 @@ pub fn main_button(shared: &Shared) -> (&'static str, bool) {
     match (status.state, status.voice) {
         (State::Loading, _) => ("Loading…", false),
         (State::MicOff, _) => ("Turn microphone on", true),
+        (State::Reconnecting, _) if status.since.is_some() => ("Go to sleep", false),
         (State::Reconnecting, _) => ("Try the microphone now", false),
         (State::Listening, true) => ("Go to sleep", false),
         (State::Asleep, _) => ("Wake up", false),
@@ -362,6 +365,10 @@ mod tests {
     fn tooltips_say_what_to_do() {
         let idle = Status { state: State::Idle, detail: "Post-processing: Qwen3 4B".into(), since: None, voice: false, warning: None };
         assert_eq!(tooltip(&idle, "Ctrl+Alt+Space"), "Ctrl+Alt+Space to dictate\nPost-processing: Qwen3 4B");
+        let asleep = Status { state: State::Reconnecting, detail: "Reopening".into(), voice: true, ..idle.clone() };
+        assert!(tooltip(&asleep, "F9").contains("press F9 to try now"));
+        let awake = Status { since: Some(std::time::Instant::now()), ..asleep };
+        assert!(tooltip(&awake, "F9").contains("press F9 to sleep"));
         let quiet = Status { warning: Some(engine::Warning::Quiet), ..idle.clone() };
         assert!(tooltip(&quiet, "Ctrl+Alt+Space").contains("\n\u{26A0} Your microphone is quiet"));
         let taken = Status { warning: Some(engine::Warning::ShortcutTaken("Ctrl+Space".into())), ..idle };

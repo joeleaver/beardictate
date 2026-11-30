@@ -135,6 +135,12 @@ impl Silence {
     }
 }
 
+/// The notification's text: only always listening reopens the microphone.
+fn silent_notice(device: &str, standby: bool) -> String {
+    let doing = if standby { "beardictate keeps reopening it; check" } else { "Check" };
+    format!("{device} is open but sends silence. {doing} that it isn\u{2019}t muted, or pick another microphone in Settings.")
+}
+
 impl<U: Ui> Worker<U> {
     /// On each chunk from a real microphone.
     pub(super) fn note_silence(&mut self, rms: f32) {
@@ -165,7 +171,7 @@ impl<U: Ui> Worker<U> {
             self.notifier.notify(
                 "mic-silent",
                 "No sound from the microphone",
-                &format!("{device} is open but sends silence. beardictate keeps reopening it; check that it isn\u{2019}t muted, or pick another microphone in Settings."),
+                &silent_notice(&device, self.standby),
             );
         }
         if self.standby {
@@ -202,6 +208,12 @@ mod tests {
             now += CHUNK;
         }
         (now, heard)
+    }
+
+    #[test]
+    fn only_always_listening_says_it_keeps_reopening() {
+        assert!(silent_notice("Mic", true).contains("keeps reopening it"));
+        assert!(!silent_notice("Mic", false).contains("reopening"));
     }
 
     #[test]

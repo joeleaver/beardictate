@@ -7,9 +7,9 @@ us. `site/publish.sh add` refuses a version with no section here.
 
 ## 0.1.24
 
-- A name in your special words is no longer typed several times (“Claude Claude Claude”) when you said it once.
-- If your microphone is on but sends no sound (some USB microphones do for a while after the computer starts), beardictate notices, keeps reopening it and picks it up as soon as it sends sound. Meanwhile the bear glows amber; press your shortcut or click the bear to try straight away.
-- In a list, when you pause for a moment in the middle of an item and carry on, the rest goes on the same item instead of a new line. Writing › Pauses turns it off.
+- A name in your special words should now rarely be typed several times (“Claude Claude Claude”) when you said it once.
+- If your microphone is on but sends no sound (some USB microphones do for a while after the computer starts), beardictate notices and tells you. With always listening on, it keeps reopening the microphone and picks it up once it sends sound. Meanwhile the bear glows amber; while it’s asleep, press your shortcut or click the bear to try straight away.
+- In a list, when you pause briefly in the middle of an item and carry on before the sentence ends, the rest goes on the same item instead of a new line. Writing › Pauses turns it off.
 - Putting the bear to sleep straight after you speak no longer loses what you said: a word or a sentence still being said, or waiting to see if you’d go on, is typed before the bear sleeps.
 - If you pause to think mid-sentence and get a full stop there, set how long beardictate waits before it ends a sentence: Writing › Pauses › Wait before ending a sentence. Once it has heard enough of your pauses, it suggests a wait for you there; it only changes when you press “Use”.
 
