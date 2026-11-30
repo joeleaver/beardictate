@@ -2,14 +2,15 @@
 # Builds our own sherpa-onnx shared libraries: v1.13.8 plus upstream PR #3895
 # (sherpa-onnx-3895.patch, merged after v1.13.8), which adds
 # modified_beam_search, and so hotwords, to the streaming NeMo transducer that
-# Nemotron uses. The C API is unchanged from v1.13.8, so the `sherpa-onnx`
+# Nemotron uses, and our fix to its hotwords (sherpa-onnx-hotword-starts.patch:
+# names typed several times). The C API is unchanged from v1.13.8, so the `sherpa-onnx`
 # 1.13.8 crate (feature `shared`) links them through SHERPA_ONNX_LIB_DIR.
 #
 #   scripts/build-sherpa-onnx.sh linux|windows
 #
 # Prints the lib folder, laid out like the crate's prebuilt download:
-#   linux:   $target/sherpa-onnx/v1.13.8-bd1-linux-x64/lib (lib*.so)
-#   windows: $target/sherpa-onnx/v1.13.8-bd1-win-x64/lib (*.dll, *.lib; /MT, as upstream's shared-MT build)
+#   linux:   $target/sherpa-onnx/v1.13.8-bd2-linux-x64/lib (lib*.so)
+#   windows: $target/sherpa-onnx/v1.13.8-bd2-win-x64/lib (*.dll, *.lib; /MT, as upstream's shared-MT build)
 # and skips the build when that folder already exists. Progress goes to stderr.
 # Linux builds in upstream's release container (manylinux2014: glibc 2.17),
 # so needs docker. Windows cross-builds with cargo-xwin's clang-cl toolchain,
@@ -20,7 +21,7 @@ platform="${1:?usage: build-sherpa-onnx.sh linux|windows}"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 target="${CARGO_TARGET_DIR:-$repo/target}"
 version=v1.13.8
-build_id=bd1  # bump when the patch or the build options change
+build_id=bd2  # bump when a patch or the build options change
 case "$platform" in
     linux) name="$version-$build_id-linux-x64" ;;
     windows) name="$version-$build_id-win-x64" ;;
@@ -38,6 +39,7 @@ if [ ! -f "$work/patched" ]; then
     git -c advice.detachedHead=false clone -q --depth 1 --branch "$version" \
         https://github.com/k2-fsa/sherpa-onnx "$work/src" >&2
     git -C "$work/src" apply "$repo/scripts/sherpa-onnx-3895.patch"
+    git -C "$work/src" apply "$repo/scripts/sherpa-onnx-hotword-starts.patch"
     touch "$work/patched"
 fi
 

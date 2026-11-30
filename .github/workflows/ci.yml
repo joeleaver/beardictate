@@ -5,7 +5,7 @@
 # DLL C runtime, the VC++ runtime shipped next to the exes. Natively it links
 # the stock sherpa-onnx 1.13.8, so Nemotron decodes greedily (releases are
 # cross-built with ours). Linux: our own sherpa-onnx (scripts/build-sherpa-onnx.sh,
-# cached by the script and patch), then clippy and the tests with Nemotron's
+# cached by the script and patches), then clippy and the tests with Nemotron's
 # hotwords, and bd on the test wav. Releases are built on Joe's machine.
 name: CI
 
@@ -192,11 +192,11 @@ jobs:
           sudo apt-get install -y --no-install-recommends libgtk-3-dev libxdo-dev libasound2-dev libpipewire-0.3-dev libclang-dev cmake ninja-build pkg-config
 
       # Builds in upstream's release container (docker), a few minutes cold.
-      - name: Our sherpa-onnx (cached by the script and the patch)
+      - name: Our sherpa-onnx (cached by the script and the patches)
         uses: actions/cache@v4
         with:
-          path: target/sherpa-onnx/v1.13.8-bd1-linux-x64
-          key: sherpa-onnx-${{ hashFiles('scripts/build-sherpa-onnx.sh', 'scripts/sherpa-onnx-3895.patch') }}
+          path: target/sherpa-onnx/v1.13.8-bd2-linux-x64
+          key: sherpa-onnx-${{ hashFiles('scripts/build-sherpa-onnx.sh', 'scripts/sherpa-onnx-*.patch') }}
 
       # The binaries find its libraries through LD_LIBRARY_PATH: its build
       # script copies them next to them only when it runs, not on a cached

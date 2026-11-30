@@ -1,0 +1,148 @@
+beardictate's own change to #3895's decoder (after sherpa-onnx-3895.patch):
+hotwords don't start on frames where blank is the best token, and the
+boost of a hotword only started doesn't help pick the best hypothesis.
+
+Each token of a hotword earns the boost, so a whole extra word paid for itself
+before and after the spoken one ("Claude Claude Claude"), and one cut short
+("Claud") at the end of a stream kept its boost. See HANDOVER.md and
+crates/bd-asr/tests/hotwords.rs.
+
+diff --git a/sherpa-onnx/csrc/online-transducer-modified-beam-search-nemo-decoder.cc b/sherpa-onnx/csrc/online-transducer-modified-beam-search-nemo-decoder.cc
+index 9cf71bf..52eba74 100644
+--- a/sherpa-onnx/csrc/online-transducer-modified-beam-search-nemo-decoder.cc
++++ b/sherpa-onnx/csrc/online-transducer-modified-beam-search-nemo-decoder.cc
+@@ -7,6 +7,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <string>
++#include <tuple>
+ #include <unordered_map>
+ #include <utility>
+ #include <vector>
+@@ -45,6 +46,60 @@ Ort::Value BuildDecoderInput(int32_t token, OrtAllocator *allocator) {
+   return decoder_input;
+ }
+ 
++// Advances `state` by a token. A token that would start a hotword while blank
++// (less the blank penalty) is the best token without the boost starts nothing:
++// it earns no boost (only the refund of the unfinished hotword it breaks off,
++// if any) and the state goes back to the root. A token that goes on from
++// `state` itself is never refused; one that only completes a one-token hotword
++// through a fail link is treated as a start.
++//
++// Boosting says which word was spoken, not whether one was. Every token of a
++// hotword earns the boost (a five-token word at 2.75: 13.75), which pays for
++// the whole word where nothing, or nothing more, was said: before the audio
++// of the word got to the encoder output, and again after it. NeMo's
++// label-looping decoder has a rule like it: a blank that wins before boosting
++// stays (there in the middle of a hotword too).
++std::pair<float, const ContextState *> AdvanceContext(
++    const ContextGraph &graph, const ContextState *state, int32_t token,
++    bool blank_is_best) {
++  auto res = graph.ForwardOneStep(state, token, false /*strict mode*/);
++  const ContextState *next = std::get<1>(res);
++
++  bool goes_on = state->level != 0 && state->next.count(token) != 0;
++  if (blank_is_best && !goes_on) {
++    // A completed hotword goes back to the root; its length is the matched
++    // node's.
++    const ContextState *matched = std::get<2>(res);
++    int32_t level =
++        next->level != 0 ? next->level : (matched ? matched->level : 0);
++    if (level == 1) {
++      return {-state->node_score, graph.Root()};
++    }
++  }
++
++  return {std::get<0>(res), next};
++}
++
++// The score of a hypothesis without the boost of a hotword it has only
++// started, which may never be finished.
++double ScoreWithoutUnfinishedHotword(const Hypothesis &hyp) {
++  double unfinished =
++      hyp.context_state != nullptr ? hyp.context_state->node_score : 0;
++  return hyp.TotalLogProb() - unfinished;
++}
++
++// Picks the best hypothesis by raw score, less the boost of an unfinished
++// hotword: otherwise the first few tokens of a hotword ("Claud"), kept alive
++// by a boost that is never refunded, win the end of the stream.
++Hypothesis GetBest(const Hypotheses &hyps) {
++  auto best = std::max_element(
++      hyps.begin(), hyps.end(), [](const auto &a, const auto &b) {
++        return ScoreWithoutUnfinishedHotword(a.second) <
++               ScoreWithoutUnfinishedHotword(b.second);
++      });
++  return best->second;
++}
++
+ void DecodeOne(const float *encoder_out, int32_t num_rows, int32_t num_cols,
+                OnlineTransducerNeMoModel *model, int32_t max_active_paths,
+                float blank_penalty, OnlineStream *s) {
+@@ -154,8 +209,15 @@ void DecodeOne(const float *encoder_out, int32_t num_rows, int32_t num_cols,
+       // only: the original values are restored right after, so path scores
+       // and ys_probs stay purely acoustic and the context-graph score is
+       // added exactly once via ForwardOneStep().
++      //
++      // Where blank is the best token, hotwords don't start: see
++      // AdvanceContext().
++      bool blank_is_best =
++          std::max_element(p_logit, p_logit + vocab_size) ==
++          p_logit + blank_id;
+       std::vector<std::pair<int32_t, float>> boosted;
+-      if (context_graph != nullptr && c.hyp.context_state != nullptr) {
++      if (context_graph != nullptr && c.hyp.context_state != nullptr &&
++          !(blank_is_best && c.hyp.context_state->level == 0)) {
+         for (const auto &pair : c.hyp.context_state->next) {
+           int32_t token_id = pair.first;
+           if (token_id >= 0 && token_id < vocab_size) {
+@@ -204,11 +266,11 @@ void DecodeOne(const float *encoder_out, int32_t num_rows, int32_t num_cols,
+           nc.num_symbols = c.num_symbols + 1;
+ 
+           if (context_graph != nullptr) {
+-            auto context_res = context_graph->ForwardOneStep(
+-                nc.hyp.context_state, token, false /*strict mode*/);
+-            nc.hyp.log_prob += std::get<0>(context_res);
+-            nc.hyp.context_scores.push_back(std::get<0>(context_res));
+-            nc.hyp.context_state = std::get<1>(context_res);
++            auto context_res = AdvanceContext(
++                *context_graph, nc.hyp.context_state, token, blank_is_best);
++            nc.hyp.log_prob += context_res.first;
++            nc.hyp.context_scores.push_back(context_res.first);
++            nc.hyp.context_state = context_res.second;
+           }
+         }
+ 
+@@ -219,9 +281,13 @@ void DecodeOne(const float *encoder_out, int32_t num_rows, int32_t num_cols,
+ 
+     // Recombine candidates that have an identical token sequence at the
+     // same frame with the same per-frame symbol count, keeping only the
+-    // best-scoring alignment (Viterbi-style). Their decoder states and
+-    // context states are identical, since both are deterministic functions
+-    // of the emitted tokens. Without recombination, the beam fills up with
++    // best-scoring alignment (Viterbi-style). Their decoder states are
++    // identical, a deterministic function of the emitted tokens. Their
++    // context states may not be (a hotword starts or not by what its first
++    // frame favored); each comes with the boost its own score has, so the
++    // refunds stay right. Keeping the states apart was measured and found one
++    // invented name fewer of 88 at boosts 2 to 2.75 (the same at 3), and
++    // nothing more. Without recombination, the beam fills up with
+     // alignments of one and the same token sequence, and paths that emit
+     // tokens in low-confidence regions get pruned in favor of blank-only
+     // paths, which causes deletions on long audio. Keeping the maximum
+@@ -278,12 +344,12 @@ void DecodeOne(const float *encoder_out, int32_t num_rows, int32_t num_cols,
+     hyps.Add(std::move(c.hyp));
+   }
+ 
+-  // Select the best hypothesis by raw score, matching the offline decoder.
++  // Select the best hypothesis by raw score, like the offline decoder.
+   // Length normalization must not be used here: a blank-only hypothesis
+   // (valid for silent audio) has an empty token sequence, and dividing
+   // token-emitting paths by their length lets weak tokens beat silence on
+   // noise-only audio.
+-  Hypothesis best = hyps.GetMostProbable(false /*length_norm*/);
++  Hypothesis best = GetBest(hyps);
+ 
+   r.hyps = std::move(hyps);
+   r.tokens = std::move(best.ys);
