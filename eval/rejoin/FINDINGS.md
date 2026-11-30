@@ -4,7 +4,7 @@
 speaker pauses mid-sentence for longer than its deadline, by a text rule,
 by the cleanup model (Bear, as shipped), or by stock Gemma 4 E2B? And, in
 list mode, should an utterance said before the deadline go on the same
-item? This is what `crates/bd-pipeline/src/stages/rejoin.rs` was built on.
+item? This is what `crates/bd-pipeline/src/stages/list_join.rs` was built on.
 
 ## The set
 
@@ -109,7 +109,8 @@ against a "scratch that" right after it.
 `segments.py` reads the export and picks the runs; `label_prompt.md` is
 what the labellers were given. Keep the export and everything written from
 it outside the repo (the scripts refuse a `--data` inside it), and delete
-it afterwards: it holds a tester's words.
+it afterwards: it holds a tester's words. `$INSTALL` is the tester's install
+id (`telemetry/pull.sh stats`), which doesn't go in the repo.
 
 ```
 telemetry/pull.sh export $D/will.jsonl --install $INSTALL

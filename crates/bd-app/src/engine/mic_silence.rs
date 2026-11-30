@@ -135,7 +135,8 @@ impl Silence {
     }
 }
 
-/// The notification's text: only always listening reopens the microphone.
+/// The notification's text: only always listening keeps reopening the
+/// microphone (the hotkey opens it afresh at the next dictation).
 fn silent_notice(device: &str, standby: bool) -> String {
     let doing = if standby { "beardictate keeps reopening it; check" } else { "Check" };
     format!("{device} is open but sends silence. {doing} that it isn\u{2019}t muted, or pick another microphone in Settings.")
