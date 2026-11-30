@@ -398,7 +398,9 @@ behr); Piper's voices are heard as "There", "Rare", so test with your own.
   speaking (for the sentence hold); the final text goes through the command
   pass and cleanup as a segment. Hotwords need our sherpa-onnx build with
   sherpa-onnx#3895 (feature `nemotron-hotwords`, which the release scripts
-  turn on).
+  turn on). A hotword says which word was spoken, not whether one was:
+  it can't start where the model hears nothing (our change to #3895's
+  decoder), or boosted names came out several times.
 - **Typing as you speak** (`stages/live_type.rs`): each update types only
   the words that can't change: not the one still being spoken, not a
   trailing run that may be a command ("new" before "paragraph"), not a

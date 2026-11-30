@@ -1,6 +1,6 @@
 # beardictate — handover
 
-Last updated: 2026-11-27 (sleep keeps the sentence, unreleased). Read this, then
+Last updated: 2026-11-30 (hotword repeats fixed, unreleased). Read this, then
 [DESIGN.md](DESIGN.md), which is canonical for *what* we're building. This
 file is *where things stand*.
 
@@ -40,6 +40,24 @@ gated at take-in (DESIGN "Always listening"). After Will updates: segments
 whose last event is under 2 s before `asleep` should all have
 `transcribed`. Quitting mid-sentence still loses it (the engine stops
 reading the pipeline's events before it drains); a choice for Joe.
+
+**A name in the word list typed several times** (2026-11-30, unreleased;
+WHATS_NEW 0.1.24). Will's "Claude Claude Claude" was the beam search, not
+him: the hotword boost (per token; "Claude" is five) paid for a whole extra
+word on frames where the model itself heard nothing, before and after the
+real one, and a name cut short ("Claud") kept its boost at the end. Fixed
+in the decoder (`scripts/sherpa-onnx-hotword-starts.patch`, build bd2): a
+hotword can't start where blank is the model's best token (NeMo's own
+decoder has the same rule), and an unfinished hotword's boost doesn't help
+pick the result. Replayed on 130 of the tester's clips with "Claude" heard
+live: repeats at boost 2.75 41 → 1, at 2 15 → 1 (the one left is a clip
+where the name really was said several times), clips where "Claude" was
+found 83 → 84 and 76 → 83. Cost, at 2.75 only: of 20 clips of the name
+alone, found in 13 → 9 (9 → 9 at 2). On TTS with a known script,
+too many "Claude"s in 16 of 40 → 0, invented names found 49 → 49. Stutters
+("I I I", "very very") are unchanged: they don't come from the boost. The
+blank penalty (1.0, from Parakeet) raises the repeats but isn't the cause,
+and stays: without it 200 ordinary clips lose 62 words of 1267.
 
 **Since 0.1.23 (2026-11-26, unreleased, tests only):** pauses
 (`stages/list_join.rs`). In a list, words said after a short pause stay on
@@ -358,17 +376,18 @@ $B eval --cases eval/cases.jsonl --out /tmp/x && python eval/score.py eval/cases
   `SherpaOnnx*` exports, the same onnxruntime 1.28.2 bytes, the same imports
   (Windows: static CRT, like upstream's shared-MT build). Master is not
   usable: it added a trailing field to `SherpaOnnxOfflineRecognizerConfig`,
-  which the 1.13.8 crate would misread.
+  which the 1.13.8 crate would misread. Ours on top since bd2:
+  `scripts/sherpa-onnx-hotword-starts.patch` (above).
   - `scripts/build-sherpa-onnx.sh linux|windows` clones v1.13.8, applies the
-    patch and builds just the shared libraries into
-    `$CARGO_TARGET_DIR/sherpa-onnx/v1.13.8-bd1-<linux-x64|win-x64>/lib`,
+    patches and builds just the shared libraries into
+    `$CARGO_TARGET_DIR/sherpa-onnx/v1.13.8-bd2-<linux-x64|win-x64>/lib`,
     laid out like the crate's prebuilt download, and prints that folder.
     It skips the build when the folder exists, and a failed build resumes.
     Linux builds in upstream's release container
     (`quay.io/pypa/manylinux2014_x86_64`, gcc 10, glibc 2.17), so it needs
     docker. Windows uses cargo-xwin's clang-cl toolchain
     (it needs ninja and LLVM, like the cross-build). Each takes a few minutes.
-    Bump `build_id` in the script when the patch or the options change.
+    Bump `build_id` in the script when a patch or the options change.
   - The app and `bd` turn Nemotron's beam search on only with the
     `nemotron-hotwords` feature: the stock library exits the process when
     asked for it, so it can't be tried and fallen back from. The three
@@ -388,7 +407,8 @@ $B eval --cases eval/cases.jsonl --out /tmp/x && python eval/score.py eval/cases
     int8 with `modified_beam_search` and hotwords decoded on both
     ("Berdictate" became "beardictate").
   - Drop all of this when a sherpa-onnx release includes #3895 and the
-    crate is updated to it. Check that release's C API structs against the
+    crate is updated to it (carry hotword-starts over unless it has that fix:
+    `crates/bd-asr/tests/hotwords.rs` tells). Check that release's C API structs against the
     crate first.
 - `--words FILE` turns on hotwords (`NemotronConfig::hotword_boost`, beam
   search, per-stream word list) and the fix-up list. Not yet in the cleanup

@@ -13,7 +13,8 @@
 //! process when asked for beam search (it can't be tried and fallen back
 //! from), so it is behind the `nemotron-hotwords` feature, which the release
 //! scripts turn on with our own build of the library
-//! (`scripts/build-sherpa-onnx.sh`); otherwise decoding is greedy and
+//! (`scripts/build-sherpa-onnx.sh`, with our fix for names heard several
+//! times, `tests/hotwords.rs`); otherwise decoding is greedy and
 //! hotwords are ignored.
 
 use std::path::Path;
