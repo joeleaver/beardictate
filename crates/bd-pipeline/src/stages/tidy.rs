@@ -118,8 +118,8 @@ impl Finisher {
         }
     }
 
-    /// A new passage: what's typed so far belongs to the old one (perhaps
-    /// another app), so it stays as it is.
+    /// A new passage, or a test: what's typed so far belongs to the old one
+    /// (perhaps another app), so it stays as it is.
     pub(super) fn tidy_drop(&mut self) {
         if let Some(tidy) = self.tidy.as_mut() {
             tidy.open.clear();

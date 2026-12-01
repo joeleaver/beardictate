@@ -3,7 +3,8 @@
 //! microphone or the models changed.
 
 use super::State::{Asleep, Cleaning, Idle, Listening, Loading, MicOff, Reconnecting};
-use super::mic_rig::{BUILT_IN, ROOM, Rig, USB, hotkey, off, settings};
+use super::mic_rig::{AFTER, ASLEEP, BUILT_IN, PAUSE, ROOM, Rig, SPEECH, USB, hotkey, off, settings};
+use super::{TICK, clock};
 use crate::mic::fake;
 use crate::settings::Settings;
 
@@ -254,4 +255,167 @@ fn lose(rig: &mut Rig) {
     let events = rig.w.capture.as_ref().expect("open").events();
     let gone = events.try_iter().find(|e| matches!(e, bd_audio::CaptureEvent::Error(_)));
     rig.w.on_audio(gone.expect("the microphone says it's lost"));
+}
+
+// ---- audio back before that is read ------------------------------------------
+
+/// Audio comes again, and the engine has read nothing from the pipeline since
+/// the microphone went.
+fn audio_back(rig: &mut Rig) {
+    clock::testing::advance(TICK);
+    rig.w.on_tick();
+    rig.say(ROOM);
+    assert!(!rig.w.reconnecting(), "it isn't back");
+}
+
+/// Dictation the recognizer is held at, so that what comes after waits.
+fn busy(rig: &mut Rig) {
+    rig.models.hold_asr();
+    rig.say(SPEECH);
+    rig.say(PAUSE);
+    let started = std::time::Instant::now();
+    while !rig.models.asr_held() {
+        assert!(started.elapsed() < std::time::Duration::from_secs(10), "never recognizing");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+}
+
+/// As it's then, with nothing left to say; what's typed.
+fn then(mut rig: Rig) -> (super::State, String) {
+    rig.models.release_asr();
+    rig.answered();
+    let text = rig.jobs().into_iter().map(|job| match job {
+        super::inject::TypeJob::Type(text, _) => text,
+        super::inject::TypeJob::Erase(text) => panic!("erased {text:?}"),
+    });
+    let text = text.collect::<String>().trim().to_string();
+    assert_eq!(rig.w.is_awake(), rig.state() == Listening, "{text:?}");
+    (rig.state(), text)
+}
+
+fn said(rig: &Rig, awake: bool) {
+    rig.w.pipeline.as_ref().expect("a pipeline").set_awake(awake);
+}
+
+#[test]
+fn asleep_before_the_microphone_went_and_read_after_it_is_back() {
+    let mut rig = Rig::awake();
+    told(&mut rig, false, 1);
+    lose(&mut rig);
+    audio_back(&mut rig);
+    assert_eq!(then(rig).0, Asleep);
+
+    // Not even recognized as it's back.
+    let mut rig = Rig::awake();
+    busy(&mut rig);
+    said(&rig, false);
+    lose(&mut rig);
+    audio_back(&mut rig);
+    rig.say(ASLEEP);
+    assert_eq!(then(rig), (Asleep, "It was late.".into()));
+}
+
+#[test]
+fn a_wake_after_that_sleep_still_wakes() {
+    // Said once it's back.
+    let mut rig = Rig::awake();
+    busy(&mut rig);
+    said(&rig, false);
+    lose(&mut rig);
+    audio_back(&mut rig);
+    said(&rig, true);
+    rig.say(AFTER);
+    rig.say(PAUSE);
+    rig.models.release_asr();
+    rig.until(Listening);
+    let text = rig.typed() + &rig.typed();
+    assert_eq!(text.trim(), "It was late. The end.");
+    assert_eq!(then(rig).0, Listening);
+
+    // The hotkey, while it's away, and once it's back.
+    let mut rig = Rig::awake();
+    busy(&mut rig);
+    said(&rig, false);
+    lose(&mut rig);
+    rig.w.toggle();
+    rig.say(ROOM);
+    assert!(!rig.w.reconnecting());
+    assert_eq!(then(rig).0, Listening);
+
+    let mut rig = Rig::awake();
+    busy(&mut rig);
+    said(&rig, false);
+    lose(&mut rig);
+    audio_back(&mut rig);
+    rig.w.toggle();
+    assert_eq!(then(rig).0, Listening);
+
+    // Pressed again: asleep, as it was.
+    let mut rig = Rig::awake();
+    busy(&mut rig);
+    said(&rig, false);
+    lose(&mut rig);
+    audio_back(&mut rig);
+    rig.w.set_awake(false);
+    assert_eq!(then(rig).0, Asleep);
+}
+
+#[test]
+fn awake_before_the_microphone_went_and_read_after_it_is_back() {
+    // What's said as soon as it's back is typed.
+    let mut rig = Rig::awake();
+    busy(&mut rig);
+    lose(&mut rig);
+    audio_back(&mut rig);
+    rig.say(AFTER);
+    rig.say(PAUSE);
+    rig.models.release_asr();
+    let text = rig.typed() + &rig.typed();
+    assert_eq!(text.trim(), "It was late. The end.");
+    assert_eq!(then(rig).0, Listening);
+
+    // Woken just before.
+    let mut rig = asleep();
+    rig.toggle_unread();
+    lose(&mut rig);
+    audio_back(&mut rig);
+    rig.until(Listening);
+    assert_eq!(then(rig).0, Listening);
+}
+
+#[test]
+fn asleep_before_the_microphone_went_twice() {
+    let mut rig = Rig::awake();
+    busy(&mut rig);
+    said(&rig, false);
+    lose(&mut rig);
+    audio_back(&mut rig);
+    lose(&mut rig);
+    audio_back(&mut rig);
+    assert_eq!(then(rig).0, Asleep);
+}
+
+#[test]
+fn the_models_loaded_again_while_it_is_away() {
+    // The new pipeline wasn't suspended: the episode says what it was.
+    for (awake, state) in [(true, Listening), (false, Asleep)] {
+        let mut rig = if awake { Rig::awake() } else { asleep() };
+        rig.loads();
+        lose(&mut rig);
+        rig.answered();
+        rig.w.request_reload();
+        rig.take_load();
+        audio_back(&mut rig);
+        assert_eq!(then(rig).0, state);
+    }
+}
+
+#[test]
+fn turned_on_while_it_is_away_comes_back_awake() {
+    let mut rig = asleep();
+    lose(&mut rig);
+    rig.answered();
+    rig.w.stand_by(true);
+    audio_back(&mut rig);
+    assert_eq!(then(rig).0, Listening);
 }

@@ -1,0 +1,3 @@
+# Settings is hidden through `bd-app`'s `window::hide` alone: a microphone test
+# is to end with it.
+disallowed-methods = [{ path = "rinch::windows::hide_current_window", reason = "use `window::hide`" }]

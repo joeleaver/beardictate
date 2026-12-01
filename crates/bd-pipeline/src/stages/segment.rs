@@ -6,7 +6,7 @@ use bd_core::{AudioSegment, LiveAudio};
 
 use super::Cut;
 use crate::gain::{InputGain, Raised};
-use crate::{Input, Segmenting};
+use crate::{Awake, Input, Segmenting};
 
 /// What the segmenter is given.
 enum Feed<'a> {
@@ -74,12 +74,12 @@ pub(super) fn segment(
                 send_all(&mut segmenter, Feed::End, &used, &out);
                 let _ = out.send(Cut::EndSession);
             }
-            Input::Awake(false) => {
+            Input::Awake(asleep @ (Awake::Sleep | Awake::Suspend)) => {
                 // Going to sleep ends what is being said now, so it is
                 // heard, ended and typed while still awake, as a stop
                 // would; the microphone, and the session, go on.
                 send_all(&mut segmenter, Feed::Cut, &used, &out);
-                let _ = out.send(Cut::Awake(false));
+                let _ = out.send(Cut::Awake(asleep));
             }
             Input::NewPassage => {
                 let _ = out.send(Cut::NewPassage);

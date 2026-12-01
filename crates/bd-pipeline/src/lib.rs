@@ -326,6 +326,9 @@ pub enum Event {
     /// [`Feeder::set_awake`]), after everything before it was delivered.
     /// Segments are transcribed but dropped until [`Event::Woke`].
     Slept,
+    /// The answer to [`Feeder::resume`] when it was asleep as it was
+    /// suspended, so still is. (Awake, it says [`Event::Woke`].)
+    StayedAsleep,
     /// Said during a test ([`Feeder::set_testing`]), so not delivered; it
     /// would have been otherwise.
     Tested { id: u64, text: String },
@@ -373,9 +376,19 @@ pub(crate) enum Input {
     EndSession,
     NewPassage,
     Reconfigure(Box<PipelineConfig>),
-    Awake(bool),
+    Awake(Awake),
     Testing(bool),
     Pad(PadAction),
+}
+
+/// What voice wake is told (see [`Feeder::set_awake`], [`Feeder::suspend`]
+/// and [`Feeder::resume`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Awake {
+    Wake,
+    Sleep,
+    Suspend,
+    Resume,
 }
 
 /// Feeds a running pipeline from any thread. Cheap to clone. The stages
@@ -414,12 +427,27 @@ impl Feeder {
     /// With [`PipelineConfig::voice_wake`]: wakes or sends to sleep as the
     /// spoken phrases do, in order with the audio already pushed.
     pub fn set_awake(&self, awake: bool) {
-        self.send(Input::Awake(awake));
+        self.send(Input::Awake(if awake { Awake::Wake } else { Awake::Sleep }));
+    }
+
+    /// The microphone went: sends it to sleep, if it's awake after all that
+    /// was pushed, until [`Feeder::resume`]. Only the pipeline knows whether
+    /// it was: what woke it, or sent it to sleep, may be unrecognized yet.
+    pub fn suspend(&self) {
+        self.send(Input::Awake(Awake::Suspend));
+    }
+
+    /// Wakes it again if [`Feeder::suspend`] sent it to sleep
+    /// ([`Event::Woke`]); otherwise it's asleep as it was
+    /// ([`Event::StayedAsleep`]). In order with the audio pushed since.
+    pub fn resume(&self) {
+        self.send(Input::Awake(Awake::Resume));
     }
 
     /// Starts or ends a test: what's said during one is transcribed, and
     /// wakes and sends to sleep, but nothing of it is delivered, put in the
-    /// pad or obeyed, however late its text comes. In order with the audio
+    /// pad or obeyed, however late its text comes. What was typed before it
+    /// and isn't tidied yet stays as typed. In order with the audio
     /// already pushed: an utterance in progress is cut there.
     pub fn set_testing(&self, testing: bool) {
         self.send(Input::Testing(testing));
@@ -483,6 +511,16 @@ impl Pipeline {
     /// See [`Feeder::set_awake`].
     pub fn set_awake(&self, awake: bool) {
         self.feeder_ref().set_awake(awake);
+    }
+
+    /// See [`Feeder::suspend`].
+    pub fn suspend(&self) {
+        self.feeder_ref().suspend();
+    }
+
+    /// See [`Feeder::resume`].
+    pub fn resume(&self) {
+        self.feeder_ref().resume();
     }
 
     /// See [`Feeder::set_testing`].

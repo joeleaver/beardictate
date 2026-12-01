@@ -30,9 +30,14 @@ Speech typed unasked, and two more (2026-12-01; `engine/unasked_tests.rs`,
 DESIGN.md "A microphone test types nothing"): a sentence being said asleep as
 always listening is switched to the hotkey; what a microphone test still had
 on its way as it ended; the old microphone's last sentence teaching the new
-one's gain; and "go to sleep" read after the microphone went not counting.
+one's gain; and "go to sleep" read after the microphone went, or even after
+it was back, not counting.
+Closing Settings (hiding it) left a microphone test on, and nothing dictated
+after was typed; it ends with its page now. Nor does a test's start tidy what
+was typed before it into the Settings window (DESIGN.md, the same).
 Tested with a fake microphone; to check on Windows with a real one: unplug
-and replug while awake, and sleep the computer. The next WHATS_NEW section
+and replug while awake, sleep the computer, and close Settings during a
+microphone test, dictate, and open it again (no test has seen a real window). The next WHATS_NEW section
 should mention it, and that `ALPHA-NOTICE.txt` now lists drivers and devices.
 
 0.1.24 (`6e1affb`, merged as `425b6ec`) is published for Windows only (site

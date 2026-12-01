@@ -10,7 +10,7 @@ use super::list_join::Ending;
 use super::{Cut, Heard, noise, wake};
 use crate::gain::Raised;
 use crate::voice::VoiceLevel;
-use crate::{Event, Stage};
+use crate::{Awake, Event, Stage};
 
 fn secs(samples: u64) -> Duration {
     Duration::from_secs_f64(samples as f64 / f64::from(SAMPLE_RATE))
@@ -72,7 +72,7 @@ impl Report {
             }
             Cut::NewPassage => Heard::NewPassage,
             Cut::Awake(awake) => {
-                if awake {
+                if matches!(awake, Awake::Wake | Awake::Resume) {
                     self.voice.trust_next();
                 }
                 Heard::Awake(awake)

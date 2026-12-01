@@ -33,7 +33,7 @@ mod tidy;
 mod wake;
 
 use gate::Gate;
-use crate::{Event, FocusProbe, Input, PadAction, Parts, PipelineConfig, Recognizer};
+use crate::{Awake, Event, FocusProbe, Input, PadAction, Parts, PipelineConfig, Recognizer};
 use pace::Waited;
 use pad_mode::PadMode;
 
@@ -44,7 +44,7 @@ enum Cut {
     EndSession,
     NewPassage,
     Reconfigure(Box<PipelineConfig>),
-    Awake(bool),
+    Awake(Awake),
     Testing(bool),
     Pad(PadAction),
     /// A live utterance's audio (see [`bd_core::LiveAudio`]), its id, and
@@ -64,7 +64,7 @@ enum Heard {
     EndSession,
     NewPassage,
     Reconfigure(Box<PipelineConfig>),
-    Awake(bool),
+    Awake(Awake),
     Testing(bool),
     Pad(PadAction),
 }
@@ -130,6 +130,8 @@ enum Item {
     Wake,
     /// Voice wake went to sleep here.
     Sleep,
+    /// Voice wake was asked to resume, and was asleep.
+    StayedAsleep,
     /// A streaming recognizer's text so far, and whether it's settled (see
     /// [`Heard::Partial`]).
     Partial(u64, String, bool),
@@ -339,8 +341,9 @@ impl Finisher {
             }
             Item::Wake => self.emit(Event::Woke),
             Item::Test => {
-                // As going to sleep does: the cursor has moved since.
-                self.tidy_flush();
+                // The cursor has moved since, to the test's window: nothing
+                // typed before is to be taken back there.
+                self.tidy_drop();
                 self.typed.clear();
                 self.edits.clear();
             }
@@ -351,6 +354,7 @@ impl Finisher {
                 self.edits.clear();
                 self.emit(Event::Slept);
             }
+            Item::StayedAsleep => self.emit(Event::StayedAsleep),
             Item::Segment(p) => self.finish(p, input),
             Item::Partial(id, text, settled) => self.partial(id, &text, settled),
             Item::Edit(action) => self.edit_typed(action),
@@ -402,7 +406,7 @@ impl Finisher {
             match &self.queue[i] {
                 Item::NewPassage => return None,
                 Item::EndSession | Item::Sleep | Item::Test => crossed_session = true,
-                Item::Wake | Item::Partial(..) | Item::Edit(_) => {}
+                Item::Wake | Item::StayedAsleep | Item::Partial(..) | Item::Edit(_) => {}
                 Item::Segment(_) => {
                     let Some(Item::Segment(p)) = self.queue.remove(i) else { unreachable!() };
                     self.untype(p.id);

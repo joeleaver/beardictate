@@ -170,7 +170,10 @@ fn arrange(shape_signal: Signal<Shape>) {
         Shape::Hidden => {}
     }
     match shape {
-        Shape::Hidden => hide_current_window(),
+        Shape::Hidden => {
+            #[expect(clippy::disallowed_methods, reason = "the pad's window, in its own process: not Settings")]
+            hide_current_window();
+        }
         Shape::Pad => {
             if let Some((position, (width, height))) = load_pad() {
                 set_current_window_size(f64::from(width), f64::from(height));

@@ -34,6 +34,23 @@ fn meter_pct(level: f32) -> f32 {
     ((db(level) + 60.0) / 60.0 * 100.0).clamp(0.0, 100.0)
 }
 
+/// Ends the test, if one is on, so dictation types again. Asked of the engine
+/// whatever the page shows: it may be about to show one.
+pub fn end_test() {
+    crate::engine_send(Command::MicTest(false));
+}
+
+/// The test ends with the page: left for another section, or built anew.
+/// (The window going out of sight: [`super::hide`].)
+pub(super) fn ends_on_leaving(scope: &mut RenderScope, section: Signal<Section>) {
+    Effect::new(move || {
+        if section.get() != Section::Microphone {
+            end_test();
+        }
+    });
+    scope.on_cleanup(end_test);
+}
+
 pub fn microphone(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     let mut data = vec![SelectOption::new(DEFAULT_MIC, "System default")];
     match bd_audio::list_input_devices() {
@@ -42,14 +59,7 @@ pub fn microphone(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     }
     let mic = s.mic;
     let settings = s.settings;
-    // Leaving the page ends a test, so dictation types again.
-    let section = s.section;
-    Effect::new(move || {
-        if section.get() != Section::Microphone && rinch::reactive::untracked(|| mic.testing.get()) {
-            mic.testing.set(false);
-            crate::engine_send(Command::MicTest(false));
-        }
-    });
+    ends_on_leaving(__scope, s.section);
     let status = s.status;
     let manual_db = Signal::new(f64::from(s.settings.with(|st| st.mic_gain_db)));
     let (s1, s2, s3, s4, s5, s6) = (s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone());
@@ -113,7 +123,6 @@ pub fn microphone(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                         variant: {move || if mic.testing.get() { "filled" } else { "light" }},
                         onclick: move || {
                             let on = !mic.testing.get();
-                            mic.testing.set(on);
                             if on {
                                 mic.heard.set(Vec::new());
                             }

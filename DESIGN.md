@@ -303,7 +303,10 @@ listening has it on, and every session ended before (the mode switched, the
 microphone turned off or lost) has been said to have ended (2026-12-01). So
 one read late shows nothing that isn't so, and what was already said, or
 asked by the hotkey, as a reload begins or another microphone is chosen is
-what it comes back to.
+what it comes back to. A microphone that goes suspends the pipeline and, back
+within a minute, resumes it (`Feeder::suspend`): the pipeline, not the engine,
+says whether that wakes it, as "go to sleep" said before it went may be
+recognized only after it's back.
 
 **Going to sleep ends what is being said** (2026-11-27). Sleep, by the
 hotkey or the app (unspoken to, the microphone turned off or lost), cuts
@@ -329,9 +332,20 @@ closed: "one-word dictation does nothing".)
 in the audio a test starts and ends (`set_testing`), and cuts there: what's
 said between is recognized, shown and wakes or sleeps, but isn't typed, put in
 the pad or obeyed, however late its text comes. What was dictated before it is
-typed, and tidied, even if that comes during the test; a dictation by the
+typed, even if that comes during the test, into whatever has the focus then:
+held until the test ends it would have no surer place to go. But tidying stops
+at the test's start, so what's typed by then stays as typed: the page it's on
+isn't the one in front any more. A dictation by the
 hotkey that goes on past the test's end is typed from there. "Scratch that"
-doesn't reach back across a test's start, as with a sleep.
+doesn't reach back across a test's start, as with a sleep. The pad's Send
+button isn't said, so during a test it sends the pad as ever.
+
+A test ends with its page: at its button, as another page is opened, and as the
+window is hidden, however that comes about (`window::hide`, which `clippy.toml`
+holds everything to), as otherwise nothing dictated would be typed with nothing
+to show why. Minimizing it or going to another window doesn't end it. The page
+shows a test only when the engine says there's one; one that can't listen, its
+microphone not starting, is none.
 A cut is a wall: the next utterance's padding doesn't reach back past it.
 
 **Whose gain** (2026-12-01). Audio carries the gain it was raised by, so a

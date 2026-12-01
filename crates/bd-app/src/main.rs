@@ -62,11 +62,21 @@ pub(crate) fn tray() -> Option<Rc<TrayIcon>> {
 }
 
 pub(crate) fn engine_send(command: engine::Command) {
-    ENGINE.with(|e| {
+    // (Nor is there one to send to as the thread ends, which takes what's
+    // left of the window with it.)
+    let _ = ENGINE.try_with(|e| {
         if let Some(engine) = e.borrow().as_ref() {
             engine.send(command);
         }
     });
+}
+
+/// What's sent to the engine on this thread, from now on.
+#[cfg(test)]
+pub(crate) fn engine_sent() -> crossbeam_channel::Receiver<engine::Command> {
+    let (engine, sent) = Engine::unstarted();
+    ENGINE.set(Some(engine));
+    sent
 }
 
 fn main() {
@@ -164,13 +174,7 @@ fn main() {
         height: 600,
         // On first run the window opens to download the speech models.
         visible: !has_tray || first_run || alpha_notice || show_news,
-        // With a tray, closing hides the window; without one it quits.
-        on_close_requested: has_tray.then(|| {
-            std::sync::Arc::new(|| {
-                hide_current_window();
-                false
-            }) as _
-        }),
+        on_close_requested: window::on_close(has_tray),
         ..Default::default()
     };
     App::new(app).window_props(props).activation_policy(ActivationPolicy::Accessory).run();

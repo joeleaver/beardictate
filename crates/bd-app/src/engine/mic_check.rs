@@ -204,7 +204,7 @@ impl<U: Ui> Worker<U> {
         }
         // What it has heard so far is from before this.
         self.hear_waiting();
-        self.testing = on;
+        self.set_testing(on);
         tracing::info!(on, "microphone test");
         if on {
             self.mark_test();
@@ -217,6 +217,9 @@ impl<U: Ui> Worker<U> {
             } else if self.listening_since.is_none() && self.pipeline.is_some() {
                 self.test_dictation = self.start_or_say();
                 if !self.test_dictation {
+                    // It isn't listening, so there's no test.
+                    self.set_testing(false);
+                    self.mark_test();
                     self.publish();
                 }
             }
@@ -229,6 +232,12 @@ impl<U: Ui> Worker<U> {
         if !on {
             self.mark_test();
         }
+    }
+
+    /// The page shows what the engine says, so that they agree.
+    fn set_testing(&mut self, on: bool) {
+        self.testing = on;
+        self.ui.testing(on);
     }
 
     /// Tells the pipeline where, in what it's heard, the test starts or ends:

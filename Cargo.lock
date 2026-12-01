@@ -499,6 +499,7 @@ dependencies = [
  "hex",
  "hound",
  "rinch",
+ "rinch-core",
  "rustix",
  "serde",
  "serde_json",

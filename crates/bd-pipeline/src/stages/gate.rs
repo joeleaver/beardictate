@@ -4,6 +4,7 @@
 use std::time::{Duration, Instant};
 
 use super::wake::{self, Switch};
+use crate::Awake;
 
 /// Waking after a sleep this long starts a new passage, like a dictation
 /// started that long after the last.
@@ -20,17 +21,22 @@ pub(super) struct Step {
     pub pass: Option<String>,
     /// Go to sleep once `pass` is delivered.
     pub sleep_after: bool,
+    /// Asked to resume, and asleep: emit [`crate::Event::StayedAsleep`].
+    pub stayed_asleep: bool,
 }
 
 pub(super) struct Gate {
     on: bool,
     awake: bool,
     asleep_since: Option<Instant>,
+    /// Sent to sleep by [`Awake::Suspend`], which is for [`Awake::Resume`]
+    /// to undo.
+    suspended: bool,
 }
 
 impl Gate {
     pub fn new(on: bool) -> Self {
-        Self { on, awake: !on, asleep_since: on.then(Instant::now) }
+        Self { on, awake: !on, asleep_since: on.then(Instant::now), suspended: false }
     }
 
     /// Turning voice wake on starts asleep; off, everything passes.
@@ -66,8 +72,23 @@ impl Gate {
         }
     }
 
-    /// The hotkey, or the app, switching by hand.
-    pub fn set(&mut self, awake: bool) -> Step {
+    /// The hotkey, or the app, switching by hand; or the microphone going,
+    /// and coming back.
+    pub fn tell(&mut self, awake: Awake) -> Step {
+        let suspended = std::mem::take(&mut self.suspended);
+        match awake {
+            Awake::Wake => self.set(true),
+            Awake::Sleep => self.set(false),
+            Awake::Suspend => {
+                self.suspended = self.on && self.awake;
+                self.set(false)
+            }
+            Awake::Resume if suspended => self.set(true),
+            Awake::Resume => Step { stayed_asleep: !self.awake, ..Step::default() },
+        }
+    }
+
+    fn set(&mut self, awake: bool) -> Step {
         match (self.on, self.awake, awake) {
             (true, false, true) => self.wake(),
             (true, true, false) => {
@@ -103,6 +124,27 @@ mod tests {
         let mut g = Gate::new(false);
         assert_eq!(passed(&g.pass("Bear, go to sleep.".into())), Some("Bear, go to sleep."));
         assert_eq!(g.set(false), Step::default());
+    }
+
+    #[test]
+    fn resuming_undoes_a_suspending_and_nothing_else() {
+        let mut g = Gate::new(true);
+        // Asleep as it's suspended: it stays so.
+        assert_eq!(g.tell(Awake::Suspend), Step::default());
+        assert!(g.tell(Awake::Resume).stayed_asleep);
+        // A wake after that is a wake.
+        assert!(g.pass("Bear, wake up.".into()).woke);
+        assert!(g.tell(Awake::Suspend).sleep_after);
+        let resumed = g.tell(Awake::Resume);
+        assert!(resumed.woke && !resumed.stayed_asleep);
+        // Told to sleep since, or suspended again since, it's asleep.
+        g.tell(Awake::Suspend);
+        g.tell(Awake::Sleep);
+        assert!(g.tell(Awake::Resume).stayed_asleep);
+        g.tell(Awake::Wake);
+        g.tell(Awake::Suspend);
+        g.tell(Awake::Suspend);
+        assert!(g.tell(Awake::Resume).stayed_asleep);
     }
 
     #[test]

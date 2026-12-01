@@ -105,6 +105,8 @@ pub trait Ui: Send + 'static {
     fn gain(&self, _gain: f32) {}
     /// During a microphone test: what was heard, and how loud it came in.
     fn heard(&self, _text: String, _level: f32) {}
+    /// A microphone test began, or ended.
+    fn testing(&self, _on: bool) {}
     /// A choice from the bear's menu on screen.
     fn act(&self, _act: crate::menu::Act) {}
     /// The sentence wait suggested from the user's own pauses, and how many
@@ -128,6 +130,13 @@ impl Engine {
             })
             .expect("spawning the engine thread");
         Engine { commands, thread: Some(thread) }
+    }
+
+    /// No engine: what would be sent to it.
+    #[cfg(test)]
+    pub fn unstarted() -> (Engine, Receiver<Command>) {
+        let (commands, sent) = unbounded();
+        (Engine { commands, thread: None }, sent)
     }
 
     pub fn send(&self, command: Command) {
@@ -185,6 +194,9 @@ struct Worker<U> {
     /// Always listening: the pipeline has been told to wake (or sleep) and
     /// hasn't said it has.
     asked: Option<bool>,
+    /// ...or rather asked to be as it was before the microphone went, and
+    /// nothing else since: `asked` is what it's thought to have been.
+    resuming: bool,
     /// Turn dictation on when the models first load.
     start_on_load: bool,
     /// Measuring a just-opened microphone (see `mic_check.rs`).
@@ -280,6 +292,7 @@ impl<U: Ui> Worker<U> {
             listening_since: None,
             standby: false,
             asked: None,
+            resuming: false,
             start_on_load: !quiet_start,
             mic_check: None,
             recover: None,

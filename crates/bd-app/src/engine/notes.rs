@@ -72,6 +72,8 @@ pub(super) fn note(event: &Event) {
         Event::ListMode(on) => record("state", None, || json!({"list_mode": on})),
         Event::CaseMode(mode) => record("state", None, || json!({"case_mode": mode})),
         Event::SessionEnded => record("state", None, || json!({"state": "session_ended"})),
+        // Nothing changed.
+        Event::StayedAsleep => {}
         // The pad's view changes on every word; the pad events above say what matters.
         Event::Pad(_) => {}
         // Lengths only, kept on this computer; the wait they suggest is

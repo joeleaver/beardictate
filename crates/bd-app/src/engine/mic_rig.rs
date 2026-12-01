@@ -2,7 +2,7 @@
 //! a tick at a time.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Once};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -50,13 +50,16 @@ fn words_in(samples: &[f32]) -> Vec<&'static str> {
 }
 
 #[derive(Clone, Default)]
-pub struct Screen(Arc<Mutex<Vec<Status>>>);
+pub struct Screen(Arc<Mutex<Vec<Status>>>, Arc<AtomicBool>);
 
 impl Ui for Screen {
     fn status(&self, status: Status) {
         self.0.lock().unwrap().push(status);
     }
     fn settings_changed(&self, _settings: Settings) {}
+    fn testing(&self, on: bool) {
+        self.1.store(on, Ordering::SeqCst);
+    }
 }
 
 /// Speech is loud chunks; an utterance ends at a pause, or when it's cut.
@@ -275,6 +278,8 @@ pub fn loaded(settings: &Settings, models: &Arc<Models>) -> Loaded {
 }
 
 pub struct Rig {
+    /// First, so before the pipeline's threads are waited for.
+    _let_go: LetGo,
     pub w: Worker<Screen>,
     pub screen: Screen,
     pub models: Arc<Models>,
@@ -376,6 +381,17 @@ impl Drop for Log {
     }
 }
 
+/// Lets go of the models however a test ends: a panic, with some held, is to
+/// fail it at once.
+struct LetGo(Arc<Models>);
+
+impl Drop for LetGo {
+    fn drop(&mut self) {
+        self.0.release_asr();
+        self.0.release();
+    }
+}
+
 impl Rig {
     /// The models just loaded, with the microphone opened (or tried).
     pub fn new(microphone: &str) -> Rig {
@@ -395,7 +411,7 @@ impl Rig {
         let loaded = loaded(&settings, &models);
         let mut w = Worker::typing_to((type_text, injected), paths(), settings, screen.clone(), commands, to_self);
         w.on_loaded(Ok(loaded));
-        Rig { w, screen, models, typed, _reports: reports }
+        Rig { _let_go: LetGo(models.clone()), w, screen, models, typed, _reports: reports }
     }
 
     /// Awake on the chosen USB microphone, which is delivering audio.
@@ -580,6 +596,11 @@ impl Rig {
 
     pub fn status(&self) -> Status {
         self.screen.0.lock().unwrap().last().expect("a status was published").clone()
+    }
+
+    /// Whether the Microphone page shows a test.
+    pub fn shows_test(&self) -> bool {
+        self.screen.1.load(Ordering::SeqCst)
     }
 
     pub fn state(&self) -> State {

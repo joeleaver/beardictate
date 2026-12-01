@@ -56,7 +56,7 @@ impl<U: Ui> Worker<U> {
         if self.reconnecting() {
             // It's awake, or asleep, once audio comes (mic_recover.rs).
             if wake {
-                self.woke_while_reconnecting();
+                self.wake_when_back();
             }
             return;
         }

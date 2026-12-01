@@ -141,7 +141,9 @@ fn testing() -> Rig {
 #[test]
 fn a_test_ends_what_it_started() {
     let mut rig = testing();
+    assert!(rig.shows_test());
     rig.w.mic_test(false);
+    assert!(!rig.shows_test());
     rig.finish();
     assert_eq!(rig.state(), Idle);
     assert!(!rig.hears());
@@ -206,6 +208,7 @@ fn does_not_start(mut rig: Rig) {
     rig.w.mic_test(true);
     assert!(rig.w.capture.is_none(), "left open");
     assert_eq!((rig.state(), rig.notices()), (Idle, 1));
+    assert!(!rig.w.testing && !rig.shows_test(), "there's a test, deaf");
     rig.w.mic_test(false);
     fake::fail_starts(false);
     rig.w.toggle();
