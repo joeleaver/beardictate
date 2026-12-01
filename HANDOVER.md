@@ -1,12 +1,15 @@
 # beardictate — handover
 
-Last updated: 2026-11-30 (0.1.24 published for Windows). Read this, then
+Last updated: 2026-12-01 (0.1.25 prepared, not published). Read this, then
 [DESIGN.md](DESIGN.md), which is canonical for *what* we're building. This
 file is *where things stand*.
 
-## Start here (2026-11-30: 0.1.24 published for Windows, site v27)
+## Start here (2026-12-01: 0.1.25 prepared, not published; 0.1.24 is live for Windows, site v27)
 
-**After 0.1.24, unreleased: microphone recovery** (`engine/mic_recover.rs`,
+**0.1.25 is prepared, not yet built or published**: version bumped and
+WHATS_NEW written, with everything below up to "0.1.24 (`6e1affb`…" in it.
+
+**After 0.1.24, in 0.1.25: microphone recovery** (`engine/mic_recover.rs`,
 `mic_stream.rs`, `telemetry/watch.rs`; DESIGN.md "Always listening"). A lost
 microphone is one episode until audio arrives, the chosen one is looked for
 before the default, and telemetry says what each try delivered, the error
@@ -43,8 +46,8 @@ clicks on its button end with none. And a reload begun as "go to sleep" said
 before the microphone went was still unread woke it.
 Tested with a fake microphone; to check on Windows with a real one: unplug
 and replug while awake, sleep the computer, and close Settings during a
-microphone test, dictate, and open it again (no test has seen a real window). The next WHATS_NEW section
-should mention it, and that `ALPHA-NOTICE.txt` now lists drivers and devices.
+microphone test, dictate, and open it again (no test has seen a real window). The 0.1.25 WHATS_NEW section
+mentions it, and that `ALPHA-NOTICE.txt` now lists drivers and devices.
 
 0.1.24 (`6e1affb`, merged as `425b6ec`) is published for Windows only (site
 v27); Linux stays at 0.1.23, and Windows 0.1.23 is kept as a fallback. It has
