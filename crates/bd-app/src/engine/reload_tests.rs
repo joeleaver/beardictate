@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::bounded;
 
 use super::load::Loader;
+use super::loader::testing::refuse;
 use super::mic_rig::{ROOM, Rig, SPEECH, USB, hotkey, loaded, off, settings};
 use super::{State, mic_rig};
 use crate::mic::fake;
@@ -264,34 +265,101 @@ fn a_load_that_fails_after_they_are_freed() {
     assert_eq!((rig.state(), rig.models.alive()), (State::Asleep, 2));
 }
 
+// ---- a loader with no thread to run on ------------------------------------
+
+/// A reload asked for, with the models held, and no thread for its loader.
+/// The engine doesn't wait for them: they're held for longer than this takes.
+fn no_thread() -> (Rig, Arc<Mutex<Vec<usize>>>, usize) {
+    let (mut rig, seen) = spoken_to();
+    let from = rig.published();
+    refuse(true);
+    rig.w.apply(other());
+    refuse(false);
+    assert!(!rig.models.held(), "freeing them has begun, with no thread to do it");
+    assert_eq!(rig.state(), State::Loading);
+    rig.take_load();
+    assert_eq!(rig.states_since(from), [State::Loading, State::NeedsYou]);
+    (rig, seen, from)
+}
+
+#[test]
+fn a_loader_that_cannot_start_is_a_load_that_failed() {
+    let (mut rig, seen, _) = no_thread();
+    assert!(rig.status().detail.contains("loaded"), "{:?}", rig.status());
+    time_passes(&mut rig);
+    same_stream(&rig);
+    assert_eq!(rig.state(), State::NeedsYou);
+    assert!(seen.lock().unwrap().is_empty() && rig.nothing_typed());
+    // The hotkey tries again, and that frees the old ones first.
+    let from = rig.published();
+    rig.w.toggle();
+    held(&rig, &seen);
+    time_passes(&mut rig);
+    release(&mut rig, &seen);
+    rig.settle();
+    assert_eq!(rig.states_since(from), [State::Loading, State::Asleep]);
+    assert_eq!(rig.models.alive(), 2);
+}
+
+#[test]
+fn a_loader_that_cannot_start_twice_still_gives_one_copy() {
+    let (mut rig, seen, from) = no_thread();
+    refuse(true);
+    rig.w.toggle();
+    refuse(false);
+    rig.take_load();
+    assert_eq!(rig.states_since(from), [State::Loading, State::NeedsYou, State::Loading, State::NeedsYou]);
+    rig.w.request_reload();
+    held(&rig, &seen);
+    release(&mut rig, &seen);
+    rig.settle();
+    assert_eq!((rig.state(), rig.models.alive()), (State::Asleep, 2));
+}
+
+#[test]
+fn quitting_frees_what_there_was_no_thread_for() {
+    let (rig, seen, _) = no_thread();
+    let models = rig.models.clone();
+    assert_eq!(quit_waits(rig, move || models.release()), 0);
+    assert!(seen.lock().unwrap().is_empty());
+}
+
 // ---- quitting ------------------------------------------------------------
 
-/// Quits, on this thread; `meanwhile` runs on another a moment later.
-fn quit(rig: Rig, meanwhile: impl FnOnce() + Send + 'static) -> Duration {
-    let later = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(300));
-        meanwhile();
-    });
+/// How long quitting is watched not to return.
+const STILL: Duration = Duration::from_millis(500);
+
+/// Quits, on this thread: how long it took, and how many models there were as
+/// it returned.
+fn quit(rig: Rig) -> (Duration, usize) {
+    let models = rig.models.clone();
     let started = Instant::now();
     let mic_rig::Rig { w, .. } = rig;
     w.quit();
-    let took = started.elapsed();
-    later.join().unwrap();
-    took
+    (started.elapsed(), models.alive())
+}
+
+/// The same; `meanwhile` runs on another thread once quitting has been seen
+/// to wait, or has returned.
+fn quit_waits(rig: Rig, meanwhile: impl FnOnce() + Send + 'static) -> usize {
+    let (quits, quitting) = bounded::<()>(1);
+    let later = thread::spawn(move || {
+        let returned = quitting.recv_timeout(STILL).is_ok();
+        meanwhile();
+        returned
+    });
+    let (_, left) = quit(rig);
+    let _ = quits.send(());
+    assert!(!later.join().unwrap(), "it didn't wait: it quit with {left} models there");
+    left
 }
 
 #[test]
 fn quitting_waits_for_the_freeing_and_loads_nothing() {
     let (rig, seen) = freeing();
     let models = rig.models.clone();
-    let (m, gone) = (models.clone(), Arc::new(Mutex::new(None)));
-    let at_release = gone.clone();
-    quit(rig, move || {
-        *at_release.lock().unwrap() = Some(m.alive());
-        m.release();
-    });
-    assert!(gone.lock().unwrap().is_some_and(|n| n > 0), "they were there until then");
-    assert_eq!(models.alive(), 0, "it quit with the old models there");
+    let left = quit_waits(rig, move || models.release());
+    assert_eq!(left, 0, "models there as it quit");
     assert!(seen.lock().unwrap().is_empty(), "it loaded after quit was asked");
 }
 
@@ -312,7 +380,7 @@ fn quitting_does_not_wait_out_a_load() {
     });
     rig.w.request_reload();
     assert_eq!(begins.recv_timeout(SOON), Ok(0));
-    let took = quit(rig, || ());
+    let (took, _) = quit(rig);
     assert!(took < SOON && ends.is_empty(), "it waited for the load ({took:?})");
     go.send(()).unwrap();
     ends.recv_timeout(SOON).expect("the load ends");
@@ -323,11 +391,9 @@ fn quitting_does_not_wait_out_a_load() {
 fn quitting_frees_a_load_not_taken_in_yet() {
     let mut rig = Rig::cleaning();
     rig.loads();
-    let models = rig.models.clone();
     rig.w.request_reload();
     let done = rig.w.loading.as_ref().unwrap().load.done.clone();
     wait_until("the load ends", || !done.is_empty());
     drop(done);
-    quit(rig, || ());
-    assert_eq!(models.alive(), 0);
+    assert_eq!(quit(rig).1, 0);
 }

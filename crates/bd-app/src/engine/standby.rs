@@ -32,13 +32,15 @@ impl<U: Ui> Worker<U> {
         if self.listening_since.is_none() || self.testing || !unspoken_to(self.last_heard, clock::now(), minutes) {
             return;
         }
-        let Some(pipeline) = self.pipeline.as_ref() else { return };
+        if self.pipeline.is_none() {
+            return;
+        }
         tracing::info!("nothing said to it for {minutes} minutes: going to sleep");
         crate::telemetry::record("state", None, || json!({"state": "unspoken_to", "minutes": minutes}));
         self.last_heard = clock::now();
         if self.standby {
             // The pipeline says when it's asleep (Event::Slept).
-            pipeline.set_awake(false);
+            self.set_awake(false);
         } else {
             self.stop();
         }
@@ -58,15 +60,15 @@ impl<U: Ui> Worker<U> {
             }
             return;
         }
-        let Some(pipeline) = self.pipeline.as_ref() else {
+        if self.pipeline.is_none() {
             // Loading: the microphone opens when the models have.
             if wake {
                 self.wake_after_load(true);
             }
             return;
-        };
+        }
         if wake {
-            pipeline.set_awake(true);
+            self.set_awake(true);
         }
         if self.standby {
             return;
@@ -105,10 +107,9 @@ impl<U: Ui> Worker<U> {
             return;
         }
         self.standby = false;
-        if let Some(pipeline) = self.pipeline.as_ref() {
-            pipeline.set_awake(false);
-        }
+        self.set_awake(false);
         self.end_session();
+        self.asked = None;
         self.wake_after_load(false);
         if let Some(capture) = self.capture.as_mut() {
             let _ = capture.stop();
@@ -128,7 +129,7 @@ impl<U: Ui> Worker<U> {
             // the hotkey sends it to sleep as usual.)
             self.reopen_silent();
             if self.standby {
-                self.pipeline.as_ref().expect("standing by").set_awake(true);
+                self.set_awake(true);
                 return self.publish();
             }
         }
@@ -137,7 +138,7 @@ impl<U: Ui> Worker<U> {
         }
         if self.standby {
             let awake = self.listening_since.is_some();
-            self.pipeline.as_ref().expect("standing by").set_awake(!awake);
+            self.set_awake(!awake);
         } else if self.loading.is_none() {
             self.notifier.notify(
                 "mic",
@@ -148,12 +149,18 @@ impl<U: Ui> Worker<U> {
     }
 
     /// Always listening or the microphone switched in the settings. Turning
-    /// the microphone on starts dictating straight away.
-    pub(super) fn switch_mic(&mut self, was_on: bool) {
+    /// the microphone on starts dictating straight away. `replace`: they ask
+    /// for another stream too.
+    pub(super) fn switch_mic(&mut self, was_on: bool, replace: bool) {
         if self.settings.voice_wake && !self.standby && self.listening_since.is_some() {
             // Hotkey dictation in progress: it ends with its mode, whether
             // the new one carries on or has the microphone off.
             self.stop();
+        }
+        if replace && !self.standby && !self.reconnecting() {
+            // Hotkey dictation's, which may be kept open: what carries on
+            // isn't to find it. (Always listening's goes with its mode.)
+            self.replace_mic();
         }
         if self.wants_standby() {
             let wake = !was_on && self.settings.microphone_on;

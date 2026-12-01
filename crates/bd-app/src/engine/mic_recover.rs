@@ -202,11 +202,10 @@ impl<U: Ui> Worker<U> {
     /// stream open, `stream` is the one that went, or that didn't open;
     /// `code`: why a stream didn't open or start.
     pub(super) fn lose_mic_as(&mut self, why: Why, awake: bool, stream: Option<Stream>, code: Option<String>) {
-        if let Some(pipeline) = self.pipeline.as_ref() {
-            pipeline.set_awake(false);
-        }
+        self.set_awake(false);
         // What was said before it went is still typed.
         self.end_session();
+        self.asked = None;
         self.standby = false;
         // The episode knows it was awake, and for how long that counts.
         self.wake_after_load(false);
@@ -337,11 +336,11 @@ impl<U: Ui> Worker<U> {
             check.delivering(mic.format(), mic.fell_back());
         }
         self.standby = true;
-        match self.pipeline.as_ref() {
-            Some(pipeline) if wake => pipeline.set_awake(true),
-            Some(_) => {}
+        if self.pipeline.is_none() {
             // Models are loading: awake or not once they have.
-            None => self.wake_after_load(wake),
+            self.wake_after_load(wake);
+        } else if wake {
+            self.set_awake(true);
         }
         self.publish();
     }

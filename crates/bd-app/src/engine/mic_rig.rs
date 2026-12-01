@@ -391,6 +391,34 @@ impl Rig {
         self.w.capture.is_some() && fake::last().running()
     }
 
+    /// Waits until the pipeline has said `n` things more, which the engine
+    /// hasn't read.
+    pub fn unread(&self, n: usize) {
+        let events = self.w.pipeline.as_ref().expect("a pipeline").events();
+        let started = Instant::now();
+        while events.len() < n {
+            assert!(started.elapsed() < Duration::from_secs(10), "it said {} things, not {n}", events.len());
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// The hotkey, and the pipeline's answer, unread.
+    pub fn toggle_unread(&mut self) {
+        self.w.toggle();
+        self.unread(1);
+    }
+
+    /// Waits until the pipeline has done all it was told.
+    pub fn answered(&mut self) {
+        let started = Instant::now();
+        while self.w.ending > 0 || self.w.asked.is_some() {
+            assert!(started.elapsed() < Duration::from_secs(10), "{} endings and {:?} unanswered", self.w.ending, self.w.asked);
+            thread::sleep(Duration::from_millis(1));
+            self.pump();
+        }
+        self.pump();
+    }
+
     /// Waits until the state shown is `state`.
     pub fn until(&mut self, state: State) {
         let started = Instant::now();

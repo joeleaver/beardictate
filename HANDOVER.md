@@ -19,6 +19,13 @@ loader's thread does both (`engine/loader.rs`), as freeing them waits out the
 job that model is on; quitting meanwhile waits for the freeing and loads
 nothing. A cleanup model that panics on its own thread is gone until the next
 load: what's dictated stays as dictated, and it says so once.
+Older bugs their reviews found, fixed after (2026-12-01): a wake or sleep read
+late shown about a microphone that's off (DESIGN.md "Always listening"); a
+microphone and mode changed together left on the old microphone and its gain;
+a microphone test's end stopping what wasn't its own, or leaving open what
+didn't start; no thread for the loader (a failed load now, the old models
+freed by the next one) or for a pipeline stage (the others end first); and the
+cleanup model panicking with text cleaned a sentence at a time.
 Tested with a fake microphone; to check on Windows with a real one: unplug
 and replug while awake, and sleep the computer. The next WHATS_NEW section
 should mention it, and that `ALPHA-NOTICE.txt` now lists drivers and devices.
