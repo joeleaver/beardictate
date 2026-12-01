@@ -2,7 +2,7 @@
 //! a tick at a time.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Once};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -63,18 +63,49 @@ impl Segmenting for Loud {
     }
 }
 
-struct Hears(&'static str);
+/// The recognizers there are, and how long one takes over an utterance.
+#[derive(Default)]
+pub struct Models {
+    alive: AtomicUsize,
+    slow_ms: AtomicU32,
+}
+
+impl Models {
+    pub fn alive(&self) -> usize {
+        self.alive.load(Ordering::SeqCst)
+    }
+
+    pub fn slow(&self, ms: u32) {
+        self.slow_ms.store(ms, Ordering::SeqCst);
+    }
+}
+
+struct Hears(&'static str, Arc<Models>);
+
+impl Hears {
+    fn new(text: &'static str, models: &Arc<Models>) -> Hears {
+        models.alive.fetch_add(1, Ordering::SeqCst);
+        Hears(text, models.clone())
+    }
+}
+
+impl Drop for Hears {
+    fn drop(&mut self) {
+        self.1.alive.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 impl Asr for Hears {
     fn transcribe(&self, _segment: &AudioSegment) -> Result<String, BoxError> {
+        thread::sleep(Duration::from_millis(self.1.slow_ms.load(Ordering::SeqCst).into()));
         Ok(self.0.to_string())
     }
 }
 
-pub fn loaded(settings: &Settings) -> Loaded {
+fn loaded(settings: &Settings, models: &Arc<Models>) -> Loaded {
     let parts = Parts {
         segmenter: Box::new(Loud::default()),
-        asr: Recognizer::Segments(Box::new(Hears("It was late."))),
+        asr: Recognizer::Segments(Box::new(Hears::new("It was late.", models))),
         cleanup: None,
         focus: None,
     };
@@ -85,6 +116,7 @@ pub fn loaded(settings: &Settings) -> Loaded {
 pub struct Rig {
     pub w: Worker<Screen>,
     pub screen: Screen,
+    pub models: Arc<Models>,
     typed: Receiver<TypeJob>,
     _reports: crossbeam_channel::Sender<Injected>,
 }
@@ -194,10 +226,11 @@ impl Rig {
         let (reports, injected) = unbounded();
         let (to_self, commands) = unbounded();
         let screen = Screen::default();
-        let loaded = loaded(&settings);
+        let models = Arc::new(Models::default());
+        let loaded = loaded(&settings, &models);
         let mut w = Worker::typing_to((type_text, injected), paths(), settings, screen.clone(), commands, to_self);
         w.on_loaded(Ok(loaded));
-        Rig { w, screen, typed, _reports: reports }
+        Rig { w, screen, models, typed, _reports: reports }
     }
 
     /// Awake on the chosen USB microphone, which is delivering audio.
@@ -205,7 +238,14 @@ impl Rig {
         fake::devices(&[USB], Some(BUILT_IN));
         let mut rig = Rig::new(USB);
         fake::last().send(ROOM);
-        rig.until(State::Listening);
+        // Awake as it's loaded, and then the pipeline says so too: until it
+        // has, that could come in the middle of what the test does.
+        let started = Instant::now();
+        while rig.since(0).iter().filter(|s| s.state == State::Listening).count() < 2 {
+            assert!(started.elapsed() < Duration::from_secs(10), "the pipeline didn't wake");
+            thread::sleep(Duration::from_millis(2));
+            rig.pump();
+        }
         rig
     }
 
@@ -236,14 +276,32 @@ impl Rig {
         }
     }
 
-    /// A model load starts, as `start_load` starts one; it ends when the
-    /// test says.
+    /// A model load starts, with no loader; it ends when the test says.
     pub fn begin_load(&mut self) {
-        self.w.begin_load(crossbeam_channel::never());
+        self.w.begin_load(crossbeam_channel::never);
+    }
+
+    /// The loads the engine starts itself now succeed. Gives how many models
+    /// there were as each one's loader began.
+    pub fn loads(&mut self) -> Arc<Mutex<Vec<usize>>> {
+        let (models, seen) = (self.models.clone(), Arc::new(Mutex::new(Vec::new())));
+        let there_were = seen.clone();
+        self.w.loader = Arc::new(move |settings: &Settings, _gain| {
+            there_were.lock().unwrap().push(models.alive());
+            Ok(loaded(settings, &models))
+        });
+        seen
+    }
+
+    /// Waits for the engine's own load to end, and has it take that in.
+    pub fn take_load(&mut self) {
+        let done = self.w.loading.as_ref().expect("loading").done.clone();
+        let loaded = done.recv_timeout(Duration::from_secs(10)).expect("the load ends");
+        self.w.on_loaded(loaded);
     }
 
     pub fn finish_load(&mut self) {
-        let loaded = loaded(&self.w.settings);
+        let loaded = loaded(&self.w.settings, &self.models);
         self.w.on_loaded(Ok(loaded));
     }
 
@@ -325,6 +383,13 @@ impl Rig {
     /// Every status since the first `from`.
     pub fn since(&self, from: usize) -> Vec<Status> {
         self.screen.0.lock().unwrap()[from..].to_vec()
+    }
+
+    /// The states shown since the first `from`, each once until it changes.
+    pub fn states_since(&self, from: usize) -> Vec<State> {
+        let mut states: Vec<State> = self.since(from).iter().map(|s| s.state).collect();
+        states.dedup();
+        states
     }
 
     pub fn published(&self) -> usize {

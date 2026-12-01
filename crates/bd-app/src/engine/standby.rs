@@ -92,6 +92,13 @@ impl<U: Ui> Worker<U> {
         Ok(())
     }
 
+    /// It's awake, from now.
+    pub(super) fn set_listening(&mut self) {
+        self.listening_since = Some(Instant::now());
+        self.last_heard = clock::now();
+        self.pad.dismissed = false;
+    }
+
     /// Turns the microphone off: what was said so far is still typed.
     pub(super) fn leave_standby(&mut self) {
         if !self.standby {

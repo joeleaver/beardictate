@@ -217,6 +217,101 @@ fn an_awake_reload_comes_back_awake() {
     assert!(rig.hears());
 }
 
+/// The states shown as a load the engine starts takes its course: `meanwhile`
+/// happens during it, and then all that comes of it.
+fn states_of_a_reload(rig: &mut Rig, meanwhile: impl FnOnce(&mut Rig)) -> Vec<State> {
+    let from = rig.published();
+    rig.w.request_reload();
+    meanwhile(rig);
+    rig.take_load();
+    rig.settle();
+    rig.states_since(from)
+}
+
+#[test]
+fn an_awake_reload_is_not_shown_asleep_on_the_way() {
+    use State::*;
+    let mut rig = Rig::awake();
+    rig.loads();
+    assert_eq!(states_of_a_reload(&mut rig, |_| ()), [Loading, Listening]);
+    assert_eq!(states_of_a_reload(&mut rig, |r| r.w.toggle()), [Loading, Asleep]);
+    assert_eq!(states_of_a_reload(&mut rig, |_| ()), [Loading, Asleep]);
+    assert_eq!(states_of_a_reload(&mut rig, |r| r.w.toggle()), [Loading, Listening]);
+    assert_eq!(states_of_a_reload(&mut rig, |r| r.w.apply(off(settings(USB)))), [Loading, MicOff]);
+    // Turned on, it opens, and is awake, in one step.
+    assert_eq!(states_of_a_reload(&mut rig, |r| r.w.apply(settings(USB))), [Loading, Listening]);
+    assert!(rig.hears());
+}
+
+#[test]
+fn the_first_load_goes_straight_to_listening() {
+    fake::devices(&[USB], Some(BUILT_IN));
+    let mut rig = Rig::new(USB);
+    rig.loads();
+    rig.w.apply(off(settings(USB)));
+    rig.until(State::MicOff);
+    rig.w.start_on_load = true;
+    assert_eq!(states_of_a_reload(&mut rig, |_| ()), [State::Loading, State::Listening]);
+}
+
+#[test]
+fn an_awake_reload_that_fails_is_never_shown_awake() {
+    let mut rig = Rig::awake();
+    let from = rig.published();
+    rig.w.request_reload();
+    rig.take_load();
+    rig.settle();
+    assert_eq!(rig.states_since(from), [State::Loading, State::NeedsYou]);
+    assert!(!rig.w.is_awake());
+}
+
+#[test]
+fn a_reload_that_cannot_open_the_microphone_is_never_shown_awake() {
+    let mut rig = Rig::awake();
+    rig.loads();
+    rig.w.apply(off(settings(USB)));
+    rig.until(State::MicOff);
+    fake::devices(&[], None);
+    assert_eq!(
+        states_of_a_reload(&mut rig, |r| r.w.apply(settings(USB))),
+        [State::Loading, State::Reconnecting]
+    );
+}
+
+#[test]
+fn the_old_models_are_gone_before_the_next_load() {
+    let mut rig = Rig::awake();
+    let seen = rig.loads();
+    // Mid-sentence, and slow to write it: the old pipeline has that to finish
+    // before its models go, while a loader not held back would have begun.
+    rig.models.slow(300);
+    fake::last().send(SPEECH);
+    audio(&mut rig);
+    let mut other = settings(USB);
+    other.models_dir = "/nonexistent/beardictate-other-models".into();
+    rig.w.apply(other);
+    assert!(rig.w.is_awake(), "to be, after");
+    rig.take_load();
+    assert_eq!(*seen.lock().unwrap(), [0]);
+    rig.until(State::Listening);
+    assert!(rig.hears());
+    assert_eq!(rig.models.alive(), 1);
+}
+
+#[test]
+fn a_load_with_stale_settings_is_gone_before_the_next() {
+    let mut rig = Rig::awake();
+    let seen = rig.loads();
+    rig.w.request_reload();
+    rig.w.request_reload();
+    rig.take_load();
+    assert!(rig.w.is_awake(), "to be, after");
+    rig.take_load();
+    assert_eq!(*seen.lock().unwrap(), [0, 0]);
+    rig.until(State::Listening);
+    assert_eq!(rig.models.alive(), 1);
+}
+
 #[test]
 fn an_asleep_reload_comes_back_asleep() {
     let mut rig = Rig::awake();

@@ -7,6 +7,7 @@ use bd_models::Store;
 use bd_pipeline::setup::{self, CleanupOptions, CleanupSource};
 use bd_pipeline::{Parts, Pipeline, PipelineConfig, Recognizer};
 
+use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
 
@@ -23,6 +24,11 @@ pub(super) struct Loading {
     /// one that fails wakes nothing later.
     pub wake: bool,
 }
+
+/// Loads the models into a pipeline, on the loader's thread: [`load`], or a
+/// test's own.
+pub(super) type Loader = Arc<dyn Fn(&Settings, f32) -> Result<Loaded> + Send + Sync>;
+
 use crate::settings::{Settings, TidyDevice, vocabulary};
 
 /// Why loading stopped on first run. The settings window is open with its
@@ -153,31 +159,37 @@ impl<U: Ui> Worker<U> {
         let settings = self.settings.clone();
         let gain = self.starting_gain();
         self.gain = gain;
-        let (tx, rx) = bounded(1);
-        thread::Builder::new()
-            .name("bd-load".into())
-            .spawn(move || {
-                let started = Instant::now();
-                let loaded = load(&settings, gain);
-                note_load(&settings, &loaded, started);
-                let _ = tx.send(loaded.map_err(|e| format!("{e:#}")));
-            })
-            .expect("spawning the loader");
-        self.begin_load(rx);
+        let load = self.loader.clone();
+        self.begin_load(move || {
+            let (tx, rx) = bounded(1);
+            thread::Builder::new()
+                .name("bd-load".into())
+                .spawn(move || {
+                    let started = Instant::now();
+                    let loaded = load(&settings, gain);
+                    note_load(&settings, &loaded, started);
+                    let _ = tx.send(loaded.map_err(|e| format!("{e:#}")));
+                })
+                .expect("spawning the loader");
+            rx
+        });
     }
 
-    /// A load has started, and says on `done` how it went. Awake, it's
-    /// woken after; a load restarted before its end is still to wake it, or
-    /// not.
-    pub(super) fn begin_load(&mut self, done: Receiver<Result<Loaded, String>>) {
+    /// Starts a load: `start` does, once the models there were are gone, and
+    /// gives where it says how it went. Awake, it's woken after; a load
+    /// restarted before its end is still to wake it, or not.
+    pub(super) fn begin_load(&mut self, start: impl FnOnce() -> Receiver<Result<Loaded, String>>) {
         self.reload_when_idle = false;
         self.load_error = None;
         let wake = self.is_awake();
-        // Dropping the old pipeline joins its threads, which are idle.
+        // Dropping the old pipeline joins its threads, which frees its
+        // models: before the load starts, as two copies may not fit. Asleep
+        // they're idle. Awake, they first finish what was being said, which
+        // isn't typed: nothing takes their events any more.
         self.pipeline = None;
         self.ending = 0;
         self.listening_since = None;
-        self.loading = Some(Loading { done, wake });
+        self.loading = Some(Loading { done: start(), wake });
         self.publish();
     }
 
@@ -200,7 +212,10 @@ impl<U: Ui> Worker<U> {
             drop(loaded);
             return self.start_load();
         }
-        let was_awake = self.loading.take().is_some_and(|l| l.wake);
+        // Until it's done here the state is still loading, whatever publishes
+        // meanwhile: nobody sees it off or asleep on the way to awake.
+        let was_awake = self.loading.as_ref().is_some_and(|l| l.wake);
+        let mut wake = false;
         match loaded {
             Ok(l) => {
                 tracing::info!(cleanup = %l.cleanup, "models loaded");
@@ -215,7 +230,8 @@ impl<U: Ui> Worker<U> {
                     self.record_mic(true);
                 }
                 if self.wants_standby() {
-                    self.stand_by(was_awake || starting);
+                    wake = was_awake || starting;
+                    self.stand_by(wake);
                 } else if starting
                     && !self.settings.voice_wake
                     && let Err(e) = self.start()
@@ -230,6 +246,14 @@ impl<U: Ui> Worker<U> {
                 }
                 self.load_error = Some(e);
             }
+        }
+        self.loading = None;
+        if wake && self.standby {
+            // The pipeline has been told, and says so (`Event::Woke`) a
+            // little later; it was told before any audio, so it's awake for
+            // all it hears. (Not in standby, the microphone didn't open or is
+            // away: mic_recover.rs wakes it.)
+            self.set_listening();
         }
         self.publish();
     }

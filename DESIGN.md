@@ -752,7 +752,8 @@ app share them); settings and special words in
 `%LOCALAPPDATA%\beardictate\data\beardictate.log`, and beside it
 `beardictate.log.1`, the log of the run before, or, as a log that reaches
 5 MB is moved there and started anew, the part before of this run
-(`crates/bd-app/src/log_file.rs`).
+(`crates/bd-app/src/log_file.rs`). While it can't be kept there, the log goes
+on to at most 10 MB, then drops its older half.
 
 **Start at login:** the installer's "Start beardictate when I sign in" task
 (on by default) and the app's own setting write the same value,

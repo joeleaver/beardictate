@@ -61,9 +61,7 @@ impl<U: Ui> Worker<U> {
                 if self.woke_while_reconnecting() {
                     return;
                 }
-                self.listening_since = Some(Instant::now());
-                self.last_heard = clock::now();
-                self.pad.dismissed = false;
+                self.set_listening();
                 self.publish();
             }
             Event::Slept => {

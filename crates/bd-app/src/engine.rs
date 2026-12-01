@@ -157,6 +157,8 @@ struct Worker<U> {
     pipeline: Option<Pipeline>,
     cleanup_name: String,
     loading: Option<load::Loading>,
+    /// What loads them.
+    loader: load::Loader,
     /// Reload once the current dictation is finished.
     reload_when_idle: bool,
     load_error: Option<String>,
@@ -248,6 +250,7 @@ impl<U: Ui> Worker<U> {
             pipeline: None,
             cleanup_name: String::new(),
             loading: None,
+            loader: std::sync::Arc::new(load::load),
             reload_when_idle: false,
             load_error: None,
             capture: None,
@@ -381,9 +384,7 @@ impl<U: Ui> Worker<U> {
             pipeline.new_passage();
         }
         self.capture.as_mut().expect("opened above").start().context("starting the microphone")?;
-        self.listening_since = Some(Instant::now());
-        self.last_heard = clock::now();
-        self.pad.dismissed = false;
+        self.set_listening();
         self.publish();
         Ok(())
     }
