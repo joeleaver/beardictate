@@ -192,6 +192,7 @@ impl<U: Ui> Worker<U> {
         let old = self.pipeline.take().or_else(|| self.unfreed.take());
         self.ending = 0;
         self.asked = None;
+        self.forget_suspended();
         self.listening_since = None;
         self.loading = Some(Loading { load: start(old), wake });
         self.publish();

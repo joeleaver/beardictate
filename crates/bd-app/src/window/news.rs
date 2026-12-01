@@ -8,14 +8,9 @@ use crate::whats_new::Release;
 
 pub fn news(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     let news = s.news;
-    let opened_window = s.news_opened_window;
-    let close = move || {
-        news.set(Vec::new());
-        // Opened only for this: back to the tray.
-        if opened_window.get() {
-            opened_window.set(false);
-            hide_current_window();
-        }
+    let close = {
+        let opened_window = s.news_opened_window;
+        move || close(news, opened_window)
     };
     // Each release's heading, then its items: (is a heading, text).
     let rows = move || {
@@ -48,6 +43,15 @@ pub fn news(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                 Button { onclick: close, "Got it" }
             }
         }
+    }
+}
+
+pub(super) fn close(news: Signal<Vec<Release>>, opened_window: Signal<bool>) {
+    news.set(Vec::new());
+    // Opened only for this: back to the tray.
+    if opened_window.get() {
+        opened_window.set(false);
+        super::hide();
     }
 }
 

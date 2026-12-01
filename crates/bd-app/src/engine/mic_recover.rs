@@ -112,6 +112,9 @@ pub(super) struct Recover {
     failures: u32,
     /// Whether it was awake when the microphone went.
     awake: bool,
+    /// The pipeline was suspended then, and knows for certain: what woke it,
+    /// or sent it to sleep, may be unread.
+    suspended: bool,
     /// The hotkey asked for the try now open: wake when audio comes.
     wake_asked: bool,
     why: Why,
@@ -134,6 +137,7 @@ impl Recover {
             tries: 0,
             failures: 0,
             awake,
+            suspended: false,
             wake_asked: false,
             why,
             chosen_first: why != Why::OpenFailed,
@@ -205,15 +209,17 @@ impl<U: Ui> Worker<U> {
         // What was said before it went is still typed. Ended first: a
         // `Slept` before the session's end was said, or asked for, before.
         self.end_session();
-        self.set_awake(false);
-        self.asked = None;
+        if let Some(pipeline) = &self.pipeline {
+            pipeline.suspend();
+        }
+        (self.asked, self.resuming) = (None, false);
         self.standby = false;
         // The episode knows it was awake, and for how long that counts.
         self.wake_after_load(false);
         self.listening_since = None;
         self.episodes += 1;
         // Before closing the stream, as the episode says what it delivered.
-        self.recover = Some(Recover::new(self.episodes, awake, why));
+        self.recover = Some(Recover { suspended: self.pipeline.is_some(), ..Recover::new(self.episodes, awake, why) });
         let stream = self.close_mic().or(stream);
         tracing::warn!(episode = self.episodes, why = why.name(), awake, "microphone gone: reconnecting");
         crate::telemetry::record("state", None, || {
@@ -314,7 +320,8 @@ impl<U: Ui> Worker<U> {
     pub(super) fn audio_arrived(&mut self) {
         let Some(mut r) = self.recover.take() else { return };
         let away = clock::since(r.since);
-        let wake = r.wake_asked || (r.awake && away <= RESUME_AWAKE_WITHIN);
+        let soon = away <= RESUME_AWAKE_WITHIN;
+        let wake = r.wake_asked || (r.awake && soon);
         let (device, fell_back) = named(self.stream.as_ref());
         tracing::info!(episode = r.id, tries = r.tries, away_s = away.as_secs(), wake, device, fell_back, "microphone back");
         r.note_try("back", self.stream.as_ref(), None);
@@ -340,6 +347,10 @@ impl<U: Ui> Worker<U> {
         if self.pipeline.is_none() {
             // Models are loading: awake or not once they have.
             self.wake_after_load(wake);
+        } else if soon && r.suspended && !r.wake_asked {
+            // Not simply woken: "go to sleep" said before it went may be
+            // recognized only now, and is not to be undone.
+            self.resume(wake);
         } else if wake {
             self.set_awake(true);
         }
@@ -380,13 +391,26 @@ impl<U: Ui> Worker<U> {
         self.notifier.notify("mic", "The microphone isn't back yet", "beardictate keeps trying. Check that it's plugged in, or pick another in Settings › Microphone.");
     }
 
+    /// It's to be awake when it's back, whatever it was.
+    pub(super) fn wake_when_back(&mut self) {
+        self.forget_suspended();
+        self.woke_while_reconnecting();
+    }
+
+    /// The pipeline that was suspended has gone, or doesn't say any more
+    /// whether it comes back awake: the episode does.
+    pub(super) fn forget_suspended(&mut self) {
+        if let Some(r) = self.recover.as_mut() {
+            r.suspended = false;
+        }
+    }
+
     /// Woken just before the microphone went (the pipeline says so after):
     /// not awake now, but it comes back so.
-    pub(super) fn woke_while_reconnecting(&mut self) -> bool {
+    pub(super) fn woke_while_reconnecting(&mut self) {
         if let Some(r) = self.recover.as_mut() {
             r.awake = true;
         }
-        self.reconnecting()
     }
 
     /// Sent to sleep just before the microphone went: it comes back so.

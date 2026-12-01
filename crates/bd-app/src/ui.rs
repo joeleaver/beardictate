@@ -48,6 +48,8 @@ pub struct MicView {
     pub level: Signal<f32>,
     /// The gain in use, as a factor.
     pub gain: Signal<f32>,
+    /// Whether a test is on, set by the engine alone, so that the two agree
+    /// (`window::mic_page` asks it for one).
     pub testing: Signal<bool>,
     /// The test's recent results: what was heard, and how loud (RMS).
     pub heard: Signal<Vec<(String, f32)>>,
@@ -164,6 +166,10 @@ impl engine::Ui for Bridge {
 
     fn gain(&self, gain: f32) {
         self.mic.gain.send(gain);
+    }
+
+    fn testing(&self, on: bool) {
+        self.mic.testing.send(on);
     }
 
     fn act(&self, act: crate::menu::Act) {

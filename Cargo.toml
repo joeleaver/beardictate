@@ -55,3 +55,5 @@ windows-sys = "0.61"
 # (rinch#1597), on wgpu 30, Vello 0.11 and winit 0.31 with no patches of
 # ours (rinch#1960, #1965; main 57bc511d).
 rinch = { git = "https://github.com/joeleaver/rinch", rev = "57bc511d", default-features = false }
+# For tests: its mock document, to mount a page on (same commit).
+rinch-core = { git = "https://github.com/joeleaver/rinch", rev = "57bc511d", default-features = false }

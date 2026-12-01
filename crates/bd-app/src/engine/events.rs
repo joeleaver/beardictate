@@ -89,6 +89,18 @@ impl<U: Ui> Worker<U> {
                 }
                 self.publish();
             }
+            Event::StayedAsleep => {
+                if self.about_this_session() && std::mem::take(&mut self.resuming) {
+                    // It isn't to wake after all: it had gone to sleep before
+                    // the microphone went.
+                    tracing::info!("voice wake: still asleep");
+                    self.asked = None;
+                    self.publish();
+                } else {
+                    // Told otherwise since, which it may have been already.
+                    self.answered(false);
+                }
+            }
             // Counts only, never the words: enough to see in the log which
             // sentence went missing, and when.
             Event::Transcribed { id, text, audio, level, gain, microphone, far, .. } => {
@@ -155,6 +167,18 @@ impl<U: Ui> Worker<U> {
         if let Some(pipeline) = self.pipeline.as_ref() {
             pipeline.set_awake(awake);
             self.asked = Some(awake);
+            self.resuming = false;
+        }
+    }
+
+    /// Tells the pipeline to be as it was before it was suspended
+    /// ([`Self::lose_mic_as`]): awake, as far as the engine knows, or not. It
+    /// says which.
+    pub(super) fn resume(&mut self, awake: bool) {
+        if let Some(pipeline) = self.pipeline.as_ref() {
+            pipeline.resume();
+            self.asked = awake.then_some(true);
+            self.resuming = true;
         }
     }
 

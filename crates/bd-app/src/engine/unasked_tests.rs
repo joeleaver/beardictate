@@ -224,20 +224,19 @@ fn page(rig: &Rig, name: &str) -> String {
 
 fn run(doing: Doing, way: Way, what: Change, live: bool) -> Option<String> {
     let name = format!("{doing:?}, {way:?}, {what:?}{}", if live { ", live" } else { "" });
-    let mut rig = doing.start(Models::of(!live, live));
-    speak(&mut rig, doing.voice(), way);
-    change(&mut rig, what);
-    if rig.w.testing {
-        // Ended with it still on its way; or begun by the change.
-        rig.w.mic_test(false);
-    }
-    let checked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    // The rig goes with it: one that fails lets go of the models it held.
+    let checked = std::panic::catch_unwind(|| {
+        let mut rig = doing.start(Models::of(!live, live));
+        speak(&mut rig, doing.voice(), way);
+        change(&mut rig, what);
+        if rig.w.testing {
+            // Ended with it still on its way; or begun by the change.
+            rig.w.mic_test(false);
+        }
         let_go(&mut rig);
         say_the_end(&mut rig);
         page(&rig, &name)
-    }));
-    rig.models.release_asr();
-    rig.models.release();
+    });
     let page = match checked {
         Ok(page) => page,
         Err(e) => return Some(e.downcast_ref::<String>().cloned().unwrap_or(name)),

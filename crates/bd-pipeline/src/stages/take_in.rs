@@ -51,7 +51,7 @@ impl Finisher {
             Heard::Pad(action) => return self.pad_action(action),
             Heard::Awake(awake) => {
                 self.list_join.forget();
-                let step = self.gate.set(awake);
+                let step = self.gate.tell(awake);
                 return self.follow(step, 0, None, Ending::Alone);
             }
             Heard::Testing(testing) => {
@@ -94,6 +94,9 @@ impl Finisher {
         }
         if let Some(text) = step.pass {
             self.take_in_text(id, text, pause, ending);
+        }
+        if step.stayed_asleep {
+            self.queue.push_back(Item::StayedAsleep);
         }
         if step.sleep_after {
             self.list_join.forget();

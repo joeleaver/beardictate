@@ -23,6 +23,8 @@ mod spelling;
 mod updates;
 mod words;
 mod writing;
+#[cfg(test)]
+mod hide_tests;
 use cleanup::cleanup_page;
 use mic_page::microphone;
 use modes::modes;
@@ -31,6 +33,27 @@ use setup::setup_card;
 use updates::updates;
 use words::words;
 use writing::writing;
+
+/// Hides the window, which stays as it is for the next time it's shown. The
+/// only way it's hidden (`clippy.toml`): a microphone test ends with it, as
+/// nothing would show that what's dictated isn't typed. Minimized, or behind
+/// another window, it's still the user's to end.
+pub fn hide() {
+    mic_page::end_test();
+    #[expect(clippy::disallowed_methods, reason = "this is the one place")]
+    hide_current_window();
+}
+
+/// What the window's close button does: with a tray, it hides the window;
+/// without one (`None`) the app quits.
+pub fn on_close(has_tray: bool) -> Option<rinch::core::element::CloseRequestCallback> {
+    has_tray.then(|| {
+        std::sync::Arc::new(|| {
+            hide();
+            false
+        }) as _
+    })
+}
 
 /// The window's content.
 pub fn view(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {

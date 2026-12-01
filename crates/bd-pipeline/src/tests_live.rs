@@ -506,3 +506,49 @@ fn typed_as_spoken_after_a_comma_and_a_special_words_spaces() {
     assert_eq!(page(&events), " Ysolde came, um, we left.");
     assert_eq!(*contexts.lock().unwrap(), ["", " Ysolde came,"]);
 }
+
+#[test]
+fn a_test_leaves_what_was_typed_before_it_as_typed() {
+    // Waiting for the sentence's end; with the model; and waiting for it.
+    let said: [&[&'static str]; 3] = [&["Um, we go,"], &["Um, we go."], &["Um, we go.", "Um, we went."]];
+    for said in said {
+        let (started_tx, started) = unbounded();
+        let (go, go_rx) = unbounded();
+        let contexts = Arc::new(Mutex::new(Vec::new()));
+        // No sentence is sent unended while this goes on.
+        let config = PipelineConfig { sentence_hold: Duration::from_secs(600), ..PipelineConfig::default() };
+        let lines = said.iter().chain(&["One two."]).map(|line| vec![*line]).collect();
+        let p = live_rig_gated(lines, config, Some(contexts.clone()), None, Some((started_tx, go_rx)));
+        // Failed, it doesn't leave the model waiting.
+        let go = go;
+        let rx = p.events().clone();
+        let next = |so_far: &[Event]| rx.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| panic!("only {so_far:?}"));
+        let typed = said.join(" ");
+        let mut events = Vec::new();
+        for i in 0..said.len() {
+            say(&p, i);
+        }
+        while page(&events) != typed {
+            events.push(next(&events));
+        }
+        let sent = usize::from(typed.ends_with('.'));
+        for _ in 0..sent {
+            started.recv_timeout(Duration::from_secs(10)).expect("with the model");
+        }
+        p.set_testing(true);
+        say(&p, said.len());
+        // It has come to the test, which it sees to before anything the
+        // model answers from here.
+        while !matches!(events.last(), Some(Event::Tested { .. })) {
+            events.push(next(&events));
+        }
+        for _ in 0..3 {
+            go.send(()).unwrap();
+        }
+        drop(p);
+        events.extend(rx.try_iter());
+        assert_eq!(page(&events), typed);
+        assert!(events.iter().all(|e| !matches!(e, Event::Erase { .. })), "{events:?}");
+        assert_eq!(contexts.lock().unwrap().len(), sent, "sent to the model");
+    }
+}

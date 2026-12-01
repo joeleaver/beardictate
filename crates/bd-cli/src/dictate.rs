@@ -248,6 +248,7 @@ impl Reporter {
             Event::Paused(_) => {}
             Event::Woke => eprintln!("[awake]"),
             Event::Slept => eprintln!("[asleep]"),
+            Event::StayedAsleep => {}
             Event::ScratchTooLate => eprintln!("scratch that: nothing left to take back in this dictation"),
             Event::SessionEnded => {
                 println!();
