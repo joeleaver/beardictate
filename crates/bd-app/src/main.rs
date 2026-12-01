@@ -19,6 +19,7 @@ mod control;
 mod engine;
 mod hotkey_wiring;
 mod icon;
+mod log_file;
 mod menu;
 mod mic;
 mod models;
@@ -191,20 +192,16 @@ fn paths_state(paths: &Paths) -> Option<std::path::PathBuf> {
     paths.log.parent().map(std::path::Path::to_path_buf)
 }
 
-/// Logs to stderr and to `log` (started fresh each run), so a run started
-/// from the app menu still leaves a trace.
+/// Logs to stderr and to `log` (see `log_file.rs`), so a run started from the
+/// app menu still leaves a trace.
 fn init_logging(log: &std::path::Path) {
     use std::io::Write;
-    // Keep the previous run's log: a restart shouldn't erase what went wrong.
-    let _ = std::fs::rename(log, log.with_extension("log.1"));
-    let file = log.parent().and_then(|d| std::fs::create_dir_all(d).ok()).and_then(|()| std::fs::File::create(log).ok());
+    let file = log_file::LogFile::open(log.to_path_buf(), log_file::MAX);
     let file = std::sync::Arc::new(std::sync::Mutex::new(file));
-    struct Tee(std::sync::Arc<std::sync::Mutex<Option<std::fs::File>>>);
+    struct Tee(std::sync::Arc<std::sync::Mutex<log_file::LogFile>>);
     impl Write for Tee {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-            if let Some(f) = self.0.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                let _ = f.write_all(buf);
-            }
+            self.0.lock().unwrap_or_else(|e| e.into_inner()).write(buf);
             std::io::stderr().write(buf)
         }
         fn flush(&mut self) -> std::io::Result<()> {

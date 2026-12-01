@@ -548,7 +548,8 @@ with `telemetry/pull.sh stats | export <out.jsonl> [--install <id>]
 outside the repo: they hold testers' words. Skip the install `0badc0ffee…`
 (the deploy check). A tester's own log
 (`~/.local/state/beardictate/beardictate.log` on Linux) has segment numbers,
-timings and joins, but never the words.
+timings and joins, but never the words. `beardictate.log.1` beside it is the
+run before's, or the part before of this run (a log is at most 5 MB).
 
 ## Where things live (outside the repo)
 

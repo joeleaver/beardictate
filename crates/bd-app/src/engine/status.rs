@@ -86,7 +86,7 @@ impl<U: Ui> Worker<U> {
                 _ => self.cleanup_name.clone(),
             };
             (State::Listening, detail)
-        } else if self.cleaning {
+        } else if self.cleaning() {
             (State::Cleaning, self.cleanup_name.clone())
         } else if self.standby {
             (State::Asleep, self.cleanup_name.clone())
@@ -95,7 +95,7 @@ impl<U: Ui> Worker<U> {
         } else {
             (State::Idle, self.cleanup_name.clone())
         };
-        let finishing = self.cleaning && self.reconnecting();
+        let finishing = self.cleaning() && self.reconnecting();
         crate::telemetry::set_dictating(finishing || matches!(state, State::Listening | State::Cleaning));
         let warning = self.warning();
         self.ui.status(Status { state, detail, since: self.listening_since, voice: self.settings.voice_wake, warning });
@@ -130,6 +130,6 @@ impl<U: Ui> Worker<U> {
     }
 
     pub(super) fn busy(&self) -> bool {
-        self.listening_since.is_some() || self.cleaning
+        self.listening_since.is_some() || self.cleaning()
     }
 }

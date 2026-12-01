@@ -354,3 +354,17 @@ fn the_systems_error_text_ends_with_its_number() {
     let error = BackendError::with_message(BackendErrorKind::DeviceNotAvailable, message);
     assert_eq!(AudioError::DeviceLost(error).code(), "0x88890004");
 }
+
+#[test]
+fn a_device_that_is_missing_was_not_selected() {
+    let config = crate::CaptureConfig {
+        device: Some("no such microphone".into()),
+        fallback_to_default: false,
+        ..crate::CaptureConfig::default()
+    };
+    let Err(e) = crate::Capture::open(config) else {
+        panic!("it opened")
+    };
+    assert_eq!(e.selected, None);
+    assert_eq!(e.to_string(), e.error.to_string());
+}

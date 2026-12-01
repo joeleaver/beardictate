@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::mic_recover::Why;
-use super::mic_stream::NotStarted;
+use super::mic_stream::{NotStarted, error_code};
 use super::{Ui, Worker};
 use crate::clock;
 
@@ -60,7 +60,9 @@ impl<U: Ui> Worker<U> {
         }
         let Some(pipeline) = self.pipeline.as_ref() else {
             // Loading: the microphone opens when the models have.
-            self.wake_after_load |= wake;
+            if wake {
+                self.wake_after_load(true);
+            }
             return;
         };
         if wake {
@@ -71,11 +73,11 @@ impl<U: Ui> Worker<U> {
         }
         match self.open_standby(true) {
             Ok(()) => tracing::info!(wake, "always listening: microphone on"),
-            Err(failed) => {
-                tracing::warn!("opening the microphone: {:#}", failed.0);
+            Err((e, stream)) => {
+                tracing::warn!("opening the microphone: {e:#}");
                 // Not off in the settings: it keeps trying (mic_recover.rs),
                 // and says so on the bear meanwhile.
-                self.lose_mic_as(Why::OpenFailed, wake, Some(failed));
+                self.lose_mic_as(Why::OpenFailed, wake, stream, error_code(&e));
                 return;
             }
         }
@@ -98,9 +100,9 @@ impl<U: Ui> Worker<U> {
         self.standby = false;
         if let Some(pipeline) = self.pipeline.as_ref() {
             pipeline.set_awake(false);
-            pipeline.end_session();
-            self.cleaning = true;
         }
+        self.end_session();
+        self.wake_after_load(false);
         if let Some(capture) = self.capture.as_mut() {
             let _ = capture.stop();
         }
@@ -151,18 +153,14 @@ impl<U: Ui> Worker<U> {
             self.stand_by(wake);
         } else {
             self.stop_reconnecting();
-            self.wake_after_load = false;
+            self.wake_after_load(false);
             self.silence.reset();
             if self.standby {
                 self.leave_standby();
             } else if self.settings.voice_wake {
-                // Hotkey dictation's, which may be kept open: released, once
-                // the dictation just ended is finished.
-                if self.busy() {
-                    self.reopen_mic = true;
-                } else {
-                    self.close_mic();
-                }
+                // Hotkey dictation's, which may be kept open: stopped above,
+                // and all it heard passed on.
+                self.close_mic();
             }
         }
         self.publish();

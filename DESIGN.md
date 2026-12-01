@@ -749,7 +749,10 @@ update compiles shaders (a few seconds, once); the driver caches them.
 in `%LOCALAPPDATA%\beardictate\models` (bd-models' default, so `bd` and the
 app share them); settings and special words in
 `%APPDATA%\beardictate\config\settings.toml`; the log in
-`%LOCALAPPDATA%\beardictate\data\beardictate.log`.
+`%LOCALAPPDATA%\beardictate\data\beardictate.log`, and beside it
+`beardictate.log.1`, the log of the run before, or, as a log that reaches
+5 MB is moved there and started anew, the part before of this run
+(`crates/bd-app/src/log_file.rs`).
 
 **Start at login:** the installer's "Start beardictate when I sign in" task
 (on by default) and the app's own setting write the same value,

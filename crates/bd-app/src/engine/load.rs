@@ -10,10 +10,19 @@ use bd_pipeline::{Parts, Pipeline, PipelineConfig, Recognizer};
 use std::thread;
 use std::time::Instant;
 
-use crossbeam_channel::bounded;
+use crossbeam_channel::{Receiver, bounded};
 use serde_json::json;
 
 use super::{Loaded, Ui, Worker};
+
+/// Models being loaded.
+pub(super) struct Loading {
+    pub done: Receiver<Result<Loaded, String>>,
+    /// Always listening is to be awake after: it was when the load started,
+    /// or the microphone was turned on meanwhile. It goes with the load, so
+    /// one that fails wakes nothing later.
+    pub wake: bool,
+}
 use crate::settings::{Settings, TidyDevice, vocabulary};
 
 /// Why loading stopped on first run. The settings window is open with its
@@ -135,17 +144,12 @@ pub(super) fn cleanup_label(settings: &Settings) -> Option<String> {
 
 impl<U: Ui> Worker<U> {
     pub(super) fn start_load(&mut self) {
-        self.reload_when_idle = false;
-        self.note_wake_after_load();
-        self.load_error = None;
         let name = cleanup_label(&self.settings);
         self.loading_detail = match (self.cleanup_name.is_empty(), name) {
             (true, Some(name)) => format!("Loading {name}…"),
             (false, Some(name)) => format!("Switching to {name}…"),
             (_, None) => "Loading the speech models…".into(),
         };
-        // Dropping the old pipeline joins its threads, which are idle.
-        self.pipeline = None;
         let settings = self.settings.clone();
         let gain = self.starting_gain();
         self.gain = gain;
@@ -159,25 +163,44 @@ impl<U: Ui> Worker<U> {
                 let _ = tx.send(loaded.map_err(|e| format!("{e:#}")));
             })
             .expect("spawning the loader");
-        self.loading = Some(rx);
+        self.begin_load(rx);
+    }
+
+    /// A load has started, and says on `done` how it went. Awake, it's
+    /// woken after; a load restarted before its end is still to wake it, or
+    /// not.
+    pub(super) fn begin_load(&mut self, done: Receiver<Result<Loaded, String>>) {
+        self.reload_when_idle = false;
+        self.load_error = None;
+        let wake = self.is_awake();
+        // Dropping the old pipeline joins its threads, which are idle.
+        self.pipeline = None;
+        self.ending = 0;
+        self.listening_since = None;
+        self.loading = Some(Loading { done, wake });
         self.publish();
     }
 
-    /// Awake when a load starts, it's woken after. A load restarted before
-    /// its end changes nothing: it's still to be woken, or not.
-    pub(super) fn note_wake_after_load(&mut self) {
-        if self.pipeline.is_some() {
-            self.wake_after_load = self.standby && self.listening_since.is_some();
+    /// Whether always listening wakes once the models now loading have;
+    /// nothing when none are.
+    pub(super) fn wake_after_load(&mut self, wake: bool) {
+        if let Some(loading) = self.loading.as_mut() {
+            loading.wake = wake;
         }
     }
 
+    /// Dictating: typing what it hears, or to be once the models have loaded.
+    pub(super) fn is_awake(&self) -> bool {
+        self.loading.as_ref().map_or(self.listening_since.is_some(), |l| l.wake)
+    }
+
     pub(super) fn on_loaded(&mut self, loaded: Result<Loaded, String>) {
-        self.loading = None;
         if std::mem::take(&mut self.reload_after_load) {
             // Loaded with settings that changed meanwhile: drop it, load anew.
             drop(loaded);
             return self.start_load();
         }
+        let was_awake = self.loading.take().is_some_and(|l| l.wake);
         match loaded {
             Ok(l) => {
                 tracing::info!(cleanup = %l.cleanup, "models loaded");
@@ -192,8 +215,7 @@ impl<U: Ui> Worker<U> {
                     self.record_mic(true);
                 }
                 if self.wants_standby() {
-                    let wake = std::mem::take(&mut self.wake_after_load) || starting;
-                    self.stand_by(wake);
+                    self.stand_by(was_awake || starting);
                 } else if starting
                     && !self.settings.voice_wake
                     && let Err(e) = self.start()

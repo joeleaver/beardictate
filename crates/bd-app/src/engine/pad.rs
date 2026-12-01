@@ -190,7 +190,8 @@ impl<U: Ui> Worker<U> {
         if !self.settings.pad() && !bear {
             return host.stop();
         }
-        let listening = self.listening_since.is_some();
+        // Also while models load, if it's to be awake after.
+        let listening = self.is_awake();
         let visible = self.settings.pad() && !self.pad.dismissed && (listening || !self.pad.view.is_empty());
         let case = match self.settings.case_mode {
             bd_pipeline::CaseMode::Normal => "",

@@ -73,7 +73,7 @@ One JSON object per line:
 | `log` | a warning or error, and llama.cpp's and the loaders' other messages while a model loads | `level`, `target`, `message`. At most 200 warnings and errors a session, and 100 of the loaders' other messages, counted apart (before 0.1.19, 200 of both together, which a model load used up). llama.cpp's line per layer and per tensor is left out from 0.1.19: `load` has `gpu_layers`. From 0.1.21 the same message (numbers aside) is recorded three times, then at its 10th, 100th, 1000th… time with ` (seen N times)` |
 | `state` | dictation starts, stops, wakes, sleeps; list mode switched by voice | `state` (`listening`, `idle`, `asleep`, `cleaning`…; `unspoken_to` with `minutes` when it goes to sleep or stops by itself, from 0.1.19; `mic_reconnecting` with `why` (`lost`, `stalled`, `open_failed`; `silent` from 0.1.24: a reopen of a silent microphone failed) when the microphone went away while always listening, and `mic_back` with `why`, `tries`, `away_ms` when it's back, from 0.1.23 (see [Microphone recovery](#microphone-recovery)); `mic_silent` with `device` when an open stream has sent only digital silence (below -100 dBFS) for 8 s, and `mic_sound` with `reopens`, `silent_ms` when sound came after that, from 0.1.24; `sentence_wait_suggested_secs` (null below 150 pauses) with `pauses` when the sentence wait suggested from the user's own pauses changes, from 0.1.24), or `list_mode` (bool, from 0.1.13) |
 | `mic` | microphone opened, and its level over its first 8 s (from 0.1.24; not again for a reopen while it's silent or lost), and closed (after 0.1.24) | `device`, `event`, `detail`: `opened` with the device's own format (`"48000 Hz, 1 ch, F32"`); `level` with `{peak_dbfs, zeros}` (`zeros`: every sample was exactly 0). After 0.1.24, `opened` has `fell_back` (the chosen microphone was missing: this is the default input), and `closed` (the app closed the stream: turned off, reopened while silent, another chosen) has the stream's fields, [below](#microphone-recovery) |
-| `device` | a microphone came, went or became the default, as the system reports it (after 0.1.24) | `event`: Windows `added`, `removed` (its endpoint), `active`, `disabled`, `not_present`, `unplugged` (its new state), `default`, `no_default`; Linux `added`/`removed` (an ALSA capture node). `device`: its name when it's the chosen microphone or one the app opened this run, otherwise null; always null on Linux. The system's ids are never sent. At most 300 a session |
+| `device` | a microphone came, went or became the default, as the system reports it (after 0.1.24) | `event`: Windows `added`, `removed` (its endpoint), `active`, `disabled`, `not_present`, `unplugged` (its new state), `default`, `no_default`; Linux `added`/`removed` (an ALSA capture node). `device`: its name when it's the chosen microphone or one the app opened, or tried to, this run, otherwise null; always null on Linux. The system's ids are never sent. At most 300 a session |
 | `power` | the computer slept or woke (after 0.1.24) | `event`: Windows `suspend`, `resume`, `resume_by_user` (after `resume`, when a person woke it); Linux `resume` with `asleep_ms`. At most 300 a session |
 | `partial` | the streaming recognizer's text so far | `text`, `since_speech_ms` |
 | `transcribed` | a segment finished | `text`, `audio_ms`, `level_dbfs`, `gain`, `pause_ms`, `asr_ms` (from the utterance's start; from 0.1.11 it includes the wait to hear whether the sentence went on), `recognizer` (`nemotron`; `parakeet` only from 0.1.9 and earlier, before 8cff5bb), `audio` (true when its FLAC is sent), `far` (from 0.1.19: someone else's voice, so `text` is empty and no audio). From 0.1.24 a sentence still being said when always listening goes to sleep is finished, and recorded, before the `asleep` state |
@@ -97,13 +97,16 @@ listening until audio comes again (`engine/mic_recover.rs`). Its events, all
 `state`, carry `episode` (1, 2… in the session):
 
 - `mic_reconnecting`, once, at its start: `why`, and the fields of the
-  stream that went.
+  stream that went (`open_failed`: of the one that didn't open). `code` is
+  the failure's when it didn't open (`open_failed`, `silent`), otherwise the
+  stream's.
 - `mic_reopen`, for each try, when it's over: `try` (from 1), `result`
   (`failed`: didn't open; `stalled`: no audio for 6 s; `lost`: the system took
   it away before any; `replaced`: the app tried again or chose another;
-  `off`: turned off; `back`), the stream's fields when it opened, and
-  `error` and `code` when it didn't. Only the first 20 tries, every 20th,
-  and those that came out (result, code and device) as none had before.
+  `off`: turned off; `back`), the stream's fields when a device was
+  found to open, whether or not it opened (a busy device doesn't), and
+  `error` and `code` when it didn't open or start. Only the first 20 tries,
+  every 20th, and those that came out (result, code and device) as none had before.
 - `mic_back`, once, when its first audio arrives: `why`, `tries`,
   `away_ms` (from the loss), and the stream's fields but `chunks`. None
   when the microphone was turned off instead. **Up to 0.1.24 it was sent
@@ -112,11 +115,13 @@ listening until audio comes again (`engine/mic_recover.rs`). Its events, all
 
 A stream's fields: `device` (the one actually opened), `fell_back`,
 `chunks` (received since it was opened), `first_chunk_ms` (from opening;
-null: none came), `stream_ms` (from opening to now), `code` (the last error
+null: none came), `stream_ms` (from opening to now; when it didn't open, from
+starting to, so how long that took), `code` (the last error
 it reported, or null). A code is the system's own number (`0x88890004` is
 Windows' `AUDCLNT_E_DEVICE_INVALIDATED`) or, without one, the kind of error
 (`StreamInvalidated`, `DeviceNotFound`). Of the microphones' names, only
-those already sent by `mic` and `settings` are in these.
+those already sent by `mic` and `settings`, and that of a default input that
+didn't open, are in these.
 
 The server and export take any `kind` and fields, so these need neither
 changed, and older apps' events stay as they were.

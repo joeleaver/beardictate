@@ -12,7 +12,7 @@ use crossbeam_channel::{Receiver, Sender};
 
 use crate::device::{Selected, select_input};
 use crate::worker::{Control, Shared, Worker, WorkerParams};
-use crate::{AudioError, CaptureEvent};
+use crate::{AudioError, CaptureEvent, OpenError};
 
 /// How long the backend may take to build a stream before we give up.
 const BUILD_TIMEOUT: Duration = Duration::from_secs(5);
@@ -104,8 +104,26 @@ pub struct Capture {
 impl Capture {
     /// Selects the device, spawns the worker, and (for
     /// [`StreamPolicy::KeepOpen`]) starts the stream.
-    pub fn open(config: CaptureConfig) -> Result<Self, AudioError> {
-        let selected = select_input(config.device.as_deref(), config.fallback_to_default)?;
+    ///
+    /// A device that is busy or failing fails here with
+    /// [`StreamPolicy::KeepOpen`], and at [`start`](Self::start) with
+    /// [`StreamPolicy::OpenOnStart`].
+    pub fn open(config: CaptureConfig) -> Result<Self, OpenError> {
+        let selected = select_input(config.device.as_deref(), config.fallback_to_default)
+            .map_err(|error| OpenError {
+                selected: None,
+                error,
+            })?;
+        let input = selected.input.clone();
+        Self::open_selected(selected, config).map_err(|error| OpenError {
+            selected: Some(input),
+            error,
+        })
+    }
+
+    /// Everything after the device is picked, so that an error there can say
+    /// which it was.
+    fn open_selected(selected: Selected, config: CaptureConfig) -> Result<Self, AudioError> {
         let supported =
             selected
                 .device
@@ -120,7 +138,7 @@ impl Capture {
             sample_format: supported.sample_format(),
         };
         // The app logs the opens that matter: a dead microphone's are endless.
-        tracing::debug!(device = %selected.name, ?native, "opening capture");
+        tracing::debug!(device = %selected.input.name, ?native, "opening capture");
 
         let shared = Arc::new(Shared::default());
         let (control, control_rx) = crossbeam_channel::unbounded();
@@ -209,12 +227,12 @@ impl Capture {
 
     /// Name of the device actually in use.
     pub fn device_name(&self) -> &str {
-        &self.selected.name
+        &self.selected.input.name
     }
 
     /// True if the configured device was missing and the default was used.
     pub fn fell_back_to_default(&self) -> bool {
-        self.selected.fell_back
+        self.selected.input.fell_back
     }
 
     /// The device's native format, before conversion.

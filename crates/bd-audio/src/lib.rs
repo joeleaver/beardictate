@@ -19,7 +19,7 @@ mod worker;
 mod tests;
 
 pub use capture::{Capture, CaptureConfig, NativeFormat, StreamPolicy};
-pub use device::{InputDeviceInfo, list_input_devices};
+pub use device::{InputDeviceInfo, SelectedInput, list_input_devices};
 pub use dsp::{PreRoll, downmix_into, rms};
 /// The audio backend's own error, inside [`AudioError`]'s.
 pub use cpal::{Error as BackendError, ErrorKind as BackendErrorKind};
@@ -79,6 +79,16 @@ pub enum AudioError {
     Thread(#[source] std::io::Error),
     #[error("the capture worker thread has exited")]
     WorkerGone,
+}
+
+/// Why [`Capture::open`] failed, and which device it failed on.
+#[derive(Debug, thiserror::Error)]
+#[error("{error}")]
+pub struct OpenError {
+    /// The device that didn't open; `None` when none was found to open.
+    pub selected: Option<SelectedInput>,
+    // Not a `source`: `Display` says it already.
+    pub error: AudioError,
 }
 
 impl AudioError {

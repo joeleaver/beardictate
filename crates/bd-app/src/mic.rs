@@ -12,7 +12,7 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use bd_audio::{AudioChunk, Capture, CaptureConfig, CaptureEvent, downmix_into, resample_to_16k};
+use bd_audio::{AudioChunk, Capture, CaptureConfig, CaptureEvent, OpenError, SelectedInput, downmix_into, resample_to_16k};
 use bd_core::SAMPLE_RATE;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
@@ -28,8 +28,26 @@ pub enum Mic {
     File(FileMic),
 }
 
+/// Why a microphone didn't open, and which one it was, if one was found.
+pub struct NotOpened {
+    pub error: anyhow::Error,
+    pub selected: Option<SelectedInput>,
+}
+
+impl From<OpenError> for NotOpened {
+    fn from(e: OpenError) -> Self {
+        Self { error: e.error.into(), selected: e.selected }
+    }
+}
+
+impl From<anyhow::Error> for NotOpened {
+    fn from(error: anyhow::Error) -> Self {
+        Self { error, selected: None }
+    }
+}
+
 impl Mic {
-    pub fn open(config: CaptureConfig) -> Result<Mic> {
+    pub fn open(config: CaptureConfig) -> Result<Mic, NotOpened> {
         #[cfg(test)]
         if let Some(opened) = fake::open(&config) {
             return Ok(Mic::Fake(opened?));
@@ -97,6 +115,17 @@ impl Mic {
         }
     }
 
+    /// Started, and not stopped since: a stop ends what it sends with
+    /// [`CaptureEvent::Stopped`].
+    pub fn is_started(&self) -> bool {
+        match self {
+            Mic::Device(c) => c.is_started(),
+            #[cfg(test)]
+            Mic::Fake(f) => f.started,
+            Mic::File(f) => f.playing.is_some(),
+        }
+    }
+
     pub fn start(&mut self) -> Result<()> {
         match self {
             Mic::Device(c) => Ok(c.start()?),
@@ -113,7 +142,10 @@ impl Mic {
         match self {
             Mic::Device(c) => Ok(c.stop()?),
             #[cfg(test)]
-            Mic::Fake(_) => Ok(()),
+            Mic::Fake(f) => {
+                f.stop();
+                Ok(())
+            }
             Mic::File(f) => {
                 f.stop();
                 Ok(())

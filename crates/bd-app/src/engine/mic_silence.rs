@@ -24,6 +24,7 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::mic_recover::Why;
+use super::mic_stream::error_code;
 use super::{Ui, Worker};
 use crate::clock;
 
@@ -186,14 +187,14 @@ impl<U: Ui> Worker<U> {
     /// Opens the silent microphone afresh, staying awake or asleep; if it
     /// won't open, it's gone (`mic_recover.rs` keeps trying).
     pub(super) fn reopen_silent(&mut self) {
-        let awake = self.listening_since.is_some();
+        let awake = self.is_awake();
         // Windows may be resetting it: not the default input if it's missing
         // just now (mic_recover.rs). The default already, it stays so.
         let fall_back = self.stream.as_ref().is_some_and(|s| s.fell_back);
-        self.close_mic();
-        if let Err(failed) = self.open_standby(fall_back) {
-            tracing::warn!("reopening the silent microphone: {:#}", failed.0);
-            self.lose_mic_as(Why::Silent, awake, Some(failed));
+        let went = self.close_mic();
+        if let Err((e, tried)) = self.open_standby(fall_back) {
+            tracing::warn!("reopening the silent microphone: {e:#}");
+            self.lose_mic_as(Why::Silent, awake, went.or(tried), error_code(&e));
         }
     }
 }

@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 use bd_audio::AudioError;
 use serde_json::json;
 
-use super::mic_stream::{NotStarted, Stream, error_code};
+use super::mic_stream::{Stream, error_code};
 use super::{Ui, Worker};
 use crate::clock;
 
@@ -146,13 +146,18 @@ impl Recover {
         !self.chosen_first || self.missing_since.is_some_and(|since| clock::since(since) >= WAIT_FOR_CHOSEN)
     }
 
+    #[cfg(test)]
+    pub fn tried(&self) -> u32 {
+        self.tries
+    }
+
     fn failed(&mut self) {
         self.failures += 1;
         self.next = clock::now() + retry_delay(self.failures);
     }
 
-    /// Sends how a try came out: `stream`, if it opened; `error`, if it
-    /// didn't open or start.
+    /// Logs and sends how a try came out: `stream`, if a device was found to
+    /// open; `error`, if it didn't open or start.
     fn note_try(&mut self, result: &'static str, stream: Option<&Stream>, error: Option<&anyhow::Error>) {
         let code = error.and_then(error_code).or_else(|| stream.and_then(|s| s.code.clone()));
         let outcome = (result, code.clone(), stream.map(|s| s.device.clone()));
@@ -160,7 +165,8 @@ impl Recover {
         if !first && !sent(self.tries) {
             return;
         }
-        tracing::info!(episode = self.id, attempt = self.tries, result, code, "reopening the microphone");
+        let (device, fell_back) = named(stream);
+        tracing::info!(episode = self.id, attempt = self.tries, result, code, device, fell_back, "reopening the microphone");
         crate::telemetry::record("state", None, || {
             let mut data = stream.map_or_else(|| json!({}), Stream::telemetry);
             data["code"] = json!(code);
@@ -174,6 +180,12 @@ impl Recover {
     }
 }
 
+/// A stream's device, and whether it's the default instead of the chosen
+/// one, for the log.
+fn named(stream: Option<&Stream>) -> (Option<&str>, Option<bool>) {
+    (stream.map(|s| s.device.as_str()), stream.map(|s| s.fell_back))
+}
+
 impl<U: Ui> Worker<U> {
     /// The microphone went away while always listening: forget the stream
     /// and keep trying to open it again. During an episode, the stream
@@ -182,27 +194,27 @@ impl<U: Ui> Worker<U> {
         if self.reconnecting() {
             return self.try_lost(why);
         }
-        let awake = self.listening_since.is_some();
-        self.lose_mic_as(why, awake, None);
+        let awake = self.is_awake();
+        self.lose_mic_as(why, awake, None, None);
     }
 
-    /// Starts an episode, coming back awake (if soon) when `awake`;
-    /// `failed`: how a stream didn't open or start.
-    pub(super) fn lose_mic_as(&mut self, why: Why, awake: bool, failed: Option<NotStarted>) {
+    /// Starts an episode, coming back awake (if soon) when `awake`. With no
+    /// stream open, `stream` is the one that went, or that didn't open;
+    /// `code`: why a stream didn't open or start.
+    pub(super) fn lose_mic_as(&mut self, why: Why, awake: bool, stream: Option<Stream>, code: Option<String>) {
         if let Some(pipeline) = self.pipeline.as_ref() {
             pipeline.set_awake(false);
-            // What was said before it went is still typed.
-            pipeline.end_session();
-            self.cleaning = true;
         }
+        // What was said before it went is still typed.
+        self.end_session();
         self.standby = false;
+        // The episode knows it was awake, and for how long that counts.
+        self.wake_after_load(false);
         self.listening_since = None;
         self.episodes += 1;
         // Before closing the stream, as the episode says what it delivered.
         self.recover = Some(Recover::new(self.episodes, awake, why));
-        let closed = self.close_mic();
-        let code = failed.as_ref().and_then(|(e, _)| error_code(e));
-        let stream = closed.or(failed.and_then(|(_, stream)| stream));
+        let stream = self.close_mic().or(stream);
         tracing::warn!(episode = self.episodes, why = why.name(), awake, "microphone gone: reconnecting");
         crate::telemetry::record("state", None, || {
             let mut data = stream.as_ref().map_or_else(|| json!({}), Stream::telemetry);
@@ -303,7 +315,8 @@ impl<U: Ui> Worker<U> {
         let Some(mut r) = self.recover.take() else { return };
         let away = clock::since(r.since);
         let wake = r.wake_asked || (r.awake && away <= RESUME_AWAKE_WITHIN);
-        tracing::info!(episode = r.id, tries = r.tries, away_s = away.as_secs(), wake, "microphone back");
+        let (device, fell_back) = named(self.stream.as_ref());
+        tracing::info!(episode = r.id, tries = r.tries, away_s = away.as_secs(), wake, device, fell_back, "microphone back");
         r.note_try("back", self.stream.as_ref(), None);
         crate::telemetry::record("state", None, || {
             let mut data = self.stream.as_ref().map_or_else(|| json!({}), Stream::telemetry);
@@ -328,7 +341,7 @@ impl<U: Ui> Worker<U> {
             Some(pipeline) if wake => pipeline.set_awake(true),
             Some(_) => {}
             // Models are loading: awake or not once they have.
-            None => self.wake_after_load = wake,
+            None => self.wake_after_load(wake),
         }
         self.publish();
     }

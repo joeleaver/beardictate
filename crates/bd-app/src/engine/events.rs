@@ -27,12 +27,8 @@ impl<U: Ui> Worker<U> {
                 let _ = self.type_text.send(TypeJob::Type(text, typed));
             }
             Event::SessionEnded => {
-                self.cleaning = false;
+                self.ending = self.ending.saturating_sub(1);
                 self.settle_pauses();
-                if std::mem::take(&mut self.reopen_mic) && !self.standby && !self.reconnecting() {
-                    // The next dictation opens the newly chosen microphone.
-                    self.close_mic();
-                }
                 if self.reload_when_idle && !self.busy() {
                     self.start_load();
                     return;
@@ -76,7 +72,7 @@ impl<U: Ui> Worker<U> {
                 self.listening_since = None;
                 self.last_dictation = Some(Instant::now());
                 // Not before what's still being finished is (`SessionEnded`).
-                if self.reload_when_idle && !self.cleaning {
+                if self.reload_when_idle && !self.cleaning() {
                     self.start_load();
                     return;
                 }

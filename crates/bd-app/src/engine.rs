@@ -24,6 +24,8 @@ use crate::settings::{Paths, Settings};
 mod apply;
 use apply::mtime;
 mod events;
+#[cfg(test)]
+mod dictation_tests;
 mod idle_update;
 pub use idle_update::QUIET_START;
 mod notes;
@@ -32,6 +34,8 @@ mod mic_check;
 mod mic_recover;
 #[cfg(test)]
 mod mic_recover_tests;
+#[cfg(test)]
+mod mic_report_tests;
 #[cfg(test)]
 mod mic_rig;
 mod mic_silence;
@@ -152,7 +156,7 @@ struct Worker<U> {
     notifier: Notifier,
     pipeline: Option<Pipeline>,
     cleanup_name: String,
-    loading: Option<Receiver<Result<Loaded, String>>>,
+    loading: Option<load::Loading>,
     /// Reload once the current dictation is finished.
     reload_when_idle: bool,
     load_error: Option<String>,
@@ -175,8 +179,6 @@ struct Worker<U> {
     silence: mic_silence::Silence,
     /// When the microphone last delivered audio.
     last_chunk: Instant,
-    /// A different microphone was chosen mid-dictation: reopen after.
-    reopen_mic: bool,
     /// The settings changed while models were loading: load again.
     reload_after_load: bool,
     /// Whether the user's speech keeps arriving quiet (see `mic_check.rs`).
@@ -199,9 +201,9 @@ struct Worker<U> {
     test_dictation: bool,
     /// What the status says while models load: which, and whether a switch.
     loading_detail: String,
-    /// Always listening was awake when a reload started: wake it again.
-    wake_after_load: bool,
-    cleaning: bool,
+    /// Dictations ended (`end_session`) that the pipeline hasn't said the
+    /// end of yet: the next can start, and end, before then.
+    ending: u32,
     last_dictation: Option<Instant>,
     type_text: Sender<TypeJob>,
     injected: Receiver<Injected>,
@@ -258,7 +260,6 @@ impl<U: Ui> Worker<U> {
             episodes: 0,
             silence: mic_silence::Silence::default(),
             last_chunk: clock::now(),
-            reopen_mic: false,
             reload_after_load: false,
             quiet: mic_check::Quiet::default(),
             last_heard: clock::now(),
@@ -271,8 +272,7 @@ impl<U: Ui> Worker<U> {
             testing: false,
             test_dictation: false,
             loading_detail: String::new(),
-            wake_after_load: false,
-            cleaning: false,
+            ending: 0,
             last_dictation: None,
             type_text,
             injected,
@@ -290,7 +290,7 @@ impl<U: Ui> Worker<U> {
             let commands = self.commands.clone();
             let audio = self.capture.as_ref().map_or_else(never, Mic::events);
             let events = self.pipeline.as_ref().map_or_else(never, |p| p.events().clone());
-            let loading = self.loading.clone().unwrap_or_else(never);
+            let loading = self.loading.as_ref().map_or_else(never, |l| l.done.clone());
             let injected = self.injected.clone();
             select! {
                 recv(commands) -> cmd => match cmd {
@@ -347,13 +347,19 @@ impl<U: Ui> Worker<U> {
         tracing::info!(listening = self.listening_since.is_some(), loading = self.loading.is_some(), "toggle");
         if self.settings.voice_wake && self.pipeline.is_some() {
             self.voice_toggle();
-        } else if self.listening_since.is_some() {
-            self.stop();
+        } else if let Some(loading) = self.loading.as_mut().filter(|_| self.standby) {
+            // Always listening: it wakes or goes to sleep as ever, once the
+            // models have loaded.
+            loading.wake = !loading.wake;
+            tracing::info!(wake = loading.wake, "hotkey while loading");
+            self.publish();
         } else if self.loading.is_some() {
             tracing::info!("hotkey while loading; ignored");
         } else if self.pipeline.is_none() {
             // Loading failed: the hotkey retries.
             self.start_load();
+        } else if self.listening_since.is_some() {
+            self.stop();
         } else if let Err(e) = self.start() {
             self.notifier.notify("mic", "Microphone problem", &format!("{e:#}"));
             self.close_mic();
@@ -366,7 +372,7 @@ impl<U: Ui> Worker<U> {
             // It sent only silence last time: open it afresh.
             self.close_mic();
         }
-        self.open_mic(true)?;
+        self.open_mic(true).map_err(|(e, _)| e)?;
         // The stream was stopped since the last dictation (its last chunks
         // drain after `stop`): the time between isn't silence it sent.
         self.silence.paused();
@@ -383,15 +389,28 @@ impl<U: Ui> Worker<U> {
     }
 
     fn stop(&mut self) {
-        if let Some(capture) = self.capture.as_mut()
-            && let Err(e) = capture.stop()
-        {
-            tracing::warn!("stopping the microphone: {e}");
-        }
+        let stopped = self.stop_stream();
         self.listening_since = None;
-        self.cleaning = true;
+        self.end_session();
         self.last_dictation = Some(Instant::now());
+        if let Err(e) = stopped {
+            self.notifier.notify("mic", "Microphone lost", &e.to_string());
+        }
         self.publish();
+    }
+
+    /// Ends what is being dictated: all said so far is finished and typed,
+    /// and then the pipeline says so (`Event::SessionEnded`).
+    fn end_session(&mut self) {
+        if let Some(pipeline) = self.pipeline.as_ref() {
+            pipeline.end_session();
+            self.ending += 1;
+        }
+    }
+
+    /// What was dictated is still being finished.
+    fn cleaning(&self) -> bool {
+        self.ending > 0
     }
 
     fn on_audio(&mut self, event: CaptureEvent) {
@@ -428,18 +447,13 @@ impl<U: Ui> Worker<U> {
                 pipeline.push_audio(chunk.samples);
                 self.note_meter(chunk.rms);
             }
-            CaptureEvent::Stopped { dropped_frames } => {
-                if dropped_frames > 0 {
-                    tracing::warn!(dropped_frames, "audio dropped");
-                }
-                pipeline.end_session();
-            }
+            // Whoever stops it takes this in (`stop_stream`).
+            CaptureEvent::Stopped { .. } => {}
             CaptureEvent::Error(e @ AudioError::DeviceLost(_)) => {
                 self.notifier.notify("mic", "Microphone lost", &e.to_string());
                 if self.listening_since.is_some() {
                     self.listening_since = None;
-                    self.cleaning = true;
-                    pipeline.end_session();
+                    self.end_session();
                 }
                 self.close_mic();
                 self.publish();

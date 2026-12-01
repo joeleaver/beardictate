@@ -46,13 +46,19 @@ pub(crate) fn device_name(device: &cpal::Device) -> Result<String, AudioError> {
         })
 }
 
-/// The device picked for capture, and how it was picked.
-pub(crate) struct Selected {
-    pub device: cpal::Device,
+/// Which device was picked for capture, and how.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectedInput {
     pub name: String,
     /// True when a named device was requested but missing, so the default
     /// was used instead.
     pub fell_back: bool,
+}
+
+/// The device picked for capture.
+pub(crate) struct Selected {
+    pub device: cpal::Device,
+    pub input: SelectedInput,
 }
 
 /// Finds the input device called `wanted`, or the default input when
@@ -69,8 +75,10 @@ pub(crate) fn select_input(wanted: Option<&str>, fallback: bool) -> Result<Selec
             if device_name(&device).is_ok_and(|n| n == wanted) {
                 return Ok(Selected {
                     device,
-                    name: wanted.to_owned(),
-                    fell_back: false,
+                    input: SelectedInput {
+                        name: wanted.to_owned(),
+                        fell_back: false,
+                    },
                 });
             }
         }
@@ -88,7 +96,9 @@ pub(crate) fn select_input(wanted: Option<&str>, fallback: bool) -> Result<Selec
     let name = device_name(&device).unwrap_or_else(|_| "default".to_owned());
     Ok(Selected {
         device,
-        name,
-        fell_back: wanted.is_some(),
+        input: SelectedInput {
+            name,
+            fell_back: wanted.is_some(),
+        },
     })
 }

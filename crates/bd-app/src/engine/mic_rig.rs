@@ -1,8 +1,9 @@
 //! The engine on a fake microphone and a fake recognizer, driven by a test
 //! a tick at a time.
 
+use std::cell::RefCell;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Once};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -114,7 +115,72 @@ pub fn settings(microphone: &str) -> Settings {
     settings.show_bear = false;
     settings.tidy = false;
     settings.auto_gain = false;
+    // A load the engine starts itself finds no models, at once.
+    settings.models_dir = "/nonexistent/beardictate-test-models".into();
     settings
+}
+
+/// The same, dictating by the hotkey.
+pub fn hotkey(microphone: &str) -> Settings {
+    let mut settings = settings(microphone);
+    settings.voice_wake = false;
+    settings
+}
+
+/// The same with the microphone off.
+pub fn off(mut settings: Settings) -> Settings {
+    settings.microphone_on = false;
+    settings
+}
+
+thread_local! {
+    static LOGGED: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+}
+
+/// What this test's thread logs at the level users' logs have.
+pub struct Log(());
+
+impl Log {
+    pub fn capture() -> Log {
+        struct Out;
+        impl std::io::Write for Out {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                LOGGED.with_borrow_mut(|lines| lines.iter_mut().for_each(|l| l.extend_from_slice(buf)));
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        // One subscriber for every test. With one each (`set_default`),
+        // another test's thread that comes to a log line first, with none,
+        // can have tracing take it as wanted by nobody, for good.
+        static SUBSCRIBED: Once = Once::new();
+        SUBSCRIBED.call_once(|| {
+            let to = tracing_subscriber::fmt()
+                .with_ansi(false)
+                .with_max_level(tracing::Level::INFO)
+                .with_writer(|| Out)
+                .finish();
+            tracing::subscriber::set_global_default(to).unwrap();
+            // Lines another thread came to while it was being set.
+            tracing::callsite::rebuild_interest_cache();
+        });
+        LOGGED.set(Some(Vec::new()));
+        Log(())
+    }
+
+    /// The lines with `text` in them.
+    pub fn with(&self, text: &str) -> Vec<String> {
+        let all = String::from_utf8(LOGGED.with_borrow(Clone::clone).unwrap_or_default()).unwrap();
+        all.lines().filter(|l| l.contains(text)).map(str::to_string).collect()
+    }
+}
+
+impl Drop for Log {
+    fn drop(&mut self) {
+        LOGGED.set(None);
+    }
 }
 
 impl Rig {
@@ -170,11 +236,41 @@ impl Rig {
         }
     }
 
+    /// A model load starts, as `start_load` starts one; it ends when the
+    /// test says.
+    pub fn begin_load(&mut self) {
+        self.w.begin_load(crossbeam_channel::never());
+    }
+
+    pub fn finish_load(&mut self) {
+        let loaded = loaded(&self.w.settings);
+        self.w.on_loaded(Ok(loaded));
+    }
+
+    pub fn fail_load(&mut self) {
+        self.w.on_loaded(Err("no room for the model".into()));
+    }
+
+    /// Whether the microphone open now is running.
+    pub fn hears(&self) -> bool {
+        self.w.capture.is_some() && fake::last().running()
+    }
+
     /// Waits until the state shown is `state`.
     pub fn until(&mut self, state: State) {
         let started = Instant::now();
         while self.state() != state {
             assert!(started.elapsed() < Duration::from_secs(10), "still {:?}, not {state:?}", self.state());
+            thread::sleep(Duration::from_millis(2));
+            self.pump();
+        }
+    }
+
+    /// Waits until nothing is left to finish.
+    pub fn finish(&mut self) {
+        let started = Instant::now();
+        while self.w.busy() {
+            assert!(started.elapsed() < Duration::from_secs(10), "left finishing");
             thread::sleep(Duration::from_millis(2));
             self.pump();
         }

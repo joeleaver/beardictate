@@ -53,20 +53,23 @@ pub(super) struct MicCheck {
     /// Every chunk so far was exactly zero (not just very quiet).
     zeros: bool,
     /// Reopened while silent (`mic_silence.rs`) or reconnecting
-    /// (`mic_recover.rs`): logged, not sent again.
+    /// (`mic_recover.rs`): not sent again.
     reopened: bool,
+    /// Whether it's logged where users' logs show it: not each reopen of a
+    /// microphone that stays dead or silent.
+    logged: bool,
 }
 
 impl MicCheck {
     /// Starts measuring `mic`, just opened; `reopened` when it's being
     /// reopened because it sent only silence, or nothing.
-    pub fn new(mic: &crate::mic::Mic, reopened: bool) -> Self {
+    pub fn new(mic: &crate::mic::Mic, reopened: bool, logged: bool) -> Self {
         let name = mic.name();
         if !reopened {
             let format = mic.format();
             crate::telemetry::record("mic", None, || json!({"device": name, "event": "opened", "detail": format, "fell_back": mic.fell_back()}));
         }
-        Self { name, opened: clock::now(), peak: 0.0, zeros: true, reopened }
+        Self { name, opened: clock::now(), peak: 0.0, zeros: true, reopened, logged }
     }
 
     /// The microphone reopened after it went away delivers audio: its format
@@ -75,6 +78,7 @@ impl MicCheck {
         let name = &self.name;
         crate::telemetry::record("mic", None, || json!({"device": name, "event": "opened", "detail": format, "fell_back": fell_back}));
         self.reopened = false;
+        self.logged = true;
         self.opened = clock::now();
     }
 }
@@ -96,7 +100,11 @@ impl<U: Ui> Worker<U> {
         }
         let db = 20.0 * check.peak.max(1e-9).log10();
         let zeros = check.zeros;
-        tracing::info!(device = %check.name, zeros, "microphone level over its first seconds: {db:.0} dBFS");
+        if check.logged {
+            tracing::info!(device = %check.name, zeros, "microphone level over its first seconds: {db:.0} dBFS");
+        } else {
+            tracing::debug!(device = %check.name, zeros, "microphone level over its first seconds: {db:.0} dBFS");
+        }
         if !check.reopened {
             let (device, db) = (check.name.clone(), db.round());
             crate::telemetry::record("mic", None, || {

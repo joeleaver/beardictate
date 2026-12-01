@@ -4,12 +4,12 @@
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use bd_audio::{AudioError, CaptureConfig, StreamPolicy};
+use bd_audio::{AudioError, CaptureConfig, CaptureEvent, StreamPolicy};
 use serde_json::{Value, json};
 
 use super::{Ui, Worker, mic_check};
 use crate::clock;
-use crate::mic::Mic;
+use crate::mic::{Mic, NotOpened};
 use crate::telemetry::ms;
 
 /// What a stream has delivered since it was opened.
@@ -24,11 +24,22 @@ pub(super) struct Stream {
     pub first_chunk: Option<Duration>,
     /// The last error it reported.
     pub code: Option<String>,
+    /// Another microphone was chosen while dictating on this one: closed
+    /// when the dictation stops, so the next opens the chosen one.
+    close_when_stopped: bool,
 }
+
+/// How long a stopped stream's last audio is waited for. It's there within
+/// milliseconds.
+const STOP_WITHIN: Duration = Duration::from_secs(1);
 
 impl Stream {
     fn new(mic: &Mic) -> Self {
-        Self { device: mic.name(), fell_back: mic.fell_back(), opened: clock::now(), chunks: 0, first_chunk: None, code: None }
+        Self::on(mic.name(), mic.fell_back(), clock::now())
+    }
+
+    fn on(device: String, fell_back: bool, opened: Instant) -> Self {
+        Self { device, fell_back, opened, chunks: 0, first_chunk: None, code: None, close_when_stopped: false }
     }
 
     pub fn chunk(&mut self) {
@@ -51,7 +62,8 @@ impl Stream {
     }
 }
 
-/// Why a stream didn't open or start, and the stream if it opened.
+/// Why a stream didn't open or start, and the stream, if a device was found
+/// to open it on (one that didn't open has delivered nothing).
 pub(super) type NotStarted = (anyhow::Error, Option<Stream>);
 
 /// The error's code, when it's the microphone's.
@@ -62,7 +74,7 @@ pub(super) fn error_code(e: &anyhow::Error) -> Option<String> {
 impl<U: Ui> Worker<U> {
     /// Opens the chosen microphone if none is open; `fall_back`: or the
     /// default input when it's missing.
-    pub(super) fn open_mic(&mut self, fall_back: bool) -> Result<()> {
+    pub(super) fn open_mic(&mut self, fall_back: bool) -> Result<(), NotStarted> {
         if self.capture.as_ref().is_none_or(|c| !c.is_alive()) {
             self.close_mic();
             crate::telemetry::known_microphone(&self.settings.microphone);
@@ -73,18 +85,28 @@ impl<U: Ui> Worker<U> {
                 policy: if keep_open { StreamPolicy::KeepOpen } else { StreamPolicy::OpenOnStart },
                 ..CaptureConfig::default()
             };
-            let capture = Mic::open(config).context("opening the microphone")?;
-            if self.reconnecting() {
-                // `note_try` logs it, and not every time: a microphone can
-                // stay dead for days, and the log isn't capped.
+            let began = clock::now();
+            let capture = Mic::open(config).map_err(|NotOpened { error, selected }| {
+                let stream = selected.map(|s| {
+                    crate::telemetry::known_microphone(&s.name);
+                    Stream::on(s.name, s.fell_back, began)
+                });
+                (error.context("opening the microphone"), stream)
+            })?;
+            let silent = self.silence.showing();
+            // A microphone can stay dead, or silent, for days, and is
+            // reopened all the while: `note_try` logs the tries that matter,
+            // and `check_silent` that it's silent.
+            let logged = !self.reconnecting() && !(silent && self.standby);
+            if !logged {
                 tracing::debug!(device = %capture.name(), "microphone open");
             } else {
                 let format = capture.format().unwrap_or_default();
                 tracing::info!(device = %capture.name(), format, fell_back = capture.fell_back(), "microphone open");
             }
             crate::telemetry::known_microphone(&capture.name());
-            let again = self.silence.showing() || self.reconnecting();
-            self.mic_check = Some(mic_check::MicCheck::new(&capture, again));
+            let again = silent || self.reconnecting();
+            self.mic_check = Some(mic_check::MicCheck::new(&capture, again, logged));
             self.silence.opened();
             self.stream = Some(Stream::new(&capture));
             self.capture = Some(capture);
@@ -93,16 +115,70 @@ impl<U: Ui> Worker<U> {
     }
 
     /// Opens and starts the microphone for always listening; audio hasn't
-    /// come from it yet. An error comes with the stream, when it opened but
-    /// didn't start.
+    /// come from it yet.
     pub(super) fn start_stream(&mut self, fall_back: bool) -> Result<(), NotStarted> {
-        self.open_mic(fall_back).map_err(|e| (e, None))?;
+        self.open_mic(fall_back)?;
         if let Err(e) = self.capture.as_mut().expect("opened above").start().context("starting the microphone") {
             let stream = self.close_mic();
             return Err((e, stream));
         }
         self.last_chunk = clock::now();
         Ok(())
+    }
+
+    /// Stops the microphone at the end of a dictation and passes on the rest
+    /// of what it heard, so that nothing of this dictation is left to come:
+    /// the microphone can be closed, or started for the next. An error: it
+    /// was lost meanwhile.
+    pub(super) fn stop_stream(&mut self) -> Result<(), AudioError> {
+        let Some(capture) = self.capture.as_mut().filter(|c| c.is_started()) else { return Ok(()) };
+        let events = capture.events();
+        if let Err(e) = capture.stop() {
+            tracing::warn!("stopping the microphone: {e}");
+        }
+        let (by, mut lost) = (Instant::now() + STOP_WITHIN, Ok(()));
+        loop {
+            match events.recv_deadline(by) {
+                Ok(CaptureEvent::Stopped { dropped_frames }) => {
+                    if dropped_frames > 0 {
+                        tracing::warn!(dropped_frames, "audio dropped");
+                    }
+                    break;
+                }
+                Ok(CaptureEvent::Error(e @ AudioError::DeviceLost(_))) => {
+                    if let Some(stream) = self.stream.as_mut() {
+                        stream.code = Some(e.code());
+                    }
+                    lost = Err(e);
+                }
+                Ok(event) => self.on_audio(event),
+                Err(e) => {
+                    // What it still sends would be the next dictation's.
+                    tracing::warn!("the microphone didn't stop ({e}): closing it");
+                    self.close_mic();
+                    return lost;
+                }
+            }
+        }
+        if lost.is_err() || self.stream.as_ref().is_some_and(|s| s.close_when_stopped) {
+            self.close_mic();
+        }
+        lost
+    }
+
+    /// Dictating by the hotkey, the settings now ask for another stream: the
+    /// next dictation opens it. The one now running goes on to its end.
+    pub(super) fn replace_mic(&mut self) {
+        let started = self.capture.as_ref().is_some_and(Mic::is_started);
+        match self.stream.as_mut() {
+            Some(stream) if started => {
+                tracing::info!("microphone change applies after this dictation");
+                stream.close_when_stopped = true;
+            }
+            _ => {
+                self.close_mic();
+            }
+        }
     }
 
     /// Closes the microphone, releasing the device (so the desktop stops
