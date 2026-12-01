@@ -49,6 +49,9 @@ use mic_recover::Why;
 use inject::{Injected, TypeJob, spawn_injector};
 
 mod load;
+mod loader;
+#[cfg(test)]
+mod reload_tests;
 use load::pipeline_config;
 
 /// After this long without dictating, the next dictation is a new passage:
@@ -293,7 +296,7 @@ impl<U: Ui> Worker<U> {
             let commands = self.commands.clone();
             let audio = self.capture.as_ref().map_or_else(never, Mic::events);
             let events = self.pipeline.as_ref().map_or_else(never, |p| p.events().clone());
-            let loading = self.loading.as_ref().map_or_else(never, |l| l.done.clone());
+            let loading = self.loading.as_ref().map_or_else(never, |l| l.load.done.clone());
             let injected = self.injected.clone();
             select! {
                 recv(commands) -> cmd => match cmd {
@@ -315,10 +318,7 @@ impl<U: Ui> Worker<U> {
                     }
                     Ok(Command::Act(act)) => self.ui.act(act),
                     Ok(Command::ShortcutTaken(taken)) => self.shortcut_taken(taken),
-                    Ok(Command::Shutdown) | Err(_) => {
-                        self.settle_pauses();
-                        break;
-                    }
+                    Ok(Command::Shutdown) | Err(_) => return self.quit(),
                 },
                 recv(audio) -> ev => if let Ok(ev) = ev { self.on_audio(ev) },
                 recv(events) -> ev => if let Ok(ev) = ev { self.on_pipeline(ev) },
@@ -326,6 +326,16 @@ impl<U: Ui> Worker<U> {
                 recv(injected) -> report => if let Ok(report) = report { self.on_injected(report) },
                 recv(ticks) -> _ => self.on_tick(),
             }
+        }
+    }
+
+    /// Ends the engine. Going out of scope, the pipeline finishes and frees
+    /// its models, or the loader what it's freeing (see [`loader::Load`]): a
+    /// load not begun isn't. All of that is waited for.
+    fn quit(mut self) {
+        self.settle_pauses();
+        if let Some(loading) = &self.loading {
+            loading.load.cancel();
         }
         if let Some(capture) = self.capture.as_mut() {
             let _ = capture.stop();

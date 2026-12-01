@@ -382,7 +382,9 @@ passage drops them), typed in the last 15 s, the same app still in front
 where the platform can tell (not on Wayland), and at most 400 characters to
 take back. Text that didn't reach the page (left on the clipboard, typing
 failed, an erase refused) starts a new passage, so nothing earlier is
-rewritten.
+rewritten. If the model panics there, or on the pad, the text it had and all
+after stays as dictated, until models are next loaded, and the user is told
+once (an `Event::Error`, as for a sentence it fails on).
 
 **Voice edits in your app** (`stages/edit.rs`, 2026-10-19): the pad's
 "bear, change Smith to Smythe", "bear, delete very" and "bear, undo" work on

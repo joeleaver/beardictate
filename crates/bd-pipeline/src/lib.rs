@@ -411,7 +411,9 @@ impl Feeder {
 }
 
 /// A running pipeline. Dropping it, or calling [`Pipeline::finish`], ends
-/// the current session and lets every stage drain.
+/// the current session, lets every stage drain and frees the models, the
+/// cleanup model's too, before it returns. That waits for a job the cleanup
+/// model is on: there is no cancelling one.
 pub struct Pipeline {
     feeder: Option<Feeder>,
     events: Receiver<Event>,
