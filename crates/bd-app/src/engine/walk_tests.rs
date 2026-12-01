@@ -1,8 +1,10 @@
 //! Everything a user and a microphone can do, in seeded random orders: the
-//! state shown and the microphone agree whenever nothing is left to answer.
+//! state shown and the microphone agree whenever nothing is left to answer, and
+//! nothing said asleep or in a test is typed.
 
 use super::State;
-use super::mic_rig::{BUILT_IN, ROOM, Rig, SPEECH, USB, hotkey, settings};
+use super::inject::TypeJob;
+use super::mic_rig::{ASLEEP, BUILT_IN, PAUSE, ROOM, Rig, SPEECH, TEST, USB, hotkey, settings};
 use crate::mic::fake;
 
 const SEEDS: u64 = 24;
@@ -23,8 +25,12 @@ impl Random {
 
 fn act(rig: &mut Rig, random: &mut Random) -> &'static str {
     let mut s = rig.w.settings.clone();
-    match random.below(17) {
+    match random.below(21) {
         0..=2 => {
+            if rig.w.standby && !rig.w.is_awake() && rig.w.capture.is_some() {
+                // An utterance under way as it's woken is typed whole.
+                rig.say(PAUSE);
+            }
             rig.w.toggle();
             "toggle"
         }
@@ -81,10 +87,21 @@ fn act(rig: &mut Rig, random: &mut Random) -> &'static str {
             rig.w.mic_test(on);
             "test"
         }
-        14 => {
+        14 | 17..=20 => {
             if rig.w.capture.is_some() {
-                fake::last().send(SPEECH);
-                fake::last().tail(SPEECH);
+                // What's said asleep, or in a test: read now, so that it's
+                // certain that it is.
+                if rig.w.testing {
+                    if rig.w.test_dictation {
+                        fake::last().tail(TEST);
+                    }
+                    rig.say(TEST);
+                } else if rig.w.standby && !rig.w.is_awake() {
+                    rig.say(ASLEEP);
+                } else {
+                    fake::last().send(SPEECH);
+                    fake::last().tail(SPEECH);
+                }
             }
             "speak"
         }
@@ -100,6 +117,18 @@ fn act(rig: &mut Rig, random: &mut Random) -> &'static str {
             "tick"
         }
     }
+}
+
+/// How many pieces were typed since last asked, none of them unasked.
+fn typed(rig: &Rig, why: &str) -> usize {
+    let mut pieces = 0;
+    for job in rig.jobs() {
+        if let TypeJob::Type(text, _) = job {
+            assert!(!text.contains("phone") && !text.contains("three"), "typed {text:?}: {why}");
+            pieces += 1;
+        }
+    }
+    pieces
 }
 
 fn check(rig: &Rig, why: &str) {
@@ -122,6 +151,7 @@ fn check(rig: &Rig, why: &str) {
 
 #[test]
 fn a_random_walk() {
+    let mut pieces = 0;
     for seed in 1..=SEEDS {
         let mut random = Random(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
         fake::devices(&[USB, HEADSET], Some(BUILT_IN));
@@ -138,6 +168,8 @@ fn a_random_walk() {
             let w = &rig.w;
             let (standby, listening, recover) = (w.standby, w.listening_since.is_some(), w.recover.is_some());
             check(&rig, &format!("seed {seed}, {trail:?}: {:?}, standby {standby}, listening {listening}, reconnecting {recover}", rig.state()));
+            pieces += typed(&rig, &format!("seed {seed}, {trail:?}"));
         }
     }
+    assert!(pieces > 0, "nothing was typed");
 }

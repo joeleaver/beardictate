@@ -119,6 +119,7 @@ pub(super) fn pipeline_config(settings: &Settings, gain: f32) -> PipelineConfig 
         voice_wake: live.voice_wake,
         pause_paragraph: live.pause_paragraph,
         input_gain: gain,
+        microphone: settings.microphone.clone(),
         auto_gain: live.auto_gain,
         drop_far_voices: true,
         pad: live.pad,
@@ -230,7 +231,10 @@ impl<U: Ui> Worker<U> {
                 tracing::info!(cleanup = %l.cleanup, "models loaded");
                 self.cleanup_name = format!("Post-processing: {}", l.cleanup);
                 // Settings changed while loading reach it now.
-                l.pipeline.reconfigure(pipeline_config(&self.settings, self.starting_gain()));
+                l.pipeline.reconfigure(self.live_config());
+                if self.testing {
+                    l.pipeline.set_testing(true);
+                }
                 self.pipeline = Some(l.pipeline);
                 // The first load after starting: dictation comes on, in either
                 // mode. Later loads (a settings change) keep what was.

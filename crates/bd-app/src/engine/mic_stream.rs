@@ -187,6 +187,8 @@ impl<U: Ui> Worker<U> {
     pub(super) fn close_mic(&mut self) -> Option<Stream> {
         self.capture = None;
         self.mic_check = None;
+        // Nothing more comes from the one there was.
+        self.follow_mic();
         let stream = self.stream.take()?;
         if !self.reconnecting() {
             crate::telemetry::record("mic", None, || json!({"device": stream.device, "event": "closed", "detail": stream.telemetry()}));

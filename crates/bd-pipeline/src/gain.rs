@@ -23,21 +23,41 @@ struct State {
     auto: bool,
 }
 
-/// Shared between the stage that applies the gain and the one that learns it.
+/// One microphone's. Shared between the stage that applies the gain and the one that learns it.
 #[derive(Debug, Clone)]
-pub(crate) struct InputGain(Arc<Mutex<State>>);
+pub(crate) struct InputGain {
+    microphone: Arc<str>,
+    state: Arc<Mutex<State>>,
+}
+
+/// The gain some audio was raised by, and whose it is: what its sentence
+/// teaches, whichever microphone's is in use by the time it's recognized.
+#[derive(Debug, Clone)]
+pub(crate) struct Raised {
+    pub by: f32,
+    pub gain: InputGain,
+}
 
 impl InputGain {
-    pub fn new(gain: f32, auto: bool) -> Self {
-        Self(Arc::new(Mutex::new(State { gain: gain.clamp(1.0, MAX_GAIN), auto })))
+    pub fn new(microphone: &str, gain: f32, auto: bool) -> Self {
+        Self { microphone: microphone.into(), state: Arc::new(Mutex::new(State { gain: gain.clamp(1.0, MAX_GAIN), auto })) }
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// A new starting gain and mode (settings changed).
-    pub fn set(&self, gain: f32, auto: bool) {
+    pub fn microphone(&self) -> &Arc<str> {
+        &self.microphone
+    }
+
+    /// A new starting gain and mode (settings changed). Another microphone's
+    /// is apart from this one's, which what's still to be recognized keeps.
+    pub fn set(&mut self, microphone: &str, gain: f32, auto: bool) {
+        if *microphone != *self.microphone {
+            *self = Self::new(microphone, gain, auto);
+            return;
+        }
         *self.state() = State { gain: gain.clamp(1.0, MAX_GAIN), auto };
     }
 
@@ -72,7 +92,7 @@ mod tests {
 
     #[test]
     fn learns_from_speech_only_and_holds() {
-        let g = InputGain::new(1.0, true);
+        let g = InputGain::new("", 1.0, true);
         // Quiet speech (-48 dBFS): a few sentences bring the gain most of the way.
         for _ in 0..6 {
             g.learn(0.004, 8, SENTENCE);
@@ -91,12 +111,12 @@ mod tests {
 
     #[test]
     fn manual_gain_stays_put() {
-        let g = InputGain::new(4.0, false);
+        let mut g = InputGain::new("", 4.0, false);
         assert_eq!(g.learn(0.004, 8, SENTENCE), 4.0);
-        g.set(100.0, false);
+        g.set("", 100.0, false);
         assert_eq!(g.learn(0.1, 8, SENTENCE), MAX_GAIN, "clamped");
         // Loud speech never turns it below unity.
-        let g = InputGain::new(1.0, true);
+        let g = InputGain::new("", 1.0, true);
         assert_eq!(g.learn(0.5, 8, SENTENCE), 1.0);
     }
 }

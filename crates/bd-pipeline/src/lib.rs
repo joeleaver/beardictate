@@ -39,6 +39,7 @@ mod stages;
 #[cfg(test)]
 mod tests;
 
+use std::sync::Arc;
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -193,6 +194,9 @@ pub struct PipelineConfig {
     pub input_gain: f32,
     /// Learn the gain from recognized speech ([`gain`]).
     pub auto_gain: bool,
+    /// The microphone the audio from here on is from: each has its own gain,
+    /// and a sentence said into one teaches only that one's.
+    pub microphone: String,
     /// A sentence far quieter than the user's own speech is someone
     /// else's: not delivered, its audio not shared, the gain not learned
     /// from it ([`FAR_BELOW_DB`]; `voice.rs`). For the app, where the
@@ -239,6 +243,7 @@ impl Default for PipelineConfig {
             voice_wake: false,
             input_gain: 1.0,
             auto_gain: true,
+            microphone: String::new(),
             drop_far_voices: false,
             pad: false,
             list_mode: false,
@@ -264,10 +269,21 @@ pub enum Event {
     /// `pause` is the silence before it in this session (`None` for the
     /// session's first segment).
     /// `level` is the segment's RMS loudness from the microphone (before
-    /// gain), 0 to 1; `gain` the input gain in use after it. `far`: with
+    /// gain), 0 to 1; `gain` the input gain of its
+    /// `microphone` ([`PipelineConfig::microphone`]) after it. `far`: with
     /// [`PipelineConfig::drop_far_voices`], someone else's voice, so `text`
     /// goes no further than this event.
-    Transcribed { id: u64, text: String, audio: Duration, level: f32, gain: f32, pause: Option<Duration>, elapsed: Duration, far: bool },
+    Transcribed {
+        id: u64,
+        text: String,
+        audio: Duration,
+        level: f32,
+        gain: f32,
+        microphone: Arc<str>,
+        pause: Option<Duration>,
+        elapsed: Duration,
+        far: bool,
+    },
     /// Text to deliver now: first take back `take_back` characters (the
     /// trailing space before a break or a closing mark), then append `text`,
     /// which ends with the space the next segment needs.
@@ -310,6 +326,9 @@ pub enum Event {
     /// [`Feeder::set_awake`]), after everything before it was delivered.
     /// Segments are transcribed but dropped until [`Event::Woke`].
     Slept,
+    /// Said during a test ([`Feeder::set_testing`]), so not delivered; it
+    /// would have been otherwise.
+    Tested { id: u64, text: String },
     /// With [`PipelineConfig::pad`]: what the pad holds now, after each
     /// change.
     Pad(PadView),
@@ -355,6 +374,7 @@ pub(crate) enum Input {
     NewPassage,
     Reconfigure(Box<PipelineConfig>),
     Awake(bool),
+    Testing(bool),
     Pad(PadAction),
 }
 
@@ -395,6 +415,14 @@ impl Feeder {
     /// spoken phrases do, in order with the audio already pushed.
     pub fn set_awake(&self, awake: bool) {
         self.send(Input::Awake(awake));
+    }
+
+    /// Starts or ends a test: what's said during one is transcribed, and
+    /// wakes and sends to sleep, but nothing of it is delivered, put in the
+    /// pad or obeyed, however late its text comes. In order with the audio
+    /// already pushed: an utterance in progress is cut there.
+    pub fn set_testing(&self, testing: bool) {
+        self.send(Input::Testing(testing));
     }
 
     /// With [`PipelineConfig::pad`]: does to the pad what the spoken command
@@ -455,6 +483,11 @@ impl Pipeline {
     /// See [`Feeder::set_awake`].
     pub fn set_awake(&self, awake: bool) {
         self.feeder_ref().set_awake(awake);
+    }
+
+    /// See [`Feeder::set_testing`].
+    pub fn set_testing(&self, testing: bool) {
+        self.feeder_ref().set_testing(testing);
     }
 
     /// See [`Feeder::pad`].

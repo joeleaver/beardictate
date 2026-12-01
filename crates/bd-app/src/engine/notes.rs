@@ -6,15 +6,13 @@ use serde_json::json;
 use crate::telemetry::{ms, record};
 
 /// Records what `event` says, before the engine acts on it.
-/// `live_typing`: text outside the pad is typed as it's spoken; `testing`:
-/// a microphone test, which types nothing.
-pub(super) fn note(event: &Event, live_typing: bool, testing: bool) {
+pub(super) fn note(event: &Event) {
     let heard = matches!(event, Event::Transcribed { .. } | Event::Partial { .. } | Event::Commanded { .. });
     if heard && !crate::telemetry::dictating() {
         return;
     }
     match event {
-        Event::Transcribed { id, text, audio, level, gain, pause, elapsed, far } => record("transcribed", Some(*id), || {
+        Event::Transcribed { id, text, audio, level, gain, pause, elapsed, far, microphone: _ } => record("transcribed", Some(*id), || {
             // Someone else's voice: how loud and long, never the words or audio.
             json!({
                 "text": if *far { "" } else { text.as_str() },
@@ -59,9 +57,7 @@ pub(super) fn note(event: &Event, live_typing: bool, testing: bool) {
         }
         // A microphone test types nothing; otherwise the typing thread
         // records `typed` once it knows how typing went (inject.rs).
-        Event::Text { id, take_back, text, cleanup, .. } if testing => record("typed", Some(*id), || {
-            json!({"text": text, "take_back": take_back, "live": cleanup.is_none() && live_typing, "outcome": "test"})
-        }),
+        Event::Tested { id, text } => record("typed", Some(*id), || json!({"text": text, "take_back": 0, "live": false, "outcome": "test"})),
         Event::Text { .. } => {}
         Event::Erase { id, text, scratch: true } => record("scratch", Some(*id), || json!({"what": "erased", "text": text})),
         Event::Erase { id, text, scratch: false } => record("retyped", Some(*id), || json!({"erased": text})),

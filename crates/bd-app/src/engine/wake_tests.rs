@@ -197,6 +197,57 @@ fn woken_just_before_the_microphone_was_lost_still_comes_back_awake() {
     assert_eq!(rig.state(), Listening);
 }
 
+/// "Wake up" and "go to sleep" as the recognizer would have them: told, and
+/// unasked as far as the engine knows.
+fn told(rig: &mut Rig, awake: bool, unread: usize) {
+    rig.w.pipeline.as_ref().expect("a pipeline").set_awake(awake);
+    rig.unread(unread);
+}
+
+/// The state it comes back in.
+fn back(rig: &mut Rig) -> super::State {
+    rig.answered();
+    rig.tick();
+    fake::last().send(ROOM);
+    rig.pump();
+    rig.answered();
+    rig.settle();
+    rig.state()
+}
+
+#[test]
+fn woken_and_asleep_again_just_before_the_microphone_was_lost() {
+    let mut rig = asleep();
+    told(&mut rig, true, 1);
+    told(&mut rig, false, 2);
+    lose(&mut rig);
+    assert_eq!(back(&mut rig), Asleep);
+}
+
+#[test]
+fn asleep_just_before_the_microphone_was_lost_comes_back_asleep() {
+    let mut rig = Rig::awake();
+    told(&mut rig, false, 1);
+    lose(&mut rig);
+    assert_eq!(back(&mut rig), Asleep);
+}
+
+#[test]
+fn asleep_and_woken_again_just_before_the_microphone_was_lost() {
+    let mut rig = Rig::awake();
+    told(&mut rig, false, 1);
+    told(&mut rig, true, 2);
+    lose(&mut rig);
+    assert_eq!(back(&mut rig), Listening);
+}
+
+#[test]
+fn awake_when_the_microphone_was_lost_comes_back_awake() {
+    let mut rig = Rig::awake();
+    lose(&mut rig);
+    assert_eq!(back(&mut rig), Listening);
+}
+
 /// The microphone goes, and the engine hears that before the pipeline.
 fn lose(rig: &mut Rig) {
     fake::last().lose();

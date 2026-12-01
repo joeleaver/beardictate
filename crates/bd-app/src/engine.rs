@@ -47,6 +47,8 @@ mod pauses;
 mod standby;
 mod status;
 #[cfg(test)]
+mod unasked_tests;
+#[cfg(test)]
 mod wake_tests;
 #[cfg(test)]
 mod walk_tests;
@@ -210,6 +212,9 @@ struct Worker<U> {
     /// Recent pauses mid-sentence, for the suggested sentence wait.
     pauses: pauses::Pauses,
     gain: f32,
+    /// Whose gain that is: the chosen microphone, or the one before while
+    /// a dictation on it goes on.
+    gain_of: String,
     /// The level meter: loudest chunk since it last updated, and when.
     meter_peak: f32,
     meter_at: Instant,
@@ -260,6 +265,7 @@ impl<U: Ui> Worker<U> {
             settings_mtime: mtime(&paths.settings),
             ui,
             paths,
+            gain_of: settings.microphone.clone(),
             settings,
             commands,
             pipeline: None,

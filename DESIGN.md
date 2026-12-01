@@ -313,7 +313,9 @@ sentence waiting to hear whether it goes on, without the wait. Either way it
 ends as a sentence closed by the wait does (a full stop or question mark of
 ours), goes through commands, cleanup and typing, and is typed before the
 bear sleeps; words typed live stay typed. Turning voice wake on (it starts
-asleep) cuts the same way. Live text is gated where it's taken in, in order
+asleep) cuts the same way, and so does turning it off: what was being said
+asleep stays untyped, and the pipeline sees to that whatever order it's told
+in. Live text is gated where it's taken in, in order
 with the switches, as finished text is: live text of a sentence ended
 before a wake isn't typed, and the live text of a sentence said just
 before a sleep is.
@@ -322,6 +324,19 @@ typed whole, so a first word said just before the press isn't lost. (The
 Windows tester toggles by hotkey ~400 times a fortnight, often a word or
 two and straight to sleep; 26 such sentences reached the gate after it
 closed: "one-word dictation does nothing".)
+
+**A microphone test types nothing** (2026-12-01). The pipeline is told where
+in the audio a test starts and ends (`set_testing`), and cuts there: what's
+said between is recognized, shown and wakes or sleeps, but isn't typed, put in
+the pad or obeyed, however late its text comes. What was dictated before it is
+typed, and tidied, even if that comes during the test; a dictation by the
+hotkey that goes on past the test's end is typed from there. "Scratch that"
+doesn't reach back across a test's start, as with a sleep.
+A cut is a wall: the next utterance's padding doesn't reach back past it.
+
+**Whose gain** (2026-12-01). Audio carries the gain it was raised by, so a
+sentence teaches its own microphone's, however late it's recognized. A
+dictation by the hotkey goes on with the gain of the microphone it's on.
 
 **Other voices in the room** (2026-10-20). An alpha tester left it awake;
 for an hour and a half it typed, and sent as telemetry, a video and other

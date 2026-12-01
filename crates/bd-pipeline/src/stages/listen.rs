@@ -22,7 +22,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use super::list_join::Ending;
 use super::transcribe::Report;
 use super::{Cut, Heard, noise, wake};
-use crate::gain::InputGain;
+use crate::gain::Raised;
 use crate::sentence_wait::{self, Pause};
 use crate::voice::VoiceLevel;
 use crate::{Event, PipelineConfig, Stage};
@@ -44,7 +44,7 @@ const UNFINISHED: &[&str] = &[
 struct Stopped {
     id: u64,
     seg: AudioSegment,
-    used: f32,
+    used: Raised,
     started: Instant,
     /// Stream words up to its end.
     end: usize,
@@ -101,11 +101,10 @@ pub(super) fn live(
     input: Receiver<Cut>,
     out: Sender<Heard>,
     events: Sender<Event>,
-    gain: InputGain,
     voice: VoiceLevel,
     config: &PipelineConfig,
 ) {
-    let report = Report { events, gain, voice, previous_end: None };
+    let report = Report { events, voice, previous_end: None };
     let mut l = Listener {
         asr,
         out,
@@ -172,10 +171,10 @@ impl Listener {
             // its words now go somewhere else (the pad, or typed once), which
             // must not get half of it, or voice wake was switched (on, it
             // starts asleep). Anything else (a session's end, sleep
-            // or waking, a new passage) ends it now, without the wait, so it
+            // or waking, a test, a new passage) ends it now, without the wait, so it
             // comes before the switch; the segmenter has ended an utterance
-            // being spoken before a session's end, a sleep or voice wake
-            // turned on.
+            // being spoken before a session's end, a sleep, a test's start or
+            // end, or voice wake switched.
             let stays = match &cut {
                 Cut::Reconfigure(config) => {
                     self.commands = config.commands.clone();
@@ -195,7 +194,7 @@ impl Listener {
             return;
         };
         if let LiveAudio::Start(_) = audio {
-            self.loudness = (0.0, 0, used);
+            self.loudness = (0.0, 0, used.by);
         }
         if let LiveAudio::Start(samples) | LiveAudio::More(samples) = &audio {
             self.loudness.0 += samples.iter().map(|s| f64::from(*s) * f64::from(*s)).sum::<f64>();
@@ -268,7 +267,7 @@ impl Listener {
         let _ = self.out.send(Heard::Partial { id, text, settled: false });
     }
 
-    fn end(&mut self, id: u64, seg: AudioSegment, used: f32) {
+    fn end(&mut self, id: u64, seg: AudioSegment, used: Raised) {
         let started = self.speaking.take().map_or_else(Instant::now, |(_, t)| t);
         let held = if self.fed > MAX_HELD { Ok(None) } else { self.asr.hold() };
         let text = match held {
@@ -280,7 +279,7 @@ impl Listener {
             }
             Err(e) => {
                 self.close(None);
-                if let Some(heard) = self.report.finished(id, &seg, used, started, Err(e), Ending::Alone) {
+                if let Some(heard) = self.report.finished(id, &seg, &used, started, Err(e), Ending::Alone) {
                     let _ = self.out.send(heard);
                 }
                 return;
@@ -316,7 +315,7 @@ impl Listener {
         }
         let text = words(&self.text, self.done, n);
         // Someone else's voice: nothing to show while it waits.
-        let far = self.report.voice.is_far(noise::rms(&seg.samples) / used, wake::heard(&text).is_some());
+        let far = self.report.voice.is_far(noise::rms(&seg.samples) / used.by, wake::heard(&text).is_some());
         let unfinished = self.ends_unfinished(n);
         self.stopped = Some(Stopped { id, seg, used, started, end: n, at: Instant::now(), unfinished });
         if !far {
@@ -359,7 +358,7 @@ impl Listener {
         }
         self.done = end;
         let ending = if close.is_some() { Ending::Closed } else { Ending::WentOn };
-        let Some(heard) = self.report.finished(s.id, &s.seg, s.used, s.started, Ok(text), ending) else { return };
+        let Some(heard) = self.report.finished(s.id, &s.seg, &s.used, s.started, Ok(text), ending) else { return };
         if let (Then::WentOn(next, wait), Heard::Text { text, .. }) = (then, &heard) {
             // Someone else's voice (no text) says nothing of the user's pauses.
             let mid_sentence = !text.is_empty() && !text.ends_with(['.', '?', '!']);

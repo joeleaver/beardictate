@@ -7,7 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, Once};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bd_core::{Asr, AudioSegment, BoxError, Cleanup, CleanupRequest};
+use bd_core::{Asr, AudioSegment, BoxError, Cleanup, CleanupRequest, LiveAudio, StreamingAsr};
 use bd_pipeline::{Parts, Pipeline, Recognizer, Segmenting};
 use crossbeam_channel::{Receiver, unbounded};
 
@@ -25,6 +25,29 @@ pub const BUILT_IN: &str = "Built-in microphone";
 /// A quiet room, and someone talking.
 pub const ROOM: f32 = 3e-4;
 pub const SPEECH: f32 = 0.2;
+/// The same, not to be typed: said asleep, and said in a test.
+pub const ASLEEP: f32 = 0.22;
+pub const TEST: f32 = 0.24;
+/// More dictation.
+pub const AFTER: f32 = 0.26;
+/// The speaker stops: the utterance ends.
+pub const PAUSE: f32 = -0.01;
+
+/// What the recognizer makes of an utterance: a sentence for each kind of
+/// speech in it, as it changes.
+fn words_in(samples: &[f32]) -> Vec<&'static str> {
+    let mut words: Vec<&str> = samples
+        .iter()
+        .map(|s| match s {
+            s if *s < 0.21 => "It was late.",
+            s if *s < 0.23 => "On the phone.",
+            s if *s < 0.25 => "One two three.",
+            _ => "The end.",
+        })
+        .collect();
+    words.dedup();
+    words
+}
 
 #[derive(Clone, Default)]
 pub struct Screen(Arc<Mutex<Vec<Status>>>);
@@ -36,7 +59,7 @@ impl Ui for Screen {
     fn settings_changed(&self, _settings: Settings) {}
 }
 
-/// Speech is loud chunks; an utterance ends when it's cut.
+/// Speech is loud chunks; an utterance ends at a pause, or when it's cut.
 #[derive(Default)]
 struct Loud {
     said: Vec<f32>,
@@ -48,7 +71,25 @@ impl Segmenting for Loud {
         if samples[0] > 0.1 {
             self.said.extend_from_slice(samples);
         }
-        Vec::new()
+        if samples[0] < 0.0 { self.cut() } else { Vec::new() }
+    }
+    fn accept_live(&mut self, samples: &[f32]) -> Vec<LiveAudio> {
+        let before = self.said.len();
+        let ended = self.accept(samples);
+        if !ended.is_empty() {
+            return ended.into_iter().map(LiveAudio::End).collect();
+        }
+        match self.said.len() {
+            now if now == before => Vec::new(),
+            _ if before == 0 => vec![LiveAudio::Start(samples.to_vec())],
+            _ => vec![LiveAudio::More(samples.to_vec())],
+        }
+    }
+    fn flush_live(&mut self) -> Vec<LiveAudio> {
+        self.flush().into_iter().map(LiveAudio::End).collect()
+    }
+    fn cut_live(&mut self) -> Vec<LiveAudio> {
+        self.cut().into_iter().map(LiveAudio::End).collect()
     }
     fn flush(&mut self) -> Vec<AudioSegment> {
         let out = self.cut();
@@ -74,6 +115,16 @@ pub struct Models {
     alive: AtomicUsize,
     slow_ms: AtomicU32,
     with_cleanup: bool,
+    /// The recognizer streams.
+    live: bool,
+    /// Holds the recognizers, at their next utterance's end.
+    asr: Gate,
+    cleanup: Gate,
+}
+
+/// What a thread can be held at.
+#[derive(Default)]
+struct Gate {
     held: Mutex<Held>,
     released: Condvar,
 }
@@ -85,6 +136,11 @@ struct Held {
 }
 
 impl Models {
+    /// With a cleanup model or not, and a recognizer that streams or not.
+    pub fn of(with_cleanup: bool, live: bool) -> Models {
+        Models { with_cleanup, live, ..Models::default() }
+    }
+
     pub fn alive(&self) -> usize {
         self.alive.load(Ordering::SeqCst)
     }
@@ -93,18 +149,46 @@ impl Models {
         self.slow_ms.store(ms, Ordering::SeqCst);
     }
 
+    /// Holds the recognizers, at their next utterance's end, until
+    /// [`Self::release_asr`].
+    pub fn hold_asr(&self) {
+        self.asr.hold();
+    }
+
+    pub fn asr_held(&self) -> bool {
+        self.asr.held()
+    }
+
+    pub fn release_asr(&self) {
+        self.asr.release();
+    }
+
     /// Holds the cleanup models, at their next job or as they're freed, until
     /// [`Self::release`].
     pub fn hold(&self) {
-        self.held.lock().unwrap().holding = true;
+        self.cleanup.hold();
     }
 
     /// Whether one is held now.
     pub fn held(&self) -> bool {
-        self.held.lock().unwrap().inside > 0
+        self.cleanup.held()
     }
 
     pub fn release(&self) {
+        self.cleanup.release();
+    }
+}
+
+impl Gate {
+    fn hold(&self) {
+        self.held.lock().unwrap().holding = true;
+    }
+
+    fn held(&self) -> bool {
+        self.held.lock().unwrap().inside > 0
+    }
+
+    fn release(&self) {
         self.held.lock().unwrap().holding = false;
         self.released.notify_all();
     }
@@ -128,44 +212,61 @@ impl Cleans {
 
 impl Drop for Cleans {
     fn drop(&mut self) {
-        self.0.pass();
+        self.0.cleanup.pass();
         self.0.alive.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
 impl Cleanup for Cleans {
     fn clean(&mut self, request: &CleanupRequest<'_>) -> Result<String, BoxError> {
-        self.0.pass();
+        self.0.cleanup.pass();
         Ok(request.raw.to_string())
     }
 }
 
-struct Hears(&'static str, Arc<Models>);
+/// The second: what a streaming one has been fed since it started.
+struct Hears(Arc<Models>, Vec<f32>);
 
 impl Hears {
-    fn new(text: &'static str, models: &Arc<Models>) -> Hears {
+    fn new(models: &Arc<Models>) -> Hears {
         models.alive.fetch_add(1, Ordering::SeqCst);
-        Hears(text, models.clone())
+        Hears(models.clone(), Vec::new())
     }
 }
 
 impl Drop for Hears {
     fn drop(&mut self) {
-        self.1.alive.fetch_sub(1, Ordering::SeqCst);
+        self.0.alive.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
 impl Asr for Hears {
-    fn transcribe(&self, _segment: &AudioSegment) -> Result<String, BoxError> {
-        thread::sleep(Duration::from_millis(self.1.slow_ms.load(Ordering::SeqCst).into()));
-        Ok(self.0.to_string())
+    fn transcribe(&self, segment: &AudioSegment) -> Result<String, BoxError> {
+        thread::sleep(Duration::from_millis(self.0.slow_ms.load(Ordering::SeqCst).into()));
+        self.0.asr.pass();
+        Ok(words_in(&segment.samples).join(" "))
+    }
+}
+
+impl StreamingAsr for Hears {
+    fn start(&mut self) -> Result<(), BoxError> {
+        self.1.clear();
+        Ok(())
+    }
+    fn feed(&mut self, samples: &[f32]) -> Result<Option<String>, BoxError> {
+        self.1.extend_from_slice(samples);
+        Ok(Some(words_in(&self.1).join(" ")))
+    }
+    fn finish(&mut self) -> Result<String, BoxError> {
+        self.0.asr.pass();
+        Ok(words_in(&self.1).join(" "))
     }
 }
 
 pub fn loaded(settings: &Settings, models: &Arc<Models>) -> Loaded {
     let parts = Parts {
         segmenter: Box::new(Loud::default()),
-        asr: Recognizer::Segments(Box::new(Hears::new("It was late.", models))),
+        asr: if models.live { Recognizer::Live(Box::new(Hears::new(models))) } else { Recognizer::Segments(Box::new(Hears::new(models))) },
         cleanup: models.with_cleanup.then(|| Box::new(Cleans::new(models)) as _),
         focus: None,
     };
@@ -285,7 +386,7 @@ impl Rig {
         Rig::with_models(settings, Models::default())
     }
 
-    fn with_models(settings: Settings, models: Models) -> Rig {
+    pub fn with_models(settings: Settings, models: Models) -> Rig {
         let (type_text, typed) = unbounded();
         let (reports, injected) = unbounded();
         let (to_self, commands) = unbounded();
@@ -512,6 +613,20 @@ impl Rig {
             assert!(started.elapsed() < Duration::from_secs(10), "nothing was typed");
             thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    /// The microphone hears `level`, and the engine takes that in, but
+    /// nothing from the pipeline.
+    pub fn say(&mut self, level: f32) {
+        fake::last().send(level);
+        while let Some(event) = self.w.capture.as_ref().and_then(|c| c.events().try_recv().ok()) {
+            self.w.on_audio(event);
+        }
+    }
+
+    /// What the typing side has been given since last asked, in order.
+    pub fn jobs(&self) -> Vec<TypeJob> {
+        self.typed.try_iter().collect()
     }
 
     /// Whether anything more was typed.

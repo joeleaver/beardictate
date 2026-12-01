@@ -26,6 +26,11 @@ a microphone test's end stopping what wasn't its own, or leaving open what
 didn't start; no thread for the loader (a failed load now, the old models
 freed by the next one) or for a pipeline stage (the others end first); and the
 cleanup model panicking with text cleaned a sentence at a time.
+Speech typed unasked, and two more (2026-12-01; `engine/unasked_tests.rs`,
+DESIGN.md "A microphone test types nothing"): a sentence being said asleep as
+always listening is switched to the hotkey; what a microphone test still had
+on its way as it ended; the old microphone's last sentence teaching the new
+one's gain; and "go to sleep" read after the microphone went not counting.
 Tested with a fake microphone; to check on Windows with a real one: unplug
 and replug while awake, and sleep the computer. The next WHATS_NEW section
 should mention it, and that `ALPHA-NOTICE.txt` now lists drivers and devices.

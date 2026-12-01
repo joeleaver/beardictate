@@ -268,6 +268,8 @@ impl Reporter {
             Event::PadNotFound { words } => eprintln!("pad: {words:?} isn't in the pad"),
             // Diagnostics, for the app's telemetry.
             Event::Partial { .. } | Event::Commanded { .. } | Event::Cleaned { .. } => {}
+            // The microphone test is the app's.
+            Event::Tested { .. } => {}
         }
         None
     }

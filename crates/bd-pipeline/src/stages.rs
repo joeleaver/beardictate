@@ -10,7 +10,7 @@ use bd_vocab::Vocabulary;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
 use crate::compose::{Composer, join};
-use crate::gain::InputGain;
+use crate::gain::{InputGain, Raised};
 mod cleaner;
 mod deliver;
 mod edit;
@@ -40,15 +40,16 @@ use pad_mode::PadMode;
 /// From the segmenter to the ASR.
 enum Cut {
     /// A segment, and the input gain it was raised by.
-    Segment(u64, AudioSegment, f32),
+    Segment(u64, AudioSegment, Raised),
     EndSession,
     NewPassage,
     Reconfigure(Box<PipelineConfig>),
     Awake(bool),
+    Testing(bool),
     Pad(PadAction),
     /// A live utterance's audio (see [`bd_core::LiveAudio`]), its id, and
     /// the input gain it was raised by.
-    Live(u64, bd_core::LiveAudio, f32),
+    Live(u64, bd_core::LiveAudio, Raised),
 }
 
 /// From the ASR to the finisher.
@@ -64,6 +65,7 @@ enum Heard {
     NewPassage,
     Reconfigure(Box<PipelineConfig>),
     Awake(bool),
+    Testing(bool),
     Pad(PadAction),
 }
 
@@ -82,16 +84,15 @@ pub(crate) fn spawn(
     let Parts { segmenter, asr, cleanup, focus } = parts;
     let live = matches!(asr, Recognizer::Live(_));
     let asr_events = events.clone();
-    let gain = InputGain::new(config.input_gain, config.auto_gain);
-    let learner = gain.clone();
+    let gain = InputGain::new(&config.microphone, config.input_gain, config.auto_gain);
     let voice = crate::voice::VoiceLevel::new(config.drop_far_voices);
     let listening = config.clone();
     let voice_wake = config.voice_wake;
     let finisher = Finisher::new(cleanup, config, events, live, focus);
     threads.push(start("bd-segment", move || segment::segment(segmenter, input, cut_tx, gain, live, voice_wake))?);
     threads.push(start("bd-asr", move || match asr {
-        Recognizer::Segments(asr) => transcribe::transcribe(asr, cut_rx, heard_tx, asr_events, learner, voice),
-        Recognizer::Live(asr) => listen::live(asr, cut_rx, heard_tx, asr_events, learner, voice, &listening),
+        Recognizer::Segments(asr) => transcribe::transcribe(asr, cut_rx, heard_tx, asr_events, voice),
+        Recognizer::Live(asr) => listen::live(asr, cut_rx, heard_tx, asr_events, voice, &listening),
     })?);
     threads.push(start("bd-finish", move || finisher.run(heard_rx))?);
     Ok(())
@@ -132,6 +133,8 @@ enum Item {
     /// A streaming recognizer's text so far, and whether it's settled (see
     /// [`Heard::Partial`]).
     Partial(u64, String, bool),
+    /// A test began here ([`crate::Feeder::set_testing`]).
+    Test,
     /// A spoken edit of what's been typed into your app ("bear, change …").
     Edit(PadAction),
 }
@@ -224,6 +227,8 @@ struct Finisher {
     /// See [`PipelineConfig::blank_line_paragraphs`].
     blank_line_paragraphs: bool,
     gate: Gate,
+    /// What comes now was said during a test.
+    testing: bool,
     /// Bear Pad mode ([`PipelineConfig::pad`]).
     pad: Option<PadMode>,
     /// The recognizer streams: its text so far arrives as [`Item::Partial`].
@@ -273,6 +278,7 @@ impl Finisher {
             last_focus: None,
             blank_line_paragraphs: config.blank_line_paragraphs,
             gate: Gate::new(config.voice_wake),
+            testing: false,
             pad: None,
             live,
             typing: None,
@@ -332,6 +338,12 @@ impl Finisher {
                 self.composer.clear();
             }
             Item::Wake => self.emit(Event::Woke),
+            Item::Test => {
+                // As going to sleep does: the cursor has moved since.
+                self.tidy_flush();
+                self.typed.clear();
+                self.edits.clear();
+            }
             Item::Sleep => {
                 // Like a stop: "scratch that" won't reach back past it.
                 self.tidy_flush();
@@ -389,7 +401,7 @@ impl Finisher {
         for i in (0..self.queue.len()).rev() {
             match &self.queue[i] {
                 Item::NewPassage => return None,
-                Item::EndSession | Item::Sleep => crossed_session = true,
+                Item::EndSession | Item::Sleep | Item::Test => crossed_session = true,
                 Item::Wake | Item::Partial(..) | Item::Edit(_) => {}
                 Item::Segment(_) => {
                     let Some(Item::Segment(p)) = self.queue.remove(i) else { unreachable!() };

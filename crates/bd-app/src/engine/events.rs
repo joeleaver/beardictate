@@ -11,9 +11,9 @@ use crate::clock;
 impl<U: Ui> Worker<U> {
     pub(super) fn on_pipeline(&mut self, event: Event) {
         let live_typing = !self.settings.pad();
-        super::notes::note(&event, live_typing, self.testing);
+        super::notes::note(&event);
         match event {
-            Event::Text { id, text, .. } if self.testing => {
+            Event::Tested { id, text } => {
                 tracing::info!(segment = id, chars = text.chars().count(), "microphone test: not typed");
             }
             Event::Text { id, take_back, text, cleanup, .. } => {
@@ -34,9 +34,6 @@ impl<U: Ui> Worker<U> {
                     return;
                 }
                 self.publish();
-            }
-            Event::Erase { id, text, .. } if self.testing => {
-                tracing::info!(segment = id, chars = text.chars().count(), "microphone test: not erased");
             }
             Event::Erase { id, text, .. } => {
                 tracing::info!(segment = id, chars = text.chars().count(), "erasing");
@@ -73,6 +70,11 @@ impl<U: Ui> Worker<U> {
             Event::Slept => {
                 let current = self.about_this_session();
                 tracing::info!(current, "voice wake: asleep");
+                if self.reconnecting() && self.ending == 1 {
+                    // Said so before the microphone went (what its going
+                    // sent to sleep is said after the session's end).
+                    self.slept_while_reconnecting();
+                }
                 self.settle_pauses();
                 self.last_dictation = Some(Instant::now());
                 if !current {
@@ -89,7 +91,7 @@ impl<U: Ui> Worker<U> {
             }
             // Counts only, never the words: enough to see in the log which
             // sentence went missing, and when.
-            Event::Transcribed { id, text, audio, level, gain, far, .. } => {
+            Event::Transcribed { id, text, audio, level, gain, microphone, far, .. } => {
                 let db = 20.0 * level.max(1e-9).log10();
                 let words = text.split_whitespace().count();
                 tracing::info!(segment = id, words, ms = audio.as_millis(), gain = format!("{:.1}", gain), far, "heard ({db:.0} dBFS)");
@@ -97,9 +99,11 @@ impl<U: Ui> Worker<U> {
                 // and isn't the user speaking to it.
                 if !far && words > 0 {
                     self.last_heard = clock::now();
-                    self.note_speech_level(level, words);
+                    if *microphone == *self.gain_of {
+                        self.note_speech_level(level, words);
+                    }
                 }
-                self.note_gain(gain);
+                self.note_gain(gain, &microphone);
                 if self.testing {
                     self.ui.heard(text, level);
                 }
@@ -123,9 +127,6 @@ impl<U: Ui> Worker<U> {
             }
             // For alpha telemetry (not wired yet).
             Event::Partial { .. } | Event::Commanded { .. } | Event::Cleaned { .. } => {}
-            Event::PadSend { text } if self.testing => {
-                tracing::info!(chars = text.chars().count(), "microphone test: pad not typed");
-            }
             Event::PadSend { text } => {
                 tracing::info!(chars = text.chars().count(), "typing the pad");
                 let typed = Typed { segment: None, take_back: 0, live: false, pad: true };

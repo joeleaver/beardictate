@@ -5,7 +5,8 @@ use std::fs;
 use std::path::Path;
 use std::time::SystemTime;
 
-use super::{Ui, Worker, mic_check, notes, pipeline_config};
+use super::{Ui, Worker, notes};
+use crate::mic::Mic;
 use crate::settings::Settings;
 
 impl<U: Ui> Worker<U> {
@@ -16,13 +17,10 @@ impl<U: Ui> Worker<U> {
         let old = std::mem::replace(&mut self.settings, new);
         let s = &self.settings;
         self.notifier.set_enabled(s.notifications);
-        if old.microphone != s.microphone
-            && let Some(pipeline) = &self.pipeline
-        {
-            // Each microphone has its own learned gain.
-            pipeline.reconfigure(pipeline_config(s, self.starting_gain()));
-            self.gain = self.starting_gain();
-            self.quiet = mic_check::Quiet::default();
+        // (A dictation by the hotkey goes on with the microphone it's on.)
+        let dictating = !self.standby && !self.reconnecting() && self.capture.as_ref().is_some_and(Mic::is_started);
+        if !dictating {
+            self.follow_mic();
         }
         let s = &self.settings;
         if old.microphone != s.microphone {
@@ -62,7 +60,7 @@ impl<U: Ui> Worker<U> {
             && let Some(pipeline) = &self.pipeline
         {
             tracing::info!("settings applied");
-            pipeline.reconfigure(pipeline_config(s, self.starting_gain()));
+            pipeline.reconfigure(self.live_config());
         }
     }
 

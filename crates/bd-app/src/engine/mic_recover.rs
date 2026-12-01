@@ -202,9 +202,10 @@ impl<U: Ui> Worker<U> {
     /// stream open, `stream` is the one that went, or that didn't open;
     /// `code`: why a stream didn't open or start.
     pub(super) fn lose_mic_as(&mut self, why: Why, awake: bool, stream: Option<Stream>, code: Option<String>) {
-        self.set_awake(false);
-        // What was said before it went is still typed.
+        // What was said before it went is still typed. Ended first: a
+        // `Slept` before the session's end was said, or asked for, before.
         self.end_session();
+        self.set_awake(false);
         self.asked = None;
         self.standby = false;
         // The episode knows it was awake, and for how long that counts.
@@ -386,6 +387,13 @@ impl<U: Ui> Worker<U> {
             r.awake = true;
         }
         self.reconnecting()
+    }
+
+    /// Sent to sleep just before the microphone went: it comes back so.
+    pub(super) fn slept_while_reconnecting(&mut self) {
+        if let Some(r) = self.recover.as_mut() {
+            r.awake = false;
+        }
     }
 
     /// Whether it's waiting for the microphone to come back.
