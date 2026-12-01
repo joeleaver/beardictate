@@ -428,6 +428,9 @@ fn a_mark_said_while_its_sentence_is_tidied_stays_the_only_mark() {
     assert_eq!(page(&events), "We wonder if it's ready?");
 }
 
+#[path = "tests_free.rs"]
+mod free;
+
 #[path = "tests_hold.rs"]
 mod hold;
 

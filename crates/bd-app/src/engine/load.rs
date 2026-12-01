@@ -182,10 +182,11 @@ impl<U: Ui> Worker<U> {
         self.reload_when_idle = false;
         self.load_error = None;
         let wake = self.is_awake();
-        // Dropping the old pipeline joins its threads, which frees its
-        // models: before the load starts, as two copies may not fit. Asleep
-        // they're idle. Awake, they first finish what was being said, which
-        // isn't typed: nothing takes their events any more.
+        // Dropping the old pipeline joins its threads, the cleanup model's
+        // too, which frees its models: before the load starts, as two copies
+        // may not fit. Asleep they're idle. Awake, they first finish what was
+        // being said, which isn't typed: nothing takes their events any more.
+        // In the pad, a batch the cleanup model is on is waited out.
         self.pipeline = None;
         self.ending = 0;
         self.listening_since = None;

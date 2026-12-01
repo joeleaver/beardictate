@@ -90,6 +90,9 @@ impl Finisher {
         select! {
             recv(input) -> heard => match heard {
                 Ok(heard) => self.take_in(heard),
+                // A batch with the model is waited out, its answer unread
+                // (nothing sends the pad any more): see [`Cleaner`]. No
+                // other is started.
                 Err(_) => return false,
             },
             recv(results) -> cleaned => if let Ok(cleaned) = cleaned { self.pad_cleaned(cleaned) },
@@ -208,7 +211,7 @@ impl Finisher {
             return self.pad_emit();
         }
         let Some(cleaner) = mode.cleaner.as_ref() else { return };
-        if cleaner.jobs.send((batch.context.clone(), batch.raw.clone(), style, names)).is_ok() {
+        if cleaner.send((batch.context.clone(), batch.raw.clone(), style, names)) {
             mode.in_flight = Some(batch);
         }
         self.pad_emit();

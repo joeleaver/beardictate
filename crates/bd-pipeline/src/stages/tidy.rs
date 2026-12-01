@@ -176,7 +176,7 @@ impl Finisher {
             let context = self.composer.recent_before(end, self.context_window, self.cleanup_context_chars).trim_end_matches(' ').to_string();
             let job = (context.clone(), raw.clone(), self.style.clone(), self.vocabulary.spellings());
             let tidy = self.tidy.as_mut().expect("checked above");
-            if tidy.cleaner.jobs.send(job).is_ok() {
+            if tidy.cleaner.send(job) {
                 tidy.in_flight = Some(Sent { ids, raw, context, void: false });
             }
             return;
