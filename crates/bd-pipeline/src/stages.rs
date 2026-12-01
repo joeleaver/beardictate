@@ -67,12 +67,16 @@ enum Heard {
     Pad(PadAction),
 }
 
+/// Starts the stages into `threads`. When one doesn't start, those before it
+/// are there, for the caller to end and join ([`crate::Pipeline`]'s drop);
+/// the models of the others are gone.
 pub(crate) fn spawn(
     parts: Parts,
     config: PipelineConfig,
     input: Receiver<Input>,
     events: Sender<Event>,
-) -> Result<Vec<JoinHandle<()>>, BoxError> {
+    threads: &mut Vec<JoinHandle<()>>,
+) -> Result<(), BoxError> {
     let (cut_tx, cut_rx) = unbounded();
     let (heard_tx, heard_rx) = unbounded();
     let Parts { segmenter, asr, cleanup, focus } = parts;
@@ -84,14 +88,23 @@ pub(crate) fn spawn(
     let listening = config.clone();
     let voice_wake = config.voice_wake;
     let finisher = Finisher::new(cleanup, config, events, live, focus);
-    Ok(vec![
-        thread::Builder::new().name("bd-segment".into()).spawn(move || segment::segment(segmenter, input, cut_tx, gain, live, voice_wake))?,
-        thread::Builder::new().name("bd-asr".into()).spawn(move || match asr {
-            Recognizer::Segments(asr) => transcribe::transcribe(asr, cut_rx, heard_tx, asr_events, learner, voice),
-            Recognizer::Live(asr) => listen::live(asr, cut_rx, heard_tx, asr_events, learner, voice, &listening),
-        })?,
-        thread::Builder::new().name("bd-finish".into()).spawn(move || finisher.run(heard_rx))?,
-    ])
+    threads.push(start("bd-segment", move || segment::segment(segmenter, input, cut_tx, gain, live, voice_wake))?);
+    threads.push(start("bd-asr", move || match asr {
+        Recognizer::Segments(asr) => transcribe::transcribe(asr, cut_rx, heard_tx, asr_events, learner, voice),
+        Recognizer::Live(asr) => listen::live(asr, cut_rx, heard_tx, asr_events, learner, voice, &listening),
+    })?);
+    threads.push(start("bd-finish", move || finisher.run(heard_rx))?);
+    Ok(())
+}
+
+/// Starts a stage's thread; when there's no thread for it, the stage is
+/// dropped.
+fn start(name: &str, stage: impl FnOnce() + Send + 'static) -> std::io::Result<JoinHandle<()>> {
+    #[cfg(test)]
+    if crate::tests::start::refused(name) {
+        return Err(std::io::ErrorKind::WouldBlock.into());
+    }
+    thread::Builder::new().name(name.into()).spawn(stage)
 }
 
 /// A segment waiting for cleanup.

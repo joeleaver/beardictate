@@ -489,3 +489,6 @@ mod live;
 
 #[path = "tests_join.rs"]
 mod join;
+
+#[path = "tests_start.rs"]
+pub(crate) mod start;

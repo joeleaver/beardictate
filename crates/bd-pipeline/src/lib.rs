@@ -421,12 +421,15 @@ pub struct Pipeline {
 }
 
 impl Pipeline {
-    /// Starts the stage threads.
+    /// Starts the stage threads. When one doesn't start, those that did are
+    /// ended, and every model freed, before it returns.
     pub fn spawn(parts: Parts, config: PipelineConfig) -> Result<Self, BoxError> {
         let (input, input_rx) = unbounded();
         let (events_tx, events) = unbounded();
-        let threads = stages::spawn(parts, config, input_rx, events_tx)?;
-        Ok(Self { feeder: Some(Feeder { input }), events, threads })
+        // On an error this goes as any pipeline does.
+        let mut pipeline = Self { feeder: Some(Feeder { input }), events, threads: Vec::new() };
+        stages::spawn(parts, config, input_rx, events_tx, &mut pipeline.threads)?;
+        Ok(pipeline)
     }
 
     /// A handle for feeding audio from another thread.
