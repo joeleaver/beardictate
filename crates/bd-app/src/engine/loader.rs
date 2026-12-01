@@ -14,7 +14,8 @@ use super::Loaded;
 ///
 /// Dropping it calls off a load that hasn't begun, and then waits for that
 /// freeing: at quit, the process mustn't end with those models still at work.
-/// A load that has begun has nothing left to free, and isn't waited for.
+/// A load that has begun has nothing left to free, and isn't waited for; what
+/// one that has ended loaded is freed.
 pub(super) struct Load {
     pub done: Receiver<Result<Loaded, String>>,
     next: Arc<OnceLock<Next>>,
@@ -68,6 +69,12 @@ impl Load {
         Load { done: crossbeam_channel::never(), next: Arc::default(), thread: None, unfreed: None }
     }
 
+    /// One that has ended, with what it sent waiting in `done`.
+    #[cfg(test)]
+    pub fn ended(done: Receiver<Result<Loaded, String>>) -> Load {
+        Load { done, next: Arc::new(OnceLock::from(Next::Load)), thread: None, unfreed: None }
+    }
+
     /// Calls the load off; false if it had begun.
     pub fn cancel(&self) -> bool {
         *self.next.get_or_init(|| Next::Quit) == Next::Quit
@@ -96,6 +103,10 @@ impl Drop for Load {
         {
             tracing::error!("the loader panicked");
         }
+        // What it loaded, not taken in, is freed here and now: left in the
+        // channel, it's freed by whichever side of that goes last, which can
+        // be the loader's thread, after this.
+        drop(self.done.try_recv());
     }
 }
 

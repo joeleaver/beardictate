@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::bounded;
 
 use super::load::Loader;
+use super::loader::Load;
 use super::loader::testing::refuse;
 use super::mic_rig::{ROOM, Rig, SPEECH, USB, hotkey, loaded, off, settings};
 use super::{State, mic_rig};
@@ -396,4 +397,18 @@ fn quitting_frees_a_load_not_taken_in_yet() {
     wait_until("the load ends", || !done.is_empty());
     drop(done);
     assert_eq!(quit(rig).1, 0);
+}
+
+#[test]
+fn quitting_frees_it_with_the_loader_not_gone_yet() {
+    // Its thread has sent what it loaded, and still has the sender.
+    let mut rig = Rig::cleaning();
+    let (tx, done) = bounded(1);
+    tx.send(Ok(loaded(&rig.w.settings, &rig.models))).unwrap();
+    rig.w.begin_load(|old| {
+        drop(old);
+        Load::ended(done)
+    });
+    assert_eq!(quit(rig).1, 0);
+    drop(tx);
 }
