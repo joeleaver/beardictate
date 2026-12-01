@@ -8,7 +8,7 @@ use crossbeam_channel::{Receiver, Sender};
 
 use super::list_join::Ending;
 use super::{Cut, Heard, noise, wake};
-use crate::gain::InputGain;
+use crate::gain::Raised;
 use crate::voice::VoiceLevel;
 use crate::{Event, Stage};
 
@@ -19,7 +19,6 @@ fn secs(samples: u64) -> Duration {
 /// What both kinds of recognizer report about a finished segment.
 pub(super) struct Report {
     pub(super) events: Sender<Event>,
-    pub(super) gain: InputGain,
     /// Whose voice a sentence is (`voice.rs`).
     pub(super) voice: VoiceLevel,
     /// Where the previous segment of this session ended, in session samples.
@@ -29,12 +28,12 @@ pub(super) struct Report {
 impl Report {
     /// The finished segment's text, or `None` after reporting a failure;
     /// `ending` says how its sentence was left.
-    pub(super) fn finished(&mut self, id: u64, seg: &AudioSegment, used: f32, started: Instant, text: Result<String, BoxError>, ending: Ending) -> Option<Heard> {
+    pub(super) fn finished(&mut self, id: u64, seg: &AudioSegment, used: &Raised, started: Instant, text: Result<String, BoxError>, ending: Ending) -> Option<Heard> {
         let audio = secs(seg.samples.len() as u64);
         let pause = self.previous_end.map(|end| secs(seg.start_sample.saturating_sub(end)));
         self.previous_end = Some(seg.start_sample + seg.samples.len() as u64);
         // How loud it came in from the microphone, before the gain.
-        let level = noise::rms(&seg.samples) / used;
+        let level = noise::rms(&seg.samples) / used.by;
         let text = match text {
             Ok(text) => text,
             Err(e) => {
@@ -53,11 +52,11 @@ impl Report {
         } else {
             text
         };
-        let gain = self.gain.learn(level, if far { 0 } else { words }, audio);
+        let gain = used.gain.learn(level, if far { 0 } else { words }, audio);
         if far {
             tracing::info!(segment = id, words, "someone else's voice ({:.0} dBFS): not delivered", crate::voice::db(level));
         }
-        let _ = self.events.send(Event::Transcribed { id, text: text.clone(), audio, level, gain, pause, elapsed, far });
+        let _ = self.events.send(Event::Transcribed { id, text: text.clone(), audio, level, gain, microphone: used.gain.microphone().clone(), pause, elapsed, far });
         let text = if far { String::new() } else { text };
         Some(Heard::Text { id, text, pause, ending })
     }
@@ -78,6 +77,7 @@ impl Report {
                 }
                 Heard::Awake(awake)
             }
+            Cut::Testing(testing) => Heard::Testing(testing),
             Cut::Pad(action) => Heard::Pad(action),
             Cut::Reconfigure(config) => {
                 if let Err(e) = hotwords(&config.vocabulary.hotwords(), config.hotword_boost) {
@@ -92,14 +92,14 @@ impl Report {
 }
 
 /// Stage 2 for a recognizer of finished segments.
-pub(super) fn transcribe(asr: Box<dyn Asr>, input: Receiver<Cut>, out: Sender<Heard>, events: Sender<Event>, gain: InputGain, voice: VoiceLevel) {
-    let mut report = Report { events, gain, voice, previous_end: None };
+pub(super) fn transcribe(asr: Box<dyn Asr>, input: Receiver<Cut>, out: Sender<Heard>, events: Sender<Event>, voice: VoiceLevel) {
+    let mut report = Report { events, voice, previous_end: None };
     for cut in &input {
         let heard = match cut {
             Cut::Segment(id, seg, used) => {
                 let started = Instant::now();
                 let text = asr.transcribe(&seg);
-                report.finished(id, &seg, used, started, text, Ending::Alone)
+                report.finished(id, &seg, &used, started, text, Ending::Alone)
             }
             other => report.control(other, |words, boost| asr.set_hotwords(words, boost)),
         };

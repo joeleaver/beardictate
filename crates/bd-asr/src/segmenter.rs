@@ -231,6 +231,7 @@ impl Segmenter {
     pub fn cut(&mut self) -> Vec<AudioSegment> {
         let out = self.finish();
         self.restart_vad();
+        self.seal();
         self.trim();
         out
     }
@@ -242,8 +243,16 @@ impl Segmenter {
         // With no utterance running now, a live one the VAD never finished
         // is dropped.
         let out = self.live(segments);
+        self.seal();
         self.trim();
         out
+    }
+
+    /// What has been heard is on the far side of a cut: the next utterance's
+    /// padding doesn't reach back to it, even when the VAD found nothing in
+    /// it yet (it may be from before a test's end, or said asleep).
+    fn seal(&mut self) {
+        self.emitted_until = self.pos;
     }
 
     /// A fresh VAD from the current stream position, with no utterance

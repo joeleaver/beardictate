@@ -43,7 +43,7 @@ impl Finisher {
                 // Asleep, nothing of it is shown: told now, in order with
                 // the switches, as its finished text will be, not when it's
                 // typed (a wake or sleep taken in since doesn't change it).
-                if self.gate.awake() && (self.types_live() || self.pad.is_some()) {
+                if self.gate.awake() && !self.testing && (self.types_live() || self.pad.is_some()) {
                     self.queue.push_back(Item::Partial(id, text, settled));
                 }
                 return;
@@ -54,6 +54,14 @@ impl Finisher {
                 let step = self.gate.set(awake);
                 return self.follow(step, 0, None, Ending::Alone);
             }
+            Heard::Testing(testing) => {
+                self.list_join.forget();
+                if testing && !self.testing {
+                    self.queue.push_back(Item::Test);
+                }
+                self.testing = testing;
+                return;
+            }
             Heard::NewPassage => {
                 self.quote_open = false;
                 self.passage_has_text = false;
@@ -62,10 +70,16 @@ impl Finisher {
             }
         };
         let words = text.split_whitespace().count();
-        let step = self.gate.pass(text);
+        let mut step = self.gate.pass(text);
         let kept = step.pass.as_deref().map_or(0, |t| t.split_whitespace().count());
         if kept < words {
             tracing::info!(segment = id, words, kept, woke = step.woke, sleeps = step.sleep_after, "voice wake kept only part");
+        }
+        if self.testing {
+            // It wakes or sleeps, and that's all: no text, no command.
+            if let Some(text) = step.pass.take().filter(|t| !t.is_empty()) {
+                self.emit(crate::Event::Tested { id, text });
+            }
         }
         self.follow(step, id, pause, ending);
     }

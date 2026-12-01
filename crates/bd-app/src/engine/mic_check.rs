@@ -142,21 +142,44 @@ impl<U: Ui> Worker<U> {
     /// the manual setting.
     pub(super) fn starting_gain(&self) -> f32 {
         if self.settings.auto_gain {
-            self.gains.get(&self.settings.microphone).copied().unwrap_or(1.0)
+            self.gains.get(&self.gain_of).copied().unwrap_or(1.0)
         } else {
             10f32.powf(self.settings.mic_gain_db.clamp(0.0, 30.0) / 20.0)
         }
     }
 
-    /// The pipeline reports the gain after a sentence; remember it for this
-    /// microphone when it moved.
-    pub(super) fn note_gain(&mut self, gain: f32) {
-        self.gain = gain;
-        self.ui.gain(gain);
+    /// The settings to run with now, and the gain to start from.
+    pub(super) fn live_config(&self) -> bd_pipeline::PipelineConfig {
+        let mut config = super::pipeline_config(&self.settings, self.starting_gain());
+        config.microphone.clone_from(&self.gain_of);
+        config
+    }
+
+    /// Goes over to the chosen microphone's gain, if it's on another's: each
+    /// has its own learned gain. Not while one is still heard on.
+    pub(super) fn follow_mic(&mut self) {
+        if self.gain_of == self.settings.microphone {
+            return;
+        }
+        self.gain_of.clone_from(&self.settings.microphone);
+        if let Some(pipeline) = &self.pipeline {
+            pipeline.reconfigure(self.live_config());
+        }
+        self.gain = self.starting_gain();
+        self.quiet = Quiet::default();
+    }
+
+    /// The pipeline reports `microphone`'s gain after a sentence; remember
+    /// it when it moved. Another may have been chosen since.
+    pub(super) fn note_gain(&mut self, gain: f32, microphone: &str) {
+        if microphone == self.gain_of {
+            self.gain = gain;
+            self.ui.gain(gain);
+        }
         if !self.settings.auto_gain {
             return;
         }
-        let key = self.settings.microphone.clone();
+        let key = microphone.to_string();
         let old = self.gains.get(&key).copied().unwrap_or(1.0);
         if (gain - old).abs() > old * 0.02 {
             self.gains.insert(key, gain);
@@ -179,9 +202,12 @@ impl<U: Ui> Worker<U> {
         if on == self.testing {
             return;
         }
+        // What it has heard so far is from before this.
+        self.hear_waiting();
         self.testing = on;
         tracing::info!(on, "microphone test");
         if on {
+            self.mark_test();
             if self.settings.voice_wake {
                 if self.reconnecting() {
                     self.retry_mic(true);
@@ -197,7 +223,31 @@ impl<U: Ui> Worker<U> {
         } else if self.test_dictation {
             // Still the one it started: one that ended meanwhile (the mode
             // was switched, the hotkey pressed) isn't the test's to stop.
+            // First, so that all of it is of the test.
             self.stop();
+        }
+        if !on {
+            self.mark_test();
+        }
+    }
+
+    /// Tells the pipeline where, in what it's heard, the test starts or ends:
+    /// what's said during it isn't typed, whenever it's recognized, and what
+    /// was said before or after is.
+    fn mark_test(&self) {
+        if let Some(pipeline) = &self.pipeline {
+            pipeline.set_testing(self.testing);
+        }
+    }
+
+    /// Takes in the audio that waits to be.
+    fn hear_waiting(&mut self) {
+        let Some(events) = self.capture.as_ref().map(crate::mic::Mic::events) else { return };
+        for event in events.try_iter().take(events.len()) {
+            self.on_audio(event);
+            if self.capture.is_none() {
+                return;
+            }
         }
     }
 }

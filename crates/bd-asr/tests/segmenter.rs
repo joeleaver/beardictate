@@ -175,6 +175,39 @@ fn cut_live_ends_the_live_utterance() {
 }
 
 #[test]
+fn nothing_from_before_a_cut_comes_after_it() {
+    let Some(models) = models_dir() else { return };
+    let mut en = silence(1.0);
+    en.extend(read_wav_16k(&test_wav(&models)));
+    en.extend(silence(1.0));
+    let new = || Segmenter::new(&vad_model(&models), SegmenterConfig::default()).unwrap();
+    let (live, flushed) = run(&mut new(), &en);
+    let begins = live.iter().chain(&flushed).next().expect("speech").start_sample as usize;
+    // From before the first word to a little into it.
+    let mut unfound = 0;
+    for cut in (begins..begins + 8000).step_by(480) {
+        let mut seg = new();
+        en[..cut].chunks(480).for_each(|c| assert!(seg.accept(c).is_empty()));
+        unfound += usize::from(seg.cut().is_empty());
+        let (live, flushed) = run(&mut seg, &en[cut..]);
+        let first = live.iter().chain(&flushed).next().expect("the rest").start_sample as usize;
+        assert!(first >= cut, "{} samples from before the cut at {cut}", cut - first);
+
+        let mut seg = new();
+        en[..cut].chunks(480).for_each(|c| drop(seg.accept_live(c)));
+        seg.cut_live();
+        for chunk in en[cut..].chunks(480) {
+            for audio in seg.accept_live(chunk) {
+                if let LiveAudio::End(s) = audio {
+                    assert!(s.start_sample as usize >= cut, "live, cut at {cut}");
+                }
+            }
+        }
+    }
+    assert!(unfound > 0, "the VAD always found it");
+}
+
+#[test]
 fn silence_yields_nothing() {
     let Some(models) = models_dir() else { return };
     let mut seg = Segmenter::new(&vad_model(&models), SegmenterConfig::default()).unwrap();

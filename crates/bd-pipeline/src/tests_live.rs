@@ -440,6 +440,9 @@ mod hold;
 #[path = "tests_sleep.rs"]
 mod sleep;
 
+#[path = "tests_unasked.rs"]
+mod unasked;
+
 #[test]
 fn someone_elses_voice_is_neither_shown_as_spoken_nor_typed() {
     let config = PipelineConfig { drop_far_voices: true, ..PipelineConfig::default() };
