@@ -228,3 +228,66 @@ fn a_sentence_at_a_time_after_a_crash() {
     r.say(1);
     assert_eq!(page(&r.end()), "Crash, it rained. Um, we slept.");
 }
+
+// ---- a sentence at a time: on the finisher's own thread --------------------
+
+#[test]
+fn typed_once_the_sentence_it_crashes_on_is_typed_as_dictated() {
+    let (pipeline, hold) = typing(vec!["Um, we went out.", "Crash, it rained.", "Um, we slept."], None);
+    pipeline.reconfigure(typed_once());
+    let mut r = run((pipeline, hold));
+    r.say(0);
+    r.job("Um, we went out.");
+    r.say(1);
+    r.job("Crash, it rained.");
+    r.until_crash();
+    r.say(2);
+    r.pipeline.as_ref().unwrap().end_session();
+    r.until("the session ends", |e| matches!(e, Event::SessionEnded));
+    r.say(2);
+    assert_eq!(page(&r.end()), "We went out. Crash, it rained. Um, we slept. Um, we slept.");
+}
+
+#[test]
+fn typed_once_what_waits_behind_the_crash_is_typed_and_the_session_ends() {
+    let (pipeline, hold) = typing(vec!["Crash, it rained.", "Um, we slept."], None);
+    pipeline.reconfigure(typed_once());
+    let mut r = run((pipeline, hold));
+    r.say(0);
+    assert_eq!(r.hold.job(), "Crash, it rained.");
+    r.say(1);
+    r.pipeline.as_ref().unwrap().end_session();
+    r.hold.go.send(()).unwrap();
+    r.until("the session ends", |e| matches!(e, Event::SessionEnded));
+    assert_eq!(page(&r.end()), "Crash, it rained. Um, we slept.");
+}
+
+#[test]
+fn typed_once_scratched_while_it_crashes() {
+    let (pipeline, hold) = typing(vec!["Crash, it rained.", "Scratch that.", "Um, we slept."], None);
+    pipeline.reconfigure(typed_once());
+    let mut r = run((pipeline, hold));
+    r.say(0);
+    assert_eq!(r.hold.job(), "Crash, it rained.");
+    r.say(1);
+    r.until("the scratch is heard", |e| matches!(e, Event::Transcribed { text, .. } if text == "Scratch that."));
+    r.hold.go.send(()).unwrap();
+    r.say(2);
+    assert_eq!(page(&r.end()), "Um, we slept.");
+}
+
+#[test]
+fn typed_once_the_pad_after_a_crash() {
+    let (pipeline, hold) = typing(vec!["Crash, it rained.", "Um, we slept.", "Bear, send it."], None);
+    pipeline.reconfigure(typed_once());
+    let mut r = run((pipeline, hold));
+    r.say(0);
+    r.job("Crash, it rained.");
+    r.until_crash();
+    r.pipeline.as_ref().unwrap().reconfigure(pad_config(true));
+    r.say(1);
+    r.say(2);
+    r.until("the pad is sent", |e| matches!(e, Event::PadSend { .. }));
+    let seen = r.end();
+    assert_eq!((sent(&seen), page(&seen)), (vec!["Um, we slept."], "Crash, it rained.".into()));
+}

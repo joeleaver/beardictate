@@ -175,6 +175,9 @@ impl<U: Ui> Worker<U> {
     pub(super) fn begin_load(&mut self, start: impl FnOnce(Option<Pipeline>) -> Load) {
         self.reload_when_idle = false;
         self.load_error = None;
+        // What the old pipeline has said already counts: it may have woken,
+        // or gone to sleep.
+        self.catch_up();
         let wake = self.is_awake();
         // Dropping the old pipeline joins its threads, the cleanup model's
         // too, which frees its models: before the load starts, as two copies
@@ -184,8 +187,10 @@ impl<U: Ui> Worker<U> {
         // the hotkey and take the microphone for stalled. From here it gets
         // no audio, and nothing takes its events, so nothing it still
         // finishes is typed or shown.
-        let old = self.pipeline.take();
+        // (Or what the last loader got no thread to free.)
+        let old = self.pipeline.take().or_else(|| self.unfreed.take());
         self.ending = 0;
+        self.asked = None;
         self.listening_since = None;
         self.loading = Some(Loading { load: start(old), wake });
         self.publish();
@@ -199,12 +204,17 @@ impl<U: Ui> Worker<U> {
         }
     }
 
-    /// Dictating: typing what it hears, or to be once the models have loaded.
+    /// Dictating: typing what it hears, or about to (the pipeline has been
+    /// told and hasn't said so yet), or to be once the models have loaded.
     pub(super) fn is_awake(&self) -> bool {
-        self.loading.as_ref().map_or(self.listening_since.is_some(), |l| l.wake)
+        let now = self.asked.unwrap_or(self.listening_since.is_some());
+        self.loading.as_ref().map_or(now, |l| l.wake)
     }
 
     pub(super) fn on_loaded(&mut self, loaded: Result<Loaded, String>) {
+        if let Some(loading) = self.loading.as_mut() {
+            self.unfreed = loading.load.unfreed.take();
+        }
         if std::mem::take(&mut self.reload_after_load) {
             // Loaded with settings that changed meanwhile: load anew, which
             // frees it like any other.
@@ -233,10 +243,8 @@ impl<U: Ui> Worker<U> {
                     self.stand_by(wake);
                 } else if starting
                     && !self.settings.voice_wake
-                    && let Err(e) = self.start()
                 {
-                    self.notifier.notify("mic", "Microphone problem", &format!("{e:#}"));
-                    self.close_mic();
+                    self.start_or_say();
                 }
             }
             Err(e) => {

@@ -189,9 +189,14 @@ impl<U: Ui> Worker<U> {
                     self.stand_by(false);
                 }
             } else if self.listening_since.is_none() && self.pipeline.is_some() {
-                self.test_dictation = self.start().is_ok();
+                self.test_dictation = self.start_or_say();
+                if !self.test_dictation {
+                    self.publish();
+                }
             }
-        } else if std::mem::take(&mut self.test_dictation) && self.listening_since.is_some() {
+        } else if self.test_dictation {
+            // Still the one it started: one that ended meanwhile (the mode
+            // was switched, the hotkey pressed) isn't the test's to stop.
             self.stop();
         }
     }

@@ -57,18 +57,29 @@ impl<U: Ui> Worker<U> {
                 self.notifier.notify("pipeline", &format!("{what} failed on a sentence"), &message);
             }
             Event::Woke => {
-                tracing::info!("voice wake: awake");
-                if self.woke_while_reconnecting() {
+                let current = self.about_this_session();
+                tracing::info!(current, "voice wake: awake");
+                // The session the microphone's going ended, this woke.
+                if self.reconnecting() && self.ending == 1 {
+                    self.woke_while_reconnecting();
+                }
+                if !current {
                     return;
                 }
+                self.answered(true);
                 self.set_listening();
                 self.publish();
             }
             Event::Slept => {
-                tracing::info!("voice wake: asleep");
+                let current = self.about_this_session();
+                tracing::info!(current, "voice wake: asleep");
                 self.settle_pauses();
-                self.listening_since = None;
                 self.last_dictation = Some(Instant::now());
+                if !current {
+                    return;
+                }
+                self.answered(false);
+                self.listening_since = None;
                 // Not before what's still being finished is (`SessionEnded`).
                 if self.reload_when_idle && !self.cleaning() {
                     self.start_load();
@@ -129,5 +140,38 @@ impl<U: Ui> Worker<U> {
         }
     }
 
-    // ---- settings -----------------------------------------------------------
+    /// Whether a `Woke` or `Slept` read now is about the microphone as it
+    /// is: always listening has it on, and everything that ended before has
+    /// been said to have (the pipeline speaks in order, so until then it's
+    /// speaking of a session that's over, from before the microphone was
+    /// turned off or the mode switched).
+    fn about_this_session(&self) -> bool {
+        self.standby && self.ending == 0
+    }
+
+    /// Tells the pipeline to wake or go to sleep. It says when it has.
+    pub(super) fn set_awake(&mut self, awake: bool) {
+        if let Some(pipeline) = self.pipeline.as_ref() {
+            pipeline.set_awake(awake);
+            self.asked = Some(awake);
+        }
+    }
+
+    /// It has woken, or gone to sleep.
+    fn answered(&mut self, awake: bool) {
+        self.asked = self.asked.filter(|asked| *asked != awake);
+    }
+
+    /// Takes in what the pipeline has said so far, before something that
+    /// ends its session or replaces it: what comes after is too late.
+    pub(super) fn catch_up(&mut self) {
+        let Some(events) = self.pipeline.as_ref().map(|p| p.events().clone()) else { return };
+        for event in events.try_iter().take(events.len()) {
+            self.on_pipeline(event);
+            if self.pipeline.is_none() {
+                // A reload was waiting for that, and has begun.
+                return;
+            }
+        }
+    }
 }

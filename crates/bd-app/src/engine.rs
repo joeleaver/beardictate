@@ -38,12 +38,18 @@ mod mic_recover_tests;
 mod mic_report_tests;
 #[cfg(test)]
 mod mic_rig;
+#[cfg(test)]
+mod mic_settings_tests;
 mod mic_silence;
 mod mic_stream;
 mod pad;
 mod pauses;
 mod standby;
 mod status;
+#[cfg(test)]
+mod wake_tests;
+#[cfg(test)]
+mod walk_tests;
 pub use status::{State, Status, Warning};
 use mic_recover::Why;
 use inject::{Injected, TypeJob, spawn_injector};
@@ -162,6 +168,9 @@ struct Worker<U> {
     loading: Option<load::Loading>,
     /// What loads them.
     loader: load::Loader,
+    /// The models there were, when the loader got no thread to free them on:
+    /// the next one does.
+    unfreed: Option<Pipeline>,
     /// Reload once the current dictation is finished.
     reload_when_idle: bool,
     load_error: Option<String>,
@@ -171,6 +180,9 @@ struct Worker<U> {
     listening_since: Option<Instant>,
     /// Always listening, with the microphone running (see `standby.rs`).
     standby: bool,
+    /// Always listening: the pipeline has been told to wake (or sleep) and
+    /// hasn't said it has.
+    asked: Option<bool>,
     /// Turn dictation on when the models first load.
     start_on_load: bool,
     /// Measuring a just-opened microphone (see `mic_check.rs`).
@@ -254,12 +266,14 @@ impl<U: Ui> Worker<U> {
             cleanup_name: String::new(),
             loading: None,
             loader: std::sync::Arc::new(load::load),
+            unfreed: None,
             reload_when_idle: false,
             load_error: None,
             capture: None,
             stream: None,
             listening_since: None,
             standby: false,
+            asked: None,
             start_on_load: !quiet_start,
             mic_check: None,
             recover: None,
@@ -373,11 +387,19 @@ impl<U: Ui> Worker<U> {
             self.start_load();
         } else if self.listening_since.is_some() {
             self.stop();
-        } else if let Err(e) = self.start() {
-            self.notifier.notify("mic", "Microphone problem", &format!("{e:#}"));
-            self.close_mic();
+        } else if !self.start_or_say() {
             self.publish();
         }
+    }
+
+    /// [`Self::start`]; if it can't, says why and lets go of the microphone.
+    fn start_or_say(&mut self) -> bool {
+        let started = self.start();
+        if let Err(e) = &started {
+            self.notifier.notify("mic", "Microphone problem", &format!("{e:#}"));
+            self.close_mic();
+        }
+        started.is_ok()
     }
 
     fn start(&mut self) -> Result<()> {
@@ -402,6 +424,7 @@ impl<U: Ui> Worker<U> {
     fn stop(&mut self) {
         let stopped = self.stop_stream();
         self.listening_since = None;
+        self.test_dictation = false;
         self.end_session();
         self.last_dictation = Some(Instant::now());
         if let Err(e) = stopped {
@@ -411,7 +434,8 @@ impl<U: Ui> Worker<U> {
     }
 
     /// Ends what is being dictated: all said so far is finished and typed,
-    /// and then the pipeline says so (`Event::SessionEnded`).
+    /// and then the pipeline says so (`Event::SessionEnded`). A `Woke` or
+    /// `Slept` until then is about what ended here (`events.rs`).
     fn end_session(&mut self) {
         if let Some(pipeline) = self.pipeline.as_ref() {
             pipeline.end_session();
@@ -464,6 +488,7 @@ impl<U: Ui> Worker<U> {
                 self.notifier.notify("mic", "Microphone lost", &e.to_string());
                 if self.listening_since.is_some() {
                     self.listening_since = None;
+                    self.test_dictation = false;
                     self.end_session();
                 }
                 self.close_mic();

@@ -16,10 +16,6 @@ impl<U: Ui> Worker<U> {
         let old = std::mem::replace(&mut self.settings, new);
         let s = &self.settings;
         self.notifier.set_enabled(s.notifications);
-        if (old.voice_wake, old.microphone_on) != (s.voice_wake, s.microphone_on) {
-            self.apply_rest(&old);
-            return self.switch_mic(old.microphone_on);
-        }
         if old.microphone != s.microphone
             && let Some(pipeline) = &self.pipeline
         {
@@ -33,10 +29,16 @@ impl<U: Ui> Worker<U> {
             // A silent episode was about the other one.
             self.silence.reset();
         }
+        let replace = old.microphone != s.microphone || old.keep_mic_open != s.keep_mic_open;
+        if (old.voice_wake, old.microphone_on) != (s.voice_wake, s.microphone_on) {
+            self.apply_rest(&old);
+            return self.switch_mic(old.microphone_on, replace);
+        }
         if self.standby {
             // Always listening keeps it open whatever `keep_mic_open` says.
             if old.microphone != s.microphone {
                 // A different microphone: reopen it, staying asleep or awake.
+                self.catch_up();
                 let awake = self.is_awake();
                 self.leave_standby();
                 self.stand_by(awake);
@@ -45,7 +47,7 @@ impl<U: Ui> Worker<U> {
             if old.microphone != s.microphone {
                 self.reconnect_to_chosen();
             }
-        } else if old.microphone != s.microphone || old.keep_mic_open != s.keep_mic_open {
+        } else if replace {
             self.replace_mic();
         }
         self.apply_rest(&old);

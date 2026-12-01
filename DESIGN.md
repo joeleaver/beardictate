@@ -297,6 +297,14 @@ reopened at 13 minutes it was still silent, so one retry isn't enough.)
 Waking after more than a minute asleep
 starts a new passage (no cleanup context from before).
 
+The pipeline says it woke or slept a little after it was told, or heard it
+said. The engine takes that only about the microphone as it is: always
+listening has it on, and every session ended before (the mode switched, the
+microphone turned off or lost) has been said to have ended (2026-12-01). So
+one read late shows nothing that isn't so, and what was already said, or
+asked by the hotkey, as a reload begins or another microphone is chosen is
+what it comes back to.
+
 **Going to sleep ends what is being said** (2026-11-27). Sleep, by the
 hotkey or the app (unspoken to, the microphone turned off or lost), cuts
 the utterance in progress at once (`Segmenter::cut`: the VAD's end, but the
