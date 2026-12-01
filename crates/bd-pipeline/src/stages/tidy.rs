@@ -113,7 +113,7 @@ impl Finisher {
             }
             match tidy.cleaner.results.recv() {
                 Ok(cleaned) => self.tidied(cleaned),
-                Err(_) => return,
+                Err(_) => return self.tidy_stop(),
             }
         }
     }
@@ -139,11 +139,12 @@ impl Finisher {
         }
     }
 
-    /// Stops tidying (the pad, or typing a sentence at a time, took over)
-    /// and hands the model back.
+    /// Stops tidying (the pad, or typing a sentence at a time, took over, or
+    /// the model panicked) and has the model back, if there still is one.
+    /// What's typed and not tidied yet stays as typed.
     pub(super) fn tidy_stop(&mut self) {
         if let Some(tidy) = self.tidy.take() {
-            self.cleanup = tidy.cleaner.stop();
+            self.cleaner_stop(tidy.cleaner);
         }
     }
 
@@ -178,6 +179,8 @@ impl Finisher {
             let tidy = self.tidy.as_mut().expect("checked above");
             if tidy.cleaner.send(job) {
                 tidy.in_flight = Some(Sent { ids, raw, context, void: false });
+            } else {
+                self.tidy_stop();
             }
             return;
         }

@@ -3,16 +3,17 @@
 
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, Once};
+use std::sync::{Arc, Condvar, Mutex, Once};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bd_core::{Asr, AudioSegment, BoxError};
+use bd_core::{Asr, AudioSegment, BoxError, Cleanup, CleanupRequest};
 use bd_pipeline::{Parts, Pipeline, Recognizer, Segmenting};
 use crossbeam_channel::{Receiver, unbounded};
 
 use super::inject::{Injected, TypeJob};
 use super::load::pipeline_config;
+use super::loader::Load;
 use super::{Loaded, State, Status, TICK, Ui, Worker, clock};
 use crate::mic::fake;
 use crate::settings::{Paths, Settings};
@@ -63,11 +64,24 @@ impl Segmenting for Loud {
     }
 }
 
-/// The recognizers there are, and how long one takes over an utterance.
+/// How long a model the test forgets is held.
+const HELD: Duration = Duration::from_secs(20);
+
+/// The models there are: recognizers, how long one takes over an utterance,
+/// and cleanup models, if there are to be any, which can be held.
 #[derive(Default)]
 pub struct Models {
     alive: AtomicUsize,
     slow_ms: AtomicU32,
+    with_cleanup: bool,
+    held: Mutex<Held>,
+    released: Condvar,
+}
+
+#[derive(Default)]
+struct Held {
+    holding: bool,
+    inside: usize,
 }
 
 impl Models {
@@ -77,6 +91,52 @@ impl Models {
 
     pub fn slow(&self, ms: u32) {
         self.slow_ms.store(ms, Ordering::SeqCst);
+    }
+
+    /// Holds the cleanup models, at their next job or as they're freed, until
+    /// [`Self::release`].
+    pub fn hold(&self) {
+        self.held.lock().unwrap().holding = true;
+    }
+
+    /// Whether one is held now.
+    pub fn held(&self) -> bool {
+        self.held.lock().unwrap().inside > 0
+    }
+
+    pub fn release(&self) {
+        self.held.lock().unwrap().holding = false;
+        self.released.notify_all();
+    }
+
+    fn pass(&self) {
+        let mut held = self.held.lock().unwrap();
+        held.inside += 1;
+        let (mut held, _) = self.released.wait_timeout_while(held, HELD, |h| h.holding).unwrap();
+        held.inside -= 1;
+    }
+}
+
+struct Cleans(Arc<Models>);
+
+impl Cleans {
+    fn new(models: &Arc<Models>) -> Cleans {
+        models.alive.fetch_add(1, Ordering::SeqCst);
+        Cleans(models.clone())
+    }
+}
+
+impl Drop for Cleans {
+    fn drop(&mut self) {
+        self.0.pass();
+        self.0.alive.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl Cleanup for Cleans {
+    fn clean(&mut self, request: &CleanupRequest<'_>) -> Result<String, BoxError> {
+        self.0.pass();
+        Ok(request.raw.to_string())
     }
 }
 
@@ -102,11 +162,11 @@ impl Asr for Hears {
     }
 }
 
-fn loaded(settings: &Settings, models: &Arc<Models>) -> Loaded {
+pub fn loaded(settings: &Settings, models: &Arc<Models>) -> Loaded {
     let parts = Parts {
         segmenter: Box::new(Loud::default()),
         asr: Recognizer::Segments(Box::new(Hears::new("It was late.", models))),
-        cleanup: None,
+        cleanup: models.with_cleanup.then(|| Box::new(Cleans::new(models)) as _),
         focus: None,
     };
     let pipeline = Pipeline::spawn(parts, pipeline_config(settings, 1.0)).unwrap();
@@ -222,11 +282,15 @@ impl Rig {
     }
 
     pub fn with(settings: Settings) -> Rig {
+        Rig::with_models(settings, Models::default())
+    }
+
+    fn with_models(settings: Settings, models: Models) -> Rig {
         let (type_text, typed) = unbounded();
         let (reports, injected) = unbounded();
         let (to_self, commands) = unbounded();
         let screen = Screen::default();
-        let models = Arc::new(Models::default());
+        let models = Arc::new(models);
         let loaded = loaded(&settings, &models);
         let mut w = Worker::typing_to((type_text, injected), paths(), settings, screen.clone(), commands, to_self);
         w.on_loaded(Ok(loaded));
@@ -235,8 +299,17 @@ impl Rig {
 
     /// Awake on the chosen USB microphone, which is delivering audio.
     pub fn awake() -> Rig {
+        Rig::awake_with(Models::default())
+    }
+
+    /// The same, with a cleanup model ([`Models::hold`]).
+    pub fn cleaning() -> Rig {
+        Rig::awake_with(Models { with_cleanup: true, ..Models::default() })
+    }
+
+    fn awake_with(models: Models) -> Rig {
         fake::devices(&[USB], Some(BUILT_IN));
-        let mut rig = Rig::new(USB);
+        let mut rig = Rig::with_models(settings(USB), models);
         fake::last().send(ROOM);
         // Awake as it's loaded, and then the pipeline says so too: until it
         // has, that could come in the middle of what the test does.
@@ -276,9 +349,13 @@ impl Rig {
         }
     }
 
-    /// A model load starts, with no loader; it ends when the test says.
+    /// A model load starts, with no loader, the old models freed at once; it
+    /// ends when the test says.
     pub fn begin_load(&mut self) {
-        self.w.begin_load(crossbeam_channel::never);
+        self.w.begin_load(|old| {
+            drop(old);
+            Load::never()
+        });
     }
 
     /// The loads the engine starts itself now succeed. Gives how many models
@@ -295,7 +372,7 @@ impl Rig {
 
     /// Waits for the engine's own load to end, and has it take that in.
     pub fn take_load(&mut self) {
-        let done = self.w.loading.as_ref().expect("loading").done.clone();
+        let done = self.w.loading.as_ref().expect("loading").load.done.clone();
         let loaded = done.recv_timeout(Duration::from_secs(10)).expect("the load ends");
         self.w.on_loaded(loaded);
     }
@@ -407,6 +484,11 @@ impl Rig {
             assert!(started.elapsed() < Duration::from_secs(10), "nothing was typed");
             thread::sleep(Duration::from_millis(2));
         }
+    }
+
+    /// Whether anything more was typed.
+    pub fn nothing_typed(&self) -> bool {
+        self.typed.is_empty()
     }
 
     /// "mic" notifications shown.

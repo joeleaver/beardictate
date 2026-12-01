@@ -32,7 +32,10 @@ impl Finisher {
             let left = deadline.map_or(IDLE, |d| d.saturating_duration_since(Instant::now()));
             select! {
                 recv(input) -> heard => return heard.map_or(Waited::Closed, Waited::Heard),
-                recv(tidied) -> cleaned => if let Ok(cleaned) = cleaned { self.tidied(cleaned) },
+                recv(tidied) -> cleaned => match cleaned {
+                    Ok(cleaned) => self.tidied(cleaned),
+                    Err(_) => self.tidy_stop(),
+                },
                 default(left) => if deadline.is_some() { return Waited::Timeout },
             }
         }

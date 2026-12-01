@@ -431,6 +431,9 @@ fn a_mark_said_while_its_sentence_is_tidied_stays_the_only_mark() {
 #[path = "tests_free.rs"]
 mod free;
 
+#[path = "tests_crash.rs"]
+mod crash;
+
 #[path = "tests_hold.rs"]
 mod hold;
 

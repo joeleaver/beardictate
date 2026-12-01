@@ -12,7 +12,7 @@ use crossbeam_channel::RecvTimeoutError;
 use super::*;
 
 /// Bounds every wait for something that should happen.
-const SOON: Duration = Duration::from_secs(20);
+pub(super) const SOON: Duration = Duration::from_secs(20);
 /// How long a drop is watched not to return. A drop that rightly waits passes
 /// however slow the machine is.
 const STILL: Duration = Duration::from_millis(200);
@@ -43,12 +43,12 @@ impl Drop for Model {
 }
 
 /// The test's hold on the model.
-struct Hold {
+pub(super) struct Hold {
     /// What each job was given, as it starts.
-    started: Receiver<String>,
-    go: Sender<()>,
+    pub(super) started: Receiver<String>,
+    pub(super) go: Sender<()>,
     freeing: Receiver<()>,
-    free: Sender<()>,
+    pub(super) free: Sender<()>,
     gone: Arc<AtomicBool>,
 }
 
@@ -63,7 +63,7 @@ fn model() -> (Box<dyn Cleanup>, Hold) {
 }
 
 impl Hold {
-    fn job(&self) -> String {
+    pub(super) fn job(&self) -> String {
         self.started.recv_timeout(SOON).expect("the model gets a job")
     }
 
@@ -120,7 +120,7 @@ impl Dropping {
     }
 }
 
-fn pad(lines: Vec<&'static str>) -> (Pipeline, Hold) {
+pub(super) fn pad(lines: Vec<&'static str>) -> (Pipeline, Hold) {
     let (cleanup, hold) = model();
     let parts = Parts { segmenter: Box::new(ChunkSegmenter { seq: 0, offset: 0 }), asr: Recognizer::Segments(Box::new(ScriptAsr(lines))), cleanup: Some(cleanup), focus: None };
     let config = PipelineConfig { pad: true, ..PipelineConfig::default() };
@@ -128,7 +128,7 @@ fn pad(lines: Vec<&'static str>) -> (Pipeline, Hold) {
 }
 
 /// Typed as it's spoken and tidied in place, as the app does.
-fn typing(lines: Vec<&'static str>, focus: Option<crate::FocusProbe>) -> (Pipeline, Hold) {
+pub(super) fn typing(lines: Vec<&'static str>, focus: Option<crate::FocusProbe>) -> (Pipeline, Hold) {
     let (cleanup, hold) = model();
     let lines = lines.into_iter().map(|l| vec![l]).collect();
     let parts = Parts { segmenter: Box::new(LiveChunks), asr: Recognizer::Live(Box::new(Script { lines, line: 0, fed: 0 })), cleanup: Some(cleanup), focus };

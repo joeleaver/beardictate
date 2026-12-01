@@ -10,6 +10,9 @@ use std::time::{Duration, Instant};
 use bd_core::{Cleanup, CleanupRequest, Style};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
+use super::Finisher;
+use crate::{Event, Stage};
+
 pub(super) type Cleaned = (Result<String, String>, Duration, Option<bd_core::CleanupReport>);
 
 /// Context, raw text, style and special words for one clean.
@@ -25,6 +28,9 @@ pub(super) type Job = (String, String, Style, Vec<String>);
 pub(super) struct Cleaner {
     /// `None` only once it's being stopped.
     jobs: Option<Sender<Job>>,
+    /// Closed when the thread has gone, which before it's stopped is only
+    /// when the model panicked: no answer comes then for the job it was on
+    /// or any other (see [`Finisher::cleaner_stop`]).
     pub results: Receiver<Cleaned>,
     /// Jobs not started are skipped: nobody is going to read their answers.
     stopping: Arc<AtomicBool>,
@@ -79,6 +85,20 @@ impl Cleaner {
 impl Drop for Cleaner {
     fn drop(&mut self) {
         drop(self.join());
+    }
+}
+
+impl Finisher {
+    /// Stops `cleaner` and has its model back, or goes on with none if it
+    /// panicked, and says so, as of a sentence it failed on: what it had
+    /// stays as dictated. Its owner gets here too on finding it has gone
+    /// (no answer, or it can't be given a job).
+    pub(super) fn cleaner_stop(&mut self, cleaner: Cleaner) {
+        self.cleanup = cleaner.stop();
+        if self.cleanup.is_none() {
+            let message = "The model crashed, so what you dictate isn't tidied until it's loaded again.".into();
+            self.emit(Event::Error { stage: Stage::Cleanup, message });
+        }
     }
 }
 

@@ -21,7 +21,8 @@ const IDLE: Duration = Duration::from_secs(3600);
 
 pub(super) struct PadMode {
     pad: Pad,
-    /// `None` without a cleanup model: the pad is sent as dictated.
+    /// `None` without a cleanup model, or once it has panicked: the pad is
+    /// sent as dictated.
     cleaner: Option<Cleaner>,
     in_flight: Option<Batch>,
     last_heard: Instant,
@@ -67,7 +68,9 @@ impl Finisher {
                 if !mode.pad.is_empty() {
                     tracing::warn!("Bear Pad turned off with text in it; dropped");
                 }
-                self.cleanup = mode.cleaner.and_then(Cleaner::stop);
+                if let Some(cleaner) = mode.cleaner {
+                    self.cleaner_stop(cleaner);
+                }
                 self.emit(Event::Pad(Default::default()));
             }
             (false, None) => {}
@@ -95,7 +98,10 @@ impl Finisher {
                 // other is started.
                 Err(_) => return false,
             },
-            recv(results) -> cleaned => if let Ok(cleaned) = cleaned { self.pad_cleaned(cleaned) },
+            recv(results) -> cleaned => match cleaned {
+                Ok(cleaned) => self.pad_cleaned(cleaned),
+                Err(_) => self.pad_cleaner_lost(),
+            },
             default(wait) => {}
         }
         true
@@ -179,10 +185,9 @@ impl Finisher {
         loop {
             let Some(mode) = self.pad.as_mut() else { return };
             if mode.in_flight.is_some() {
-                let cleaned = mode.cleaner.as_ref().and_then(|c| c.results.recv().ok());
-                match cleaned {
+                match mode.cleaner.as_ref().and_then(|c| c.results.recv().ok()) {
                     Some(cleaned) => self.pad_cleaned(cleaned),
-                    None => mode.in_flight = None,
+                    None => self.pad_cleaner_lost(),
                 }
             } else if let Some(batch) = mode.cleaner.as_ref().and_then(|_| mode.pad.next_batch(true)) {
                 self.pad_start(batch);
@@ -213,6 +218,18 @@ impl Finisher {
         let Some(cleaner) = mode.cleaner.as_ref() else { return };
         if cleaner.send((batch.context.clone(), batch.raw.clone(), style, names)) {
             mode.in_flight = Some(batch);
+            self.pad_emit();
+        } else {
+            self.pad_cleaner_lost();
+        }
+    }
+
+    /// The model panicked: what it was cleaning is still in the pad, raw.
+    fn pad_cleaner_lost(&mut self) {
+        let Some(mode) = self.pad.as_mut() else { return };
+        mode.in_flight = None;
+        if let Some(cleaner) = mode.cleaner.take() {
+            self.cleaner_stop(cleaner);
         }
         self.pad_emit();
     }

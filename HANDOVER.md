@@ -14,8 +14,11 @@ codes, microphones coming and going, sleep, the OS build and drivers
 (docs/telemetry.md "Microphone recovery"; the server needs no change). Why a
 USB microphone stops delivering isn't known: that telemetry is to settle it.
 A reload frees the old models, the cleanup model on its own thread too,
-before it loads the next (it waits out the job that model is on), and goes
-from loading straight to listening.
+before it loads the next, and goes from loading straight to listening. The
+loader's thread does both (`engine/loader.rs`), as freeing them waits out the
+job that model is on; quitting meanwhile waits for the freeing and loads
+nothing. A cleanup model that panics on its own thread is gone until the next
+load: what's dictated stays as dictated, and it says so once.
 Tested with a fake microphone; to check on Windows with a real one: unplug
 and replug while awake, and sleep the computer. The next WHATS_NEW section
 should mention it, and that `ALPHA-NOTICE.txt` now lists drivers and devices.

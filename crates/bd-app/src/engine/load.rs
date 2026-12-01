@@ -8,17 +8,16 @@ use bd_pipeline::setup::{self, CleanupOptions, CleanupSource};
 use bd_pipeline::{Parts, Pipeline, PipelineConfig, Recognizer};
 
 use std::sync::Arc;
-use std::thread;
 use std::time::Instant;
 
-use crossbeam_channel::{Receiver, bounded};
 use serde_json::json;
 
+use super::loader::Load;
 use super::{Loaded, Ui, Worker};
 
 /// Models being loaded.
 pub(super) struct Loading {
-    pub done: Receiver<Result<Loaded, String>>,
+    pub load: Load,
     /// Always listening is to be awake after: it was when the load started,
     /// or the microphone was turned on meanwhile. It goes with the load, so
     /// one that fails wakes nothing later.
@@ -160,37 +159,35 @@ impl<U: Ui> Worker<U> {
         let gain = self.starting_gain();
         self.gain = gain;
         let load = self.loader.clone();
-        self.begin_load(move || {
-            let (tx, rx) = bounded(1);
-            thread::Builder::new()
-                .name("bd-load".into())
-                .spawn(move || {
-                    let started = Instant::now();
-                    let loaded = load(&settings, gain);
-                    note_load(&settings, &loaded, started);
-                    let _ = tx.send(loaded.map_err(|e| format!("{e:#}")));
-                })
-                .expect("spawning the loader");
-            rx
+        self.begin_load(move |old| {
+            Load::spawn(old, move || {
+                let started = Instant::now();
+                let loaded = load(&settings, gain);
+                note_load(&settings, &loaded, started);
+                loaded.map_err(|e| format!("{e:#}"))
+            })
         });
     }
 
-    /// Starts a load: `start` does, once the models there were are gone, and
-    /// gives where it says how it went. Awake, it's woken after; a load
+    /// Starts a load: `start` does, given the pipeline there was, which is to
+    /// be gone before anything is loaded. Awake, it's woken after; a load
     /// restarted before its end is still to wake it, or not.
-    pub(super) fn begin_load(&mut self, start: impl FnOnce() -> Receiver<Result<Loaded, String>>) {
+    pub(super) fn begin_load(&mut self, start: impl FnOnce(Option<Pipeline>) -> Load) {
         self.reload_when_idle = false;
         self.load_error = None;
         let wake = self.is_awake();
         // Dropping the old pipeline joins its threads, the cleanup model's
         // too, which frees its models: before the load starts, as two copies
-        // may not fit. Asleep they're idle. Awake, they first finish what was
-        // being said, which isn't typed: nothing takes their events any more.
-        // In the pad, a batch the cleanup model is on is waited out.
-        self.pipeline = None;
+        // may not fit. They first finish what was being said, or in the pad
+        // the batch the cleanup model is on, which can take many seconds. So
+        // the loader drops it (`loader.rs`), not the engine: that would miss
+        // the hotkey and take the microphone for stalled. From here it gets
+        // no audio, and nothing takes its events, so nothing it still
+        // finishes is typed or shown.
+        let old = self.pipeline.take();
         self.ending = 0;
         self.listening_since = None;
-        self.loading = Some(Loading { done: start(), wake });
+        self.loading = Some(Loading { load: start(old), wake });
         self.publish();
     }
 
@@ -209,8 +206,9 @@ impl<U: Ui> Worker<U> {
 
     pub(super) fn on_loaded(&mut self, loaded: Result<Loaded, String>) {
         if std::mem::take(&mut self.reload_after_load) {
-            // Loaded with settings that changed meanwhile: drop it, load anew.
-            drop(loaded);
+            // Loaded with settings that changed meanwhile: load anew, which
+            // frees it like any other.
+            self.pipeline = loaded.ok().map(|l| l.pipeline);
             return self.start_load();
         }
         // Until it's done here the state is still loading, whatever publishes
