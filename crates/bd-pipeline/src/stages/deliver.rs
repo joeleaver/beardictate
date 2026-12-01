@@ -1,6 +1,7 @@
 //! Delivering a segment: cleaning it (or typing it as dictated), dropping
 //! it if a "scratch that" came while it was with the model, and typing it.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::time::{Duration, Instant};
 
 use bd_core::CleanupRequest;
@@ -73,10 +74,17 @@ impl Finisher {
         let context = self.composer.recent(self.context_window, self.cleanup_context_chars).trim_end_matches(' ');
         let names = self.vocabulary.spellings();
         let request = CleanupRequest { context, raw: commanded, style: &self.style, names: &names };
-        let result = cleanup.clean(&request);
+        // A model that panics takes nobody with it: it isn't used again, so
+        // whatever state it's in doesn't matter.
+        let ran = catch_unwind(AssertUnwindSafe(|| (cleanup.clean(&request), cleanup.last_report())));
         let elapsed = started.elapsed();
-        let report = cleanup.last_report();
         let context = context.to_string();
+        let Ok((result, report)) = ran else {
+            tracing::error!("the cleanup model panicked");
+            self.cleanup = None;
+            self.say_crashed();
+            return (commanded.to_string(), Some(elapsed));
+        };
         match result.map(|text| bd_vocab::respell(&text, self.style.spelling, &names)) {
             Ok(text) => {
                 self.note_cleaned(vec![id], context, commanded, &text, elapsed, report, false);

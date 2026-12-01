@@ -96,9 +96,13 @@ impl Finisher {
     pub(super) fn cleaner_stop(&mut self, cleaner: Cleaner) {
         self.cleanup = cleaner.stop();
         if self.cleanup.is_none() {
-            let message = "The model crashed, so what you dictate isn't tidied until it's loaded again.".into();
-            self.emit(Event::Error { stage: Stage::Cleanup, message });
+            self.say_crashed();
         }
+    }
+
+    pub(super) fn say_crashed(&self) {
+        let message = "The model crashed, so what you dictate isn't tidied until it's loaded again.".into();
+        self.emit(Event::Error { stage: Stage::Cleanup, message });
     }
 }
 
