@@ -306,7 +306,9 @@ asked by the hotkey, as a reload begins or another microphone is chosen is
 what it comes back to. A microphone that goes suspends the pipeline and, back
 within a minute, resumes it (`Feeder::suspend`): the pipeline, not the engine,
 says whether that wakes it, as "go to sleep" said before it went may be
-recognized only after it's back.
+recognized only after it's back. Such a sleep, or wake, read before the
+pipeline has said that is what a reload begun meanwhile goes by; anything the
+user asks after it wins.
 
 **Going to sleep ends what is being said** (2026-11-27). Sleep, by the
 hotkey or the app (unspoken to, the microphone turned off or lost), cuts
@@ -344,8 +346,18 @@ A test ends with its page: at its button, as another page is opened, and as the
 window is hidden, however that comes about (`window::hide`, which `clippy.toml`
 holds everything to), as otherwise nothing dictated would be typed with nothing
 to show why. Minimizing it or going to another window doesn't end it. The page
-shows a test only when the engine says there's one; one that can't listen, its
-microphone not starting, is none.
+shows a test only when the engine says there's one, and its button asks the
+engine to switch it (two quick clicks end with none); a click on a page that's
+hidden or left asks nothing.
+
+A test that isn't hearing anything, and won't by itself, isn't on
+(`engine/mic_test.rs`). One asked for that can't listen is refused, saying
+why: the microphone off, the models loading or failed to load, the microphone
+not starting. One whose listening stops ends: by the hotkey, the dictation it
+heard stopped, or the microphone lost; always listening, the microphone turned
+off or the mode switched to the hotkey; a load that failed. One whose
+microphone is being got back, or is changed, or whose models are being loaded
+again, or that's asleep, goes on: it will hear again by itself.
 A cut is a wall: the next utterance's padding doesn't reach back past it.
 
 **Whose gain** (2026-12-01). Audio carries the gain it was raised by, so a

@@ -11,6 +11,12 @@ use crate::settings::Settings;
 
 impl<U: Ui> Worker<U> {
     pub(super) fn apply(&mut self, new: Settings) {
+        self.apply_settings(new);
+        // The microphone turned off, or the mode switched from under it.
+        self.end_unheard_test();
+    }
+
+    fn apply_settings(&mut self, new: Settings) {
         if new != self.settings {
             notes::settings(&new);
         }

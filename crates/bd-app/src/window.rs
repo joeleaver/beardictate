@@ -34,14 +34,39 @@ use updates::updates;
 use words::words;
 use writing::writing;
 
+thread_local! {
+    /// Whether the window is shown (minimized, or behind another, it is).
+    static SHOWN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// Hides the window, which stays as it is for the next time it's shown. The
 /// only way it's hidden (`clippy.toml`): a microphone test ends with it, as
 /// nothing would show that what's dictated isn't typed. Minimized, or behind
 /// another window, it's still the user's to end.
 pub fn hide() {
+    SHOWN.set(false);
     mic_page::end_test();
     #[expect(clippy::disallowed_methods, reason = "this is the one place")]
     hide_current_window();
+}
+
+/// Shows the window: the only way it's shown, after it opens
+/// (`clippy.toml`), so that [`is_shown`] knows.
+pub fn show() {
+    SHOWN.set(true);
+    #[expect(clippy::disallowed_methods, reason = "this is the one place")]
+    show_current_window();
+}
+
+/// The window opens shown, or not.
+pub fn opens(visible: bool) {
+    SHOWN.set(visible);
+}
+
+/// Whether the window is shown: a click that comes after it was hidden is
+/// from a page nobody sees any more.
+pub fn is_shown() -> bool {
+    SHOWN.get()
 }
 
 /// What the window's close button does: with a tray, it hides the window;

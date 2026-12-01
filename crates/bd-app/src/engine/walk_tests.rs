@@ -134,6 +134,7 @@ fn typed(rig: &Rig, why: &str) -> usize {
 fn check(rig: &Rig, why: &str) {
     let (w, state) = (&rig.w, rig.state());
     assert_eq!(rig.shows_test(), w.testing, "the page and the test: {why}");
+    assert!(!w.testing || w.test_hears(), "a test that hears nothing, and won't: {why}");
     if w.recover.is_none() && w.loading.is_none() && w.load_error.is_none() {
         assert!(state != State::Listening || rig.hears(), "shown listening, deaf: {why}");
         assert!(!w.standby || rig.hears(), "always listening, deaf: {why}");

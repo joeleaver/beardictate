@@ -57,8 +57,8 @@ impl<U: Ui> Worker<U> {
                 let current = self.about_this_session();
                 tracing::info!(current, "voice wake: awake");
                 // The session the microphone's going ended, this woke.
-                if self.reconnecting() && self.ending == 1 {
-                    self.woke_while_reconnecting();
+                if self.ending == 1 {
+                    self.before_the_mic_went(true);
                 }
                 if !current {
                     return;
@@ -70,10 +70,10 @@ impl<U: Ui> Worker<U> {
             Event::Slept => {
                 let current = self.about_this_session();
                 tracing::info!(current, "voice wake: asleep");
-                if self.reconnecting() && self.ending == 1 {
+                if self.ending == 1 {
                     // Said so before the microphone went (what its going
                     // sent to sleep is said after the session's end).
-                    self.slept_while_reconnecting();
+                    self.before_the_mic_went(false);
                 }
                 self.settle_pauses();
                 self.last_dictation = Some(Instant::now());
@@ -179,6 +179,22 @@ impl<U: Ui> Worker<U> {
             pipeline.resume();
             self.asked = awake.then_some(true);
             self.resuming = true;
+        }
+    }
+
+    /// It woke, or went to sleep, before the microphone went: that's how it
+    /// comes back, or (back already, and told to be as it was) how the
+    /// pipeline will say it is. A load begun before it says so goes by
+    /// this. Told anything since, that wins.
+    fn before_the_mic_went(&mut self, awake: bool) {
+        if self.reconnecting() {
+            if awake {
+                self.woke_while_reconnecting();
+            } else {
+                self.slept_while_reconnecting();
+            }
+        } else if self.resuming {
+            self.asked = awake.then_some(true);
         }
     }
 

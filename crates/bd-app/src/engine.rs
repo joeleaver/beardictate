@@ -41,6 +41,9 @@ mod mic_rig;
 #[cfg(test)]
 mod mic_settings_tests;
 mod mic_silence;
+mod mic_test;
+#[cfg(test)]
+mod mic_test_tests;
 mod mic_stream;
 mod pad;
 mod pauses;
@@ -75,6 +78,10 @@ pub enum Command {
     Toggle,
     /// Start or stop the Microphone page's test.
     MicTest(bool),
+    /// The test's button: start it, or stop it. Taken from the engine's own
+    /// state, so that a second click before the page has heard of the
+    /// first stops what that started.
+    ToggleMicTest,
     /// The settings changed (from the tray menu; already saved).
     Apply(Settings),
     /// A cleanup model was downloaded or deleted.
@@ -335,6 +342,7 @@ impl<U: Ui> Worker<U> {
                 recv(commands) -> cmd => match cmd {
                     Ok(Command::Toggle) => self.toggle(),
                     Ok(Command::MicTest(on)) => self.mic_test(on),
+                    Ok(Command::ToggleMicTest) => self.toggle_mic_test(),
                     Ok(Command::Apply(settings)) => self.apply(settings),
                     Ok(Command::ModelsChanged) => {
                         // "auto" may now mean a different model; a failed load
@@ -385,11 +393,19 @@ impl<U: Ui> Worker<U> {
         self.expire_clipboard_warning();
         self.sleep_if_unspoken_to();
         self.restart_if_idle_for_update();
+        // Getting the microphone back may have stopped (it was turned off).
+        self.end_unheard_test();
     }
 
     // ---- dictation ----------------------------------------------------------
 
     fn toggle(&mut self) {
+        self.toggle_dictation();
+        // By the hotkey, a test hears only the dictation it stopped.
+        self.end_unheard_test();
+    }
+
+    fn toggle_dictation(&mut self) {
         tracing::info!(listening = self.listening_since.is_some(), loading = self.loading.is_some(), "toggle");
         if self.settings.voice_wake && self.pipeline.is_some() {
             self.voice_toggle();
@@ -512,6 +528,7 @@ impl<U: Ui> Worker<U> {
                 }
                 self.close_mic();
                 self.publish();
+                self.end_unheard_test();
             }
             CaptureEvent::Error(e) => tracing::warn!("capture: {e}"),
         }

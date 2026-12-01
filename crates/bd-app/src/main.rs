@@ -168,12 +168,14 @@ fn main() {
     };
 
     shared.news_opened_window.set(show_news && has_tray && !first_run && !alpha_notice);
+    // On first run the window opens to download the speech models.
+    let visible = !has_tray || first_run || alpha_notice || show_news;
+    window::opens(visible);
     let props = WindowProps {
         title: "beardictate settings".into(),
         width: 780,
         height: 600,
-        // On first run the window opens to download the speech models.
-        visible: !has_tray || first_run || alpha_notice || show_news,
+        visible,
         on_close_requested: window::on_close(has_tray),
         ..Default::default()
     };

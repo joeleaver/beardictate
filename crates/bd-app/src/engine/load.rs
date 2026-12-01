@@ -191,7 +191,8 @@ impl<U: Ui> Worker<U> {
         // (Or what the last loader got no thread to free.)
         let old = self.pipeline.take().or_else(|| self.unfreed.take());
         self.ending = 0;
-        self.asked = None;
+        // Nothing the old one was told is answered now.
+        (self.asked, self.resuming) = (None, false);
         self.forget_suspended();
         self.listening_since = None;
         self.loading = Some(Loading { load: start(old), wake });
@@ -268,5 +269,7 @@ impl<U: Ui> Worker<U> {
             self.set_listening();
         }
         self.publish();
+        // A load that failed hears nothing until another is asked for.
+        self.end_unheard_test();
     }
 }
