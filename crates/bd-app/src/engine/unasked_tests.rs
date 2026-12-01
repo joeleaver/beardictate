@@ -345,16 +345,16 @@ fn a_tests_last_words_unread_as_it_ends() {
 }
 
 #[test]
-fn dictation_begun_during_a_test() {
+fn the_hotkey_ends_a_test_and_dictates_after_it() {
     let mut rig = Doing::Test.start(Models::default());
-    rig.w.toggle();
-    rig.w.toggle();
     rig.say(TEST);
-    rig.w.mic_test(false);
-    assert!(rig.w.listening_since.is_some(), "it goes on");
+    rig.w.toggle();
+    assert!(!rig.w.testing && !rig.shows_test(), "the test heard only what the hotkey stopped");
+    rig.w.toggle();
     rig.say(AFTER);
     rig.w.toggle();
     let_go(&mut rig);
+    rig.finish();
     assert_eq!(page(&rig, "a test"), "The end.");
 }
 

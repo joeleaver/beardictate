@@ -1,3 +1,7 @@
 # Settings is hidden through `bd-app`'s `window::hide` alone: a microphone test
-# is to end with it.
-disallowed-methods = [{ path = "rinch::windows::hide_current_window", reason = "use `window::hide`" }]
+# is to end with it. And shown through `window::show`, so that the app knows
+# whether it is (a click on a hidden page starts nothing).
+disallowed-methods = [
+    { path = "rinch::windows::hide_current_window", reason = "use `window::hide`" },
+    { path = "rinch::windows::show_current_window", reason = "use `window::show`" },
+]

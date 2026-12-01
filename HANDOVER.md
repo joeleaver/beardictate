@@ -35,6 +35,12 @@ it was back, not counting.
 Closing Settings (hiding it) left a microphone test on, and nothing dictated
 after was typed; it ends with its page now. Nor does a test's start tidy what
 was typed before it into the Settings window (DESIGN.md, the same).
+A test that hears nothing, and won't by itself, isn't on now (`engine/mic_test.rs`):
+it was left on, and dictation after it untyped, when by the hotkey the hotkey
+or a lost microphone stopped it, or it was asked for while the models loaded,
+after a failed load, or with always listening's microphone off. Two quick
+clicks on its button end with none. And a reload begun as "go to sleep" said
+before the microphone went was still unread woke it.
 Tested with a fake microphone; to check on Windows with a real one: unplug
 and replug while awake, sleep the computer, and close Settings during a
 microphone test, dictate, and open it again (no test has seen a real window). The next WHATS_NEW section

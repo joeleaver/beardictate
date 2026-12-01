@@ -127,14 +127,14 @@ pub fn perform(shared: &Shared, act: Act) {
         Act::Case { to } => change(shared, |st| st.case_mode = to),
         Act::RestartToUpdate => crate::update::restart_to_update(),
         // On the section it was last left on.
-        Act::Settings => show_current_window(),
+        Act::Settings => crate::window::show(),
         Act::MicrophoneSettings => {
             shared.section.set(Section::Microphone);
-            show_current_window();
+            crate::window::show();
         }
         Act::ShortcutSettings => {
             shared.section.set(Section::General);
-            show_current_window();
+            crate::window::show();
         }
         Act::Quit => close_current_window(),
     }

@@ -183,6 +183,7 @@ fn arrange(shape_signal: Signal<Shape>) {
             } else {
                 set_current_window_size(560.0, 280.0);
             }
+            #[expect(clippy::disallowed_methods, reason = "the pad's window, in its own process: not Settings")]
             show_current_window();
         }
         Shape::Bear => {
@@ -190,6 +191,7 @@ fn arrange(shape_signal: Signal<Shape>) {
             set_current_window_size(SIDE, SIDE);
             set_current_window_position(at.0, at.1);
             w.rest = Some(at);
+            #[expect(clippy::disallowed_methods, reason = "the pad's window, in its own process: not Settings")]
             show_current_window();
         }
     }

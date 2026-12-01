@@ -3,7 +3,7 @@
 //! was heard without typing anything.
 
 use rinch::prelude::*;
-use rinch::reactive::Effect;
+use rinch::reactive::{Effect, untracked};
 
 use crate::engine::{Command, State, Status, Warning};
 use crate::ui::{Section, Shared, change};
@@ -51,6 +51,18 @@ pub(super) fn ends_on_leaving(scope: &mut RenderScope, section: Signal<Section>)
     scope.on_cleanup(end_test);
 }
 
+/// The test's button: starts the test, or stops it, as the engine has it
+/// (a second click before the page has heard of the first stops what it
+/// started). Only on the page as it's shown: a click that comes after the
+/// window was hidden, or the page left, would start a test nobody sees.
+pub(super) fn click_test(section: Signal<Section>) -> bool {
+    if !super::is_shown() || untracked(|| section.get()) != Section::Microphone {
+        return false;
+    }
+    crate::engine_send(Command::ToggleMicTest);
+    true
+}
+
 pub fn microphone(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     let mut data = vec![SelectOption::new(DEFAULT_MIC, "System default")];
     match bd_audio::list_input_devices() {
@@ -59,7 +71,8 @@ pub fn microphone(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     }
     let mic = s.mic;
     let settings = s.settings;
-    ends_on_leaving(__scope, s.section);
+    let section = s.section;
+    ends_on_leaving(__scope, section);
     let status = s.status;
     let manual_db = Signal::new(f64::from(s.settings.with(|st| st.mic_gain_db)));
     let (s1, s2, s3, s4, s5, s6) = (s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone());
@@ -122,11 +135,9 @@ pub fn microphone(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                     Button {
                         variant: {move || if mic.testing.get() { "filled" } else { "light" }},
                         onclick: move || {
-                            let on = !mic.testing.get();
-                            if on {
+                            if click_test(section) && !untracked(|| mic.testing.get()) {
                                 mic.heard.set(Vec::new());
                             }
-                            crate::engine_send(Command::MicTest(on));
                         },
                         {move || if mic.testing.get() { "Stop the test" } else { "Test the microphone" }}
                     }
