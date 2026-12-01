@@ -7,12 +7,12 @@ us. `site/publish.sh add` refuses a version with no section here.
 
 ## 0.1.25
 
-- When your microphone stops working, beardictate now counts it as back only once sound arrives, not as soon as it opens, so it no longer looks awake while hearing nothing. If you chose a microphone in Settings, it looks for that one for a few seconds before falling back to your computer’s default.
+- When your microphone stops working while always listening is on, beardictate now counts it as back only once it starts sending sound, not as soon as it opens, so it no longer looks awake while hearing nothing. If you chose a microphone in Settings, it looks for that one for a few seconds before falling back to your computer’s default.
 - If the microphone comes back within a minute, beardictate stays awake; after longer, it comes back asleep. A “go to sleep” you said just before the microphone went is kept.
 - Changing the microphone and the mode at the same time now uses the new microphone and its own volume.
 - Switching models frees the old tidying model before the new one loads, so they’re never both in memory.
 - Anything you said while the bear was asleep is no longer typed when you switch from always listening to the shortcut.
-- What you say during a microphone test in Settings is never typed. The test now ends when you close Settings or leave its page, when it can’t hear anything, or when you click Test twice quickly; before, it could stay on and nothing you dictated afterwards was typed.
+- What you say during a microphone test in Settings is never typed, and spoken commands other than waking and sleeping do nothing during one. The test now ends when you close Settings or leave its page, or when its listening stops (your shortcut ends the dictation, or the microphone is turned off); two quick clicks on Test no longer leave it on. Before, it could stay on and nothing you dictated afterwards was typed. A test that can’t start, say while models are loading, now tells you why.
 - To work out why some microphones stop sending sound, the information beardictate sends now includes the microphones it uses, your audio and USB driver versions, and when microphones come and go or the computer sleeps and wakes. ALPHA-NOTICE.txt lists it all.
 
 ## 0.1.24
