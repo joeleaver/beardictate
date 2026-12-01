@@ -22,6 +22,8 @@ mod spool;
 mod system;
 #[cfg(feature = "alpha")]
 mod upload;
+#[cfg(feature = "alpha")]
+mod watch;
 
 #[cfg(feature = "alpha")]
 pub use logs::Layer;
@@ -55,10 +57,28 @@ pub fn first_start(paths: &Paths) -> bool {
 
 /// Records one event. `data` is only built when telemetry is on.
 pub fn record(kind: &'static str, segment: Option<u64>, data: impl FnOnce() -> Value) {
-    #[cfg(feature = "alpha")]
-    spool::record(kind, segment, data());
-    #[cfg(not(feature = "alpha"))]
+    #[cfg(any(feature = "alpha", test))]
+    {
+        let data = data();
+        #[cfg(test)]
+        testing::record(kind, &data);
+        // Sends only once started, which no test does.
+        #[cfg(feature = "alpha")]
+        spool::record(kind, segment, data);
+        #[cfg(not(feature = "alpha"))]
+        let _ = segment;
+    }
+    #[cfg(not(any(feature = "alpha", test)))]
     let _ = (kind, segment, data);
+}
+
+/// The app chose or opened this microphone, so its name is sent anyway:
+/// events about it may name it.
+pub fn known_microphone(name: &str) {
+    #[cfg(feature = "alpha")]
+    watch::known(name);
+    #[cfg(not(feature = "alpha"))]
+    let _ = name;
 }
 
 /// Sends what's waiting, briefly, before the app quits (or after a panic).
@@ -99,4 +119,30 @@ pub fn dictating() -> bool {
 /// Milliseconds of a duration, for event data.
 pub fn ms(d: std::time::Duration) -> u64 {
     d.as_millis().try_into().unwrap_or(u64::MAX)
+}
+
+/// Events recorded by a test's own thread, which sends nothing.
+#[cfg(test)]
+pub mod testing {
+    use std::cell::RefCell;
+
+    use serde_json::Value;
+
+    thread_local! {
+        static RECORDED: RefCell<Vec<(&'static str, Value)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn record(kind: &'static str, data: &Value) {
+        RECORDED.with_borrow_mut(|r| r.push((kind, data.clone())));
+    }
+
+    /// The `state` events recorded with this `state`.
+    pub fn states(state: &str) -> Vec<Value> {
+        events("state").into_iter().filter(|d| d["state"] == state).collect()
+    }
+
+    /// The events recorded of this kind.
+    pub fn events(kind: &str) -> Vec<Value> {
+        RECORDED.with_borrow(|r| r.iter().filter(|(k, _)| *k == kind).map(|(_, d)| d.clone()).collect())
+    }
 }

@@ -12,19 +12,46 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use bd_audio::{AudioChunk, Capture, CaptureConfig, CaptureEvent, downmix_into, resample_to_16k};
+use bd_audio::{AudioChunk, Capture, CaptureConfig, CaptureEvent, OpenError, SelectedInput, downmix_into, resample_to_16k};
 use bd_core::SAMPLE_RATE;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
 pub const TEST_WAV_ENV: &str = "BD_TEST_WAV";
 
+#[cfg(test)]
+pub mod fake;
+
 pub enum Mic {
     Device(Box<Capture>),
+    #[cfg(test)]
+    Fake(fake::FakeMic),
     File(FileMic),
 }
 
+/// Why a microphone didn't open, and which one it was, if one was found.
+pub struct NotOpened {
+    pub error: anyhow::Error,
+    pub selected: Option<SelectedInput>,
+}
+
+impl From<OpenError> for NotOpened {
+    fn from(e: OpenError) -> Self {
+        Self { error: e.error.into(), selected: e.selected }
+    }
+}
+
+impl From<anyhow::Error> for NotOpened {
+    fn from(error: anyhow::Error) -> Self {
+        Self { error, selected: None }
+    }
+}
+
 impl Mic {
-    pub fn open(config: CaptureConfig) -> Result<Mic> {
+    pub fn open(config: CaptureConfig) -> Result<Mic, NotOpened> {
+        #[cfg(test)]
+        if let Some(opened) = fake::open(&config) {
+            return Ok(Mic::Fake(opened?));
+        }
         if let Some(path) = std::env::var_os(TEST_WAV_ENV) {
             tracing::warn!(path = ?path, "{TEST_WAV_ENV} is set: dictating from a file, not the microphone");
             return Ok(Mic::File(FileMic::open(path.into())?));
@@ -35,6 +62,8 @@ impl Mic {
     pub fn name(&self) -> String {
         match self {
             Mic::Device(c) => c.device_name().to_string(),
+            #[cfg(test)]
+            Mic::Fake(f) => f.name.clone(),
             Mic::File(f) => f.path.display().to_string(),
         }
     }
@@ -42,6 +71,8 @@ impl Mic {
     pub fn events(&self) -> Receiver<CaptureEvent> {
         match self {
             Mic::Device(c) => c.events().clone(),
+            #[cfg(test)]
+            Mic::Fake(f) => f.events.clone(),
             Mic::File(f) => f.events.clone(),
         }
     }
@@ -54,25 +85,52 @@ impl Mic {
                 let f = c.native_format();
                 Some(format!("{} Hz, {} ch, {:?}", f.sample_rate, f.channels, f.sample_format))
             }
+            #[cfg(test)]
+            Mic::Fake(_) => None,
             Mic::File(_) => None,
+        }
+    }
+
+    /// The chosen microphone was missing: this is the default input.
+    pub fn fell_back(&self) -> bool {
+        match self {
+            Mic::Device(c) => c.fell_back_to_default(),
+            #[cfg(test)]
+            Mic::Fake(f) => f.fell_back,
+            Mic::File(_) => false,
         }
     }
 
     /// A real microphone, rather than a file played as one.
     pub fn is_device(&self) -> bool {
-        matches!(self, Mic::Device(_))
+        !matches!(self, Mic::File(_))
     }
 
     pub fn is_alive(&self) -> bool {
         match self {
             Mic::Device(c) => c.is_alive(),
+            #[cfg(test)]
+            Mic::Fake(f) => f.alive.load(Ordering::Relaxed),
             Mic::File(_) => true,
+        }
+    }
+
+    /// Started, and not stopped since: a stop ends what it sends with
+    /// [`CaptureEvent::Stopped`].
+    pub fn is_started(&self) -> bool {
+        match self {
+            Mic::Device(c) => c.is_started(),
+            #[cfg(test)]
+            Mic::Fake(f) => f.started,
+            Mic::File(f) => f.playing.is_some(),
         }
     }
 
     pub fn start(&mut self) -> Result<()> {
         match self {
             Mic::Device(c) => Ok(c.start()?),
+            #[cfg(test)]
+            Mic::Fake(f) => f.start(),
             Mic::File(f) => {
                 f.start();
                 Ok(())
@@ -83,12 +141,26 @@ impl Mic {
     pub fn stop(&mut self) -> Result<()> {
         match self {
             Mic::Device(c) => Ok(c.stop()?),
+            #[cfg(test)]
+            Mic::Fake(f) => {
+                f.stop();
+                Ok(())
+            }
             Mic::File(f) => {
                 f.stop();
                 Ok(())
             }
         }
     }
+}
+
+/// Whether a microphone of this name is there now.
+pub fn is_present(name: &str) -> bool {
+    #[cfg(test)]
+    if let Some(present) = fake::is_present(name) {
+        return present;
+    }
+    bd_audio::list_input_devices().is_ok_and(|all| all.iter().any(|d| d.name == name))
 }
 
 pub struct FileMic {

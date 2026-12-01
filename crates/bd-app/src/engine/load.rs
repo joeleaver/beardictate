@@ -7,13 +7,28 @@ use bd_models::Store;
 use bd_pipeline::setup::{self, CleanupOptions, CleanupSource};
 use bd_pipeline::{Parts, Pipeline, PipelineConfig, Recognizer};
 
+use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
 
-use crossbeam_channel::bounded;
+use crossbeam_channel::{Receiver, bounded};
 use serde_json::json;
 
 use super::{Loaded, Ui, Worker};
+
+/// Models being loaded.
+pub(super) struct Loading {
+    pub done: Receiver<Result<Loaded, String>>,
+    /// Always listening is to be awake after: it was when the load started,
+    /// or the microphone was turned on meanwhile. It goes with the load, so
+    /// one that fails wakes nothing later.
+    pub wake: bool,
+}
+
+/// Loads the models into a pipeline, on the loader's thread: [`load`], or a
+/// test's own.
+pub(super) type Loader = Arc<dyn Fn(&Settings, f32) -> Result<Loaded> + Send + Sync>;
+
 use crate::settings::{Settings, TidyDevice, vocabulary};
 
 /// Why loading stopped on first run. The settings window is open with its
@@ -135,41 +150,72 @@ pub(super) fn cleanup_label(settings: &Settings) -> Option<String> {
 
 impl<U: Ui> Worker<U> {
     pub(super) fn start_load(&mut self) {
-        self.reload_when_idle = false;
-        self.wake_after_load = self.standby && self.listening_since.is_some();
-        self.load_error = None;
         let name = cleanup_label(&self.settings);
         self.loading_detail = match (self.cleanup_name.is_empty(), name) {
             (true, Some(name)) => format!("Loading {name}…"),
             (false, Some(name)) => format!("Switching to {name}…"),
             (_, None) => "Loading the speech models…".into(),
         };
-        // Dropping the old pipeline joins its threads, which are idle.
-        self.pipeline = None;
         let settings = self.settings.clone();
         let gain = self.starting_gain();
         self.gain = gain;
-        let (tx, rx) = bounded(1);
-        thread::Builder::new()
-            .name("bd-load".into())
-            .spawn(move || {
-                let started = Instant::now();
-                let loaded = load(&settings, gain);
-                note_load(&settings, &loaded, started);
-                let _ = tx.send(loaded.map_err(|e| format!("{e:#}")));
-            })
-            .expect("spawning the loader");
-        self.loading = Some(rx);
+        let load = self.loader.clone();
+        self.begin_load(move || {
+            let (tx, rx) = bounded(1);
+            thread::Builder::new()
+                .name("bd-load".into())
+                .spawn(move || {
+                    let started = Instant::now();
+                    let loaded = load(&settings, gain);
+                    note_load(&settings, &loaded, started);
+                    let _ = tx.send(loaded.map_err(|e| format!("{e:#}")));
+                })
+                .expect("spawning the loader");
+            rx
+        });
+    }
+
+    /// Starts a load: `start` does, once the models there were are gone, and
+    /// gives where it says how it went. Awake, it's woken after; a load
+    /// restarted before its end is still to wake it, or not.
+    pub(super) fn begin_load(&mut self, start: impl FnOnce() -> Receiver<Result<Loaded, String>>) {
+        self.reload_when_idle = false;
+        self.load_error = None;
+        let wake = self.is_awake();
+        // Dropping the old pipeline joins its threads, which frees its
+        // models: before the load starts, as two copies may not fit. Asleep
+        // they're idle. Awake, they first finish what was being said, which
+        // isn't typed: nothing takes their events any more.
+        self.pipeline = None;
+        self.ending = 0;
+        self.listening_since = None;
+        self.loading = Some(Loading { done: start(), wake });
         self.publish();
     }
 
+    /// Whether always listening wakes once the models now loading have;
+    /// nothing when none are.
+    pub(super) fn wake_after_load(&mut self, wake: bool) {
+        if let Some(loading) = self.loading.as_mut() {
+            loading.wake = wake;
+        }
+    }
+
+    /// Dictating: typing what it hears, or to be once the models have loaded.
+    pub(super) fn is_awake(&self) -> bool {
+        self.loading.as_ref().map_or(self.listening_since.is_some(), |l| l.wake)
+    }
+
     pub(super) fn on_loaded(&mut self, loaded: Result<Loaded, String>) {
-        self.loading = None;
         if std::mem::take(&mut self.reload_after_load) {
             // Loaded with settings that changed meanwhile: drop it, load anew.
             drop(loaded);
             return self.start_load();
         }
+        // Until it's done here the state is still loading, whatever publishes
+        // meanwhile: nobody sees it off or asleep on the way to awake.
+        let was_awake = self.loading.as_ref().is_some_and(|l| l.wake);
+        let mut wake = false;
         match loaded {
             Ok(l) => {
                 tracing::info!(cleanup = %l.cleanup, "models loaded");
@@ -184,14 +230,14 @@ impl<U: Ui> Worker<U> {
                     self.record_mic(true);
                 }
                 if self.wants_standby() {
-                    let wake = starting || std::mem::take(&mut self.wake_after_load);
+                    wake = was_awake || starting;
                     self.stand_by(wake);
                 } else if starting
                     && !self.settings.voice_wake
                     && let Err(e) = self.start()
                 {
                     self.notifier.notify("mic", "Microphone problem", &format!("{e:#}"));
-                    self.capture = None;
+                    self.close_mic();
                 }
             }
             Err(e) => {
@@ -200,6 +246,14 @@ impl<U: Ui> Worker<U> {
                 }
                 self.load_error = Some(e);
             }
+        }
+        self.loading = None;
+        if wake && self.standby {
+            // The pipeline has been told, and says so (`Event::Woke`) a
+            // little later; it was told before any audio, so it's awake for
+            // all it hears. (Not in standby, the microphone didn't open or is
+            // away: mic_recover.rs wakes it.)
+            self.set_listening();
         }
         self.publish();
     }

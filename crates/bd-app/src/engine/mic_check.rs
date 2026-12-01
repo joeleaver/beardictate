@@ -12,6 +12,7 @@ use serde_json::json;
 const METER_EVERY: Duration = Duration::from_millis(100);
 
 use super::{Ui, Worker};
+use crate::clock;
 
 /// How long to listen before judging.
 const LISTEN: Duration = Duration::from_secs(8);
@@ -51,20 +52,34 @@ pub(super) struct MicCheck {
     peak: f32,
     /// Every chunk so far was exactly zero (not just very quiet).
     zeros: bool,
-    /// Reopened while silent: logged, not sent again (`mic_silence.rs`).
+    /// Reopened while silent (`mic_silence.rs`) or reconnecting
+    /// (`mic_recover.rs`): not sent again.
     reopened: bool,
+    /// Whether it's logged where users' logs show it: not each reopen of a
+    /// microphone that stays dead or silent.
+    logged: bool,
 }
 
 impl MicCheck {
     /// Starts measuring `mic`, just opened; `reopened` when it's being
-    /// reopened because it sent only silence.
-    pub fn new(mic: &crate::mic::Mic, reopened: bool) -> Self {
+    /// reopened because it sent only silence, or nothing.
+    pub fn new(mic: &crate::mic::Mic, reopened: bool, logged: bool) -> Self {
         let name = mic.name();
         if !reopened {
             let format = mic.format();
-            crate::telemetry::record("mic", None, || json!({"device": name, "event": "opened", "detail": format}));
+            crate::telemetry::record("mic", None, || json!({"device": name, "event": "opened", "detail": format, "fell_back": mic.fell_back()}));
         }
-        Self { name, opened: Instant::now(), peak: 0.0, zeros: true, reopened }
+        Self { name, opened: clock::now(), peak: 0.0, zeros: true, reopened, logged }
+    }
+
+    /// The microphone reopened after it went away delivers audio: its format
+    /// and level are sent after all.
+    pub fn delivering(&mut self, format: Option<String>, fell_back: bool) {
+        let name = &self.name;
+        crate::telemetry::record("mic", None, || json!({"device": name, "event": "opened", "detail": format, "fell_back": fell_back}));
+        self.reopened = false;
+        self.logged = true;
+        self.opened = clock::now();
     }
 }
 
@@ -80,12 +95,16 @@ impl<U: Ui> Worker<U> {
     /// On the engine's tick: judge the microphone once it has had time.
     pub(super) fn check_mic_level(&mut self) {
         let Some(check) = self.mic_check.as_ref() else { return };
-        if check.opened.elapsed() < LISTEN {
+        if clock::since(check.opened) < LISTEN {
             return;
         }
         let db = 20.0 * check.peak.max(1e-9).log10();
         let zeros = check.zeros;
-        tracing::info!(device = %check.name, zeros, "microphone level over its first seconds: {db:.0} dBFS");
+        if check.logged {
+            tracing::info!(device = %check.name, zeros, "microphone level over its first seconds: {db:.0} dBFS");
+        } else {
+            tracing::debug!(device = %check.name, zeros, "microphone level over its first seconds: {db:.0} dBFS");
+        }
         if !check.reopened {
             let (device, db) = (check.name.clone(), db.round());
             crate::telemetry::record("mic", None, || {
@@ -164,7 +183,9 @@ impl<U: Ui> Worker<U> {
         tracing::info!(on, "microphone test");
         if on {
             if self.settings.voice_wake {
-                if !self.standby && self.settings.microphone_on {
+                if self.reconnecting() {
+                    self.retry_mic(true);
+                } else if !self.standby && self.settings.microphone_on {
                     self.stand_by(false);
                 }
             } else if self.listening_since.is_none() && self.pipeline.is_some() {

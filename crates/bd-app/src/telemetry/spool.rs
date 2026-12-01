@@ -75,6 +75,7 @@ pub fn start(paths: &Paths) {
         super::crash::start(&super::dir(paths), &r.session);
     }
     super::system::record_system();
+    super::watch::start();
 }
 
 pub fn record(kind: &'static str, segment: Option<u64>, data: Value) {

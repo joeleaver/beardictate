@@ -23,7 +23,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::json;
 
+use super::mic_recover::Why;
+use super::mic_stream::error_code;
 use super::{Ui, Worker};
+use crate::clock;
 
 /// Below this a chunk's RMS is digital silence: no microphone's noise floor
 /// is this quiet (about -100 dBFS; the tester's live sessions never were).
@@ -148,7 +151,7 @@ impl<U: Ui> Worker<U> {
         if !self.capture.as_ref().is_some_and(crate::mic::Mic::is_device) {
             return;
         }
-        if let Some(Heard::Back { reopens, silent }) = self.silence.chunk(rms, Instant::now()) {
+        if let Some(Heard::Back { reopens, silent }) = self.silence.chunk(rms, clock::now()) {
             tracing::info!(reopens, silent_s = silent.as_secs(), "the microphone sends sound again");
             crate::telemetry::record("state", None, || {
                 json!({"state": "mic_sound", "reopens": reopens, "silent_ms": crate::telemetry::ms(silent)})
@@ -162,7 +165,7 @@ impl<U: Ui> Worker<U> {
     pub(super) fn check_silent(&mut self) {
         let device = self.capture.as_ref().filter(|c| c.is_device()).map(crate::mic::Mic::name);
         let Some(device) = device else { return };
-        let now = Instant::now();
+        let now = clock::now();
         if !self.silence.due(now) {
             return;
         }
@@ -184,11 +187,14 @@ impl<U: Ui> Worker<U> {
     /// Opens the silent microphone afresh, staying awake or asleep; if it
     /// won't open, it's gone (`mic_recover.rs` keeps trying).
     pub(super) fn reopen_silent(&mut self) {
-        let awake = self.listening_since.is_some();
-        self.capture = None;
-        if let Err(e) = self.open_standby() {
+        let awake = self.is_awake();
+        // Windows may be resetting it: not the default input if it's missing
+        // just now (mic_recover.rs). The default already, it stays so.
+        let fall_back = self.stream.as_ref().is_some_and(|s| s.fell_back);
+        let went = self.close_mic();
+        if let Err((e, tried)) = self.open_standby(fall_back) {
             tracing::warn!("reopening the silent microphone: {e:#}");
-            self.lose_mic_as("silent", awake);
+            self.lose_mic_as(Why::Silent, awake, went.or(tried), error_code(&e));
         }
     }
 }
@@ -260,6 +266,7 @@ mod tests {
             s.opened();
             let start = t;
             while !s.due(t) {
+                assert!(t - start < Duration::from_secs(120), "never due");
                 s.chunk(0.0, t);
                 t += CHUNK;
             }

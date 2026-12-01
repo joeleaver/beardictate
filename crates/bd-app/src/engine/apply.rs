@@ -33,18 +33,20 @@ impl<U: Ui> Worker<U> {
             // A silent episode was about the other one.
             self.silence.reset();
         }
-        if self.standby && old.microphone != s.microphone {
-            // A different microphone: reopen it, staying asleep or awake.
-            let awake = self.listening_since.is_some();
-            self.leave_standby();
-            self.stand_by(awake);
-        } else if old.microphone != s.microphone || old.keep_mic_open != s.keep_mic_open {
-            if self.busy() {
-                tracing::info!("microphone change applies after this dictation");
-                self.reopen_mic = true;
-            } else {
-                self.capture = None;
+        if self.standby {
+            // Always listening keeps it open whatever `keep_mic_open` says.
+            if old.microphone != s.microphone {
+                // A different microphone: reopen it, staying asleep or awake.
+                let awake = self.is_awake();
+                self.leave_standby();
+                self.stand_by(awake);
             }
+        } else if self.reconnecting() {
+            if old.microphone != s.microphone {
+                self.reconnect_to_chosen();
+            }
+        } else if old.microphone != s.microphone || old.keep_mic_open != s.keep_mic_open {
+            self.replace_mic();
         }
         self.apply_rest(&old);
     }
@@ -72,7 +74,7 @@ impl<U: Ui> Worker<U> {
         // Always listening is awake for hours; waiting for "go to sleep"
         // would keep the old model all that time. Reload now and wake again
         // after (speech during the few seconds of loading isn't typed).
-        let waits = self.cleaning || (self.listening_since.is_some() && !self.standby);
+        let waits = self.cleaning() || (self.listening_since.is_some() && !self.standby);
         if waits {
             self.reload_when_idle = true;
             self.publish();

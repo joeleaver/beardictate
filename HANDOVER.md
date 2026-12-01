@@ -6,6 +6,19 @@ file is *where things stand*.
 
 ## Start here (2026-11-30: 0.1.24 published for Windows, site v27)
 
+**After 0.1.24, unreleased: microphone recovery** (`engine/mic_recover.rs`,
+`mic_stream.rs`, `telemetry/watch.rs`; DESIGN.md "Always listening"). A lost
+microphone is one episode until audio arrives, the chosen one is looked for
+before the default, and telemetry says what each try delivered, the error
+codes, microphones coming and going, sleep, the OS build and drivers
+(docs/telemetry.md "Microphone recovery"; the server needs no change). Why a
+USB microphone stops delivering isn't known: that telemetry is to settle it.
+A reload frees the old models before it loads the next, and goes from
+loading straight to listening.
+Tested with a fake microphone; to check on Windows with a real one: unplug
+and replug while awake, and sleep the computer. The next WHATS_NEW section
+should mention it, and that `ALPHA-NOTICE.txt` now lists drivers and devices.
+
 0.1.24 (`6e1affb`, merged as `425b6ec`) is published for Windows only (site
 v27); Linux stays at 0.1.23, and Windows 0.1.23 is kept as a fallback. It has
 #1, #3 (Windows build only), #4, #5, #6 and #7, and the sherpa-onnx `bd2` build. On NICO-TOP: silent
@@ -537,7 +550,9 @@ with `telemetry/pull.sh stats | export <out.jsonl> [--install <id>]
 outside the repo: they hold testers' words. Skip the install `0badc0ffee…`
 (the deploy check). A tester's own log
 (`~/.local/state/beardictate/beardictate.log` on Linux) has segment numbers,
-timings and joins, but never the words.
+timings and joins, but never the words. `beardictate.log.1` beside it is the
+run before's, or the part before of this run (a log is at most 5 MB, or 10
+while it can't be kept as the `.1`).
 
 ## Where things live (outside the repo)
 

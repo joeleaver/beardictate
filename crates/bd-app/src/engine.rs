@@ -12,10 +12,11 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
-use bd_audio::{AudioError, CaptureConfig, CaptureEvent, StreamPolicy};
+use bd_audio::{AudioError, CaptureEvent};
 use bd_pipeline::Pipeline;
 use crossbeam_channel::{Receiver, Sender, never, select, tick, unbounded};
 
+use crate::clock;
 use crate::mic::Mic;
 use crate::notify::Notifier;
 use crate::settings::{Paths, Settings};
@@ -23,18 +24,28 @@ use crate::settings::{Paths, Settings};
 mod apply;
 use apply::mtime;
 mod events;
+#[cfg(test)]
+mod dictation_tests;
 mod idle_update;
 pub use idle_update::QUIET_START;
 mod notes;
 mod inject;
 mod mic_check;
 mod mic_recover;
+#[cfg(test)]
+mod mic_recover_tests;
+#[cfg(test)]
+mod mic_report_tests;
+#[cfg(test)]
+mod mic_rig;
 mod mic_silence;
+mod mic_stream;
 mod pad;
 mod pauses;
 mod standby;
 mod status;
 pub use status::{State, Status, Warning};
+use mic_recover::Why;
 use inject::{Injected, TypeJob, spawn_injector};
 
 mod load;
@@ -44,6 +55,9 @@ use load::pipeline_config;
 /// the cleanup model gets no context from before (you have probably moved on,
 /// or to another window).
 const NEW_PASSAGE_AFTER: Duration = Duration::from_secs(60);
+
+/// How often the engine looks at what only time changes.
+const TICK: Duration = Duration::from_secs(2);
 
 pub enum Command {
     /// Start dictating, or stop.
@@ -142,11 +156,15 @@ struct Worker<U> {
     notifier: Notifier,
     pipeline: Option<Pipeline>,
     cleanup_name: String,
-    loading: Option<Receiver<Result<Loaded, String>>>,
+    loading: Option<load::Loading>,
+    /// What loads them.
+    loader: load::Loader,
     /// Reload once the current dictation is finished.
     reload_when_idle: bool,
     load_error: Option<String>,
     capture: Option<Mic>,
+    /// What the open stream has delivered (see `mic_stream.rs`).
+    stream: Option<mic_stream::Stream>,
     listening_since: Option<Instant>,
     /// Always listening, with the microphone running (see `standby.rs`).
     standby: bool,
@@ -157,12 +175,12 @@ struct Worker<U> {
     /// Always listening, waiting for a microphone that went away to come
     /// back (see `mic_recover.rs`).
     recover: Option<mic_recover::Recover>,
+    /// How many times it went away this run.
+    episodes: u32,
     /// Whether the open stream sends only silence (see `mic_silence.rs`).
     silence: mic_silence::Silence,
     /// When the microphone last delivered audio.
     last_chunk: Instant,
-    /// A different microphone was chosen mid-dictation: reopen after.
-    reopen_mic: bool,
     /// The settings changed while models were loading: load again.
     reload_after_load: bool,
     /// Whether the user's speech keeps arriving quiet (see `mic_check.rs`).
@@ -185,9 +203,9 @@ struct Worker<U> {
     test_dictation: bool,
     /// What the status says while models load: which, and whether a switch.
     loading_detail: String,
-    /// Always listening was awake when a reload started: wake it again.
-    wake_after_load: bool,
-    cleaning: bool,
+    /// Dictations ended (`end_session`) that the pipeline hasn't said the
+    /// end of yet: the next can start, and end, before then.
+    ending: u32,
     last_dictation: Option<Instant>,
     type_text: Sender<TypeJob>,
     injected: Receiver<Injected>,
@@ -203,8 +221,21 @@ struct Worker<U> {
 
 impl<U: Ui> Worker<U> {
     fn new(paths: Paths, settings: Settings, ui: U, commands: Receiver<Command>, to_self: Sender<Command>) -> Self {
+        let typing = spawn_injector(&paths);
+        Self::typing_to(typing, paths, settings, ui, commands, to_self)
+    }
+
+    /// [`Self::new`], with the typing thread's ends given (tests have their
+    /// own).
+    fn typing_to(
+        (type_text, injected): (Sender<TypeJob>, Receiver<Injected>),
+        paths: Paths,
+        settings: Settings,
+        ui: U,
+        commands: Receiver<Command>,
+        to_self: Sender<Command>,
+    ) -> Self {
         notes::settings(&settings);
-        let (type_text, injected) = spawn_injector(&paths);
         let gains = paths.load_gains();
         let pauses = pauses::Pauses::load(&paths.pauses);
         pauses.tell(&ui);
@@ -219,20 +250,22 @@ impl<U: Ui> Worker<U> {
             pipeline: None,
             cleanup_name: String::new(),
             loading: None,
+            loader: std::sync::Arc::new(load::load),
             reload_when_idle: false,
             load_error: None,
             capture: None,
+            stream: None,
             listening_since: None,
             standby: false,
             start_on_load: !quiet_start,
             mic_check: None,
             recover: None,
+            episodes: 0,
             silence: mic_silence::Silence::default(),
-            last_chunk: Instant::now(),
-            reopen_mic: false,
+            last_chunk: clock::now(),
             reload_after_load: false,
             quiet: mic_check::Quiet::default(),
-            last_heard: Instant::now(),
+            last_heard: clock::now(),
             active_at: Instant::now(),
             gains,
             pauses,
@@ -242,8 +275,7 @@ impl<U: Ui> Worker<U> {
             testing: false,
             test_dictation: false,
             loading_detail: String::new(),
-            wake_after_load: false,
-            cleaning: false,
+            ending: 0,
             last_dictation: None,
             type_text,
             injected,
@@ -256,12 +288,12 @@ impl<U: Ui> Worker<U> {
 
     fn run(mut self) {
         self.start_load();
-        let ticks = tick(Duration::from_secs(2));
+        let ticks = tick(TICK);
         loop {
             let commands = self.commands.clone();
             let audio = self.capture.as_ref().map_or_else(never, Mic::events);
             let events = self.pipeline.as_ref().map_or_else(never, |p| p.events().clone());
-            let loading = self.loading.clone().unwrap_or_else(never);
+            let loading = self.loading.as_ref().map_or_else(never, |l| l.done.clone());
             let injected = self.injected.clone();
             select! {
                 recv(commands) -> cmd => match cmd {
@@ -292,16 +324,7 @@ impl<U: Ui> Worker<U> {
                 recv(events) -> ev => if let Ok(ev) = ev { self.on_pipeline(ev) },
                 recv(loading) -> loaded => self.on_loaded(loaded.unwrap_or_else(|_| Err("model loading stopped".into()))),
                 recv(injected) -> report => if let Ok(report) = report { self.on_injected(report) },
-                recv(ticks) -> _ => {
-                    self.watch_files();
-                    self.check_mic_level();
-                    self.check_stalled();
-                    self.check_silent();
-                    self.retry_mic(false);
-                    self.expire_clipboard_warning();
-                    self.sleep_if_unspoken_to();
-                    self.restart_if_idle_for_update();
-                }
+                recv(ticks) -> _ => self.on_tick(),
             }
         }
         if let Some(capture) = self.capture.as_mut() {
@@ -309,6 +332,17 @@ impl<U: Ui> Worker<U> {
         }
     }
 
+    /// Every [`TICK`].
+    fn on_tick(&mut self) {
+        self.watch_files();
+        self.check_mic_level();
+        self.check_stalled();
+        self.check_silent();
+        self.retry_mic(false);
+        self.expire_clipboard_warning();
+        self.sleep_if_unspoken_to();
+        self.restart_if_idle_for_update();
+    }
 
     // ---- dictation ----------------------------------------------------------
 
@@ -316,43 +350,32 @@ impl<U: Ui> Worker<U> {
         tracing::info!(listening = self.listening_since.is_some(), loading = self.loading.is_some(), "toggle");
         if self.settings.voice_wake && self.pipeline.is_some() {
             self.voice_toggle();
-        } else if self.listening_since.is_some() {
-            self.stop();
+        } else if let Some(loading) = self.loading.as_mut().filter(|_| self.standby) {
+            // Always listening: it wakes or goes to sleep as ever, once the
+            // models have loaded.
+            loading.wake = !loading.wake;
+            tracing::info!(wake = loading.wake, "hotkey while loading");
+            self.publish();
         } else if self.loading.is_some() {
             tracing::info!("hotkey while loading; ignored");
         } else if self.pipeline.is_none() {
             // Loading failed: the hotkey retries.
             self.start_load();
+        } else if self.listening_since.is_some() {
+            self.stop();
         } else if let Err(e) = self.start() {
             self.notifier.notify("mic", "Microphone problem", &format!("{e:#}"));
-            self.capture = None;
+            self.close_mic();
             self.publish();
         }
-    }
-
-    fn open_mic(&mut self) -> Result<()> {
-        if self.capture.as_ref().is_none_or(|c| !c.is_alive()) {
-            let keep_open = self.settings.keep_mic_open || self.settings.voice_wake;
-            let config = CaptureConfig {
-                device: Some(self.settings.microphone.clone()).filter(|m| !m.is_empty()),
-                policy: if keep_open { StreamPolicy::KeepOpen } else { StreamPolicy::OpenOnStart },
-                ..CaptureConfig::default()
-            };
-            let capture = Mic::open(config).context("opening the microphone")?;
-            tracing::info!(device = %capture.name(), "microphone open");
-            self.mic_check = Some(mic_check::MicCheck::new(&capture, self.silence.showing()));
-            self.silence.opened();
-            self.capture = Some(capture);
-        }
-        Ok(())
     }
 
     fn start(&mut self) -> Result<()> {
         if self.silence.showing() {
             // It sent only silence last time: open it afresh.
-            self.capture = None;
+            self.close_mic();
         }
-        self.open_mic()?;
+        self.open_mic(true).map_err(|(e, _)| e)?;
         // The stream was stopped since the last dictation (its last chunks
         // drain after `stop`): the time between isn't silence it sent.
         self.silence.paused();
@@ -361,32 +384,63 @@ impl<U: Ui> Worker<U> {
             pipeline.new_passage();
         }
         self.capture.as_mut().expect("opened above").start().context("starting the microphone")?;
-        self.listening_since = Some(Instant::now());
-        self.last_heard = Instant::now();
-        self.pad.dismissed = false;
+        self.set_listening();
         self.publish();
         Ok(())
     }
 
     fn stop(&mut self) {
-        if let Some(capture) = self.capture.as_mut()
-            && let Err(e) = capture.stop()
-        {
-            tracing::warn!("stopping the microphone: {e}");
-        }
+        let stopped = self.stop_stream();
         self.listening_since = None;
-        self.cleaning = true;
+        self.end_session();
         self.last_dictation = Some(Instant::now());
+        if let Err(e) = stopped {
+            self.notifier.notify("mic", "Microphone lost", &e.to_string());
+        }
         self.publish();
     }
 
+    /// Ends what is being dictated: all said so far is finished and typed,
+    /// and then the pipeline says so (`Event::SessionEnded`).
+    fn end_session(&mut self) {
+        if let Some(pipeline) = self.pipeline.as_ref() {
+            pipeline.end_session();
+            self.ending += 1;
+        }
+    }
+
+    /// What was dictated is still being finished.
+    fn cleaning(&self) -> bool {
+        self.ending > 0
+    }
+
     fn on_audio(&mut self, event: CaptureEvent) {
+        if let Some(stream) = self.stream.as_mut() {
+            match &event {
+                CaptureEvent::Chunk(_) => stream.chunk(),
+                CaptureEvent::Error(e) => stream.code = Some(e.code()),
+                CaptureEvent::Stopped { .. } => {}
+            }
+        }
         if let CaptureEvent::Chunk(chunk) = &event {
             // Also while models load: the stream is alive (mic_recover.rs),
             // and how loud it is doesn't depend on the models.
-            self.last_chunk = Instant::now();
+            self.last_chunk = clock::now();
+            if self.reconnecting() {
+                self.audio_arrived();
+            }
             self.note_level(chunk.rms);
             self.note_silence(chunk.rms);
+        }
+        if let CaptureEvent::Error(e @ AudioError::DeviceLost(_)) = &event
+            && (self.standby || self.reconnecting())
+        {
+            // It keeps trying to get it back (mic_recover.rs), and says so
+            // once.
+            if !self.reconnecting() {
+                self.notifier.notify("mic", "Microphone lost", &e.to_string());
+            }
+            return self.lose_mic(Why::Lost);
         }
         let Some(pipeline) = self.pipeline.as_ref() else { return };
         match event {
@@ -394,24 +448,15 @@ impl<U: Ui> Worker<U> {
                 pipeline.push_audio(chunk.samples);
                 self.note_meter(chunk.rms);
             }
-            CaptureEvent::Stopped { dropped_frames } => {
-                if dropped_frames > 0 {
-                    tracing::warn!(dropped_frames, "audio dropped");
-                }
-                pipeline.end_session();
-            }
+            // Whoever stops it takes this in (`stop_stream`).
+            CaptureEvent::Stopped { .. } => {}
             CaptureEvent::Error(e @ AudioError::DeviceLost(_)) => {
                 self.notifier.notify("mic", "Microphone lost", &e.to_string());
-                if self.standby {
-                    // It keeps trying to get it back (mic_recover.rs).
-                    return self.lose_mic("lost");
-                }
                 if self.listening_since.is_some() {
                     self.listening_since = None;
-                    self.cleaning = true;
-                    pipeline.end_session();
+                    self.end_session();
                 }
-                self.capture = None;
+                self.close_mic();
                 self.publish();
             }
             CaptureEvent::Error(e) => tracing::warn!("capture: {e}"),

@@ -270,7 +270,15 @@ microphone that fails to open, disappears or stops delivering audio is
 **not** recorded as off (2026-11-10): the app keeps reopening it (at once,
 then backing off to every 15 s) and says "reconnecting" on the bear, the
 tray and Settings meanwhile; back within a minute it carries on awake if
-it was, later it comes back asleep. The hotkey and the bear try at once.
+it was, later it comes back asleep. The hotkey and the bear try at once, and
+wake it when that try brings audio. Back means **audio arrived**, not that
+the device opened (2026-11-30, `mic_recover.rs`): until a reopened stream's
+first chunk (a silent one counts) it's one episode, which stays
+"reconnecting", keeps backing off, and notifies once. (A dead USB microphone
+opened again and again for 23 minutes without a sound, each open shown as
+awake.) A chosen microphone that's missing after a loss is looked for for 6
+seconds before the default input is opened, as Windows takes a moment to set
+it up again; not when the microphone is first turned on.
 Only the menu or Settings turns it off. (A Windows tester's USB microphone
 was invalidated by Windows once or twice a day; recorded as off, it looked
 dead, and the "turn it on from the menu" notification was one Windows
@@ -741,7 +749,11 @@ update compiles shaders (a few seconds, once); the driver caches them.
 in `%LOCALAPPDATA%\beardictate\models` (bd-models' default, so `bd` and the
 app share them); settings and special words in
 `%APPDATA%\beardictate\config\settings.toml`; the log in
-`%LOCALAPPDATA%\beardictate\data\beardictate.log`.
+`%LOCALAPPDATA%\beardictate\data\beardictate.log`, and beside it
+`beardictate.log.1`, the log of the run before, or, as a log that reaches
+5 MB is moved there and started anew, the part before of this run
+(`crates/bd-app/src/log_file.rs`). While it can't be kept there, the log goes
+on to at most 10 MB, then drops its older half.
 
 **Start at login:** the installer's "Start beardictate when I sign in" task
 (on by default) and the app's own setting write the same value,

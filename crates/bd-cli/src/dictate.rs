@@ -352,7 +352,7 @@ fn read_wav(path: &Path) -> Result<Vec<f32>> {
 
 pub fn mic(args: &MicArgs) -> Result<()> {
     let config = CaptureConfig { device: args.device.clone(), ..CaptureConfig::default() };
-    let mut capture = Capture::open(config)?;
+    let mut capture = Capture::open(config).map_err(|e| e.error)?;
     if capture.fell_back_to_default() {
         eprintln!("device {:?} not found; using the default", args.device.as_deref().unwrap_or_default());
     }

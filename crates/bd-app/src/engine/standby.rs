@@ -11,10 +11,12 @@
 
 use std::time::{Duration, Instant};
 
-use anyhow::Context;
 use serde_json::json;
 
+use super::mic_recover::Why;
+use super::mic_stream::{NotStarted, error_code};
 use super::{Ui, Worker};
+use crate::clock;
 
 /// Whether a dictation that last heard the user at `last_heard` has gone on
 /// `minutes` unspoken to; 0 never has.
@@ -27,13 +29,13 @@ impl<U: Ui> Worker<U> {
     /// to sleep, or stops it.
     pub(super) fn sleep_if_unspoken_to(&mut self) {
         let minutes = self.settings.sleep_after_mins;
-        if self.listening_since.is_none() || self.testing || !unspoken_to(self.last_heard, Instant::now(), minutes) {
+        if self.listening_since.is_none() || self.testing || !unspoken_to(self.last_heard, clock::now(), minutes) {
             return;
         }
         let Some(pipeline) = self.pipeline.as_ref() else { return };
         tracing::info!("nothing said to it for {minutes} minutes: going to sleep");
         crate::telemetry::record("state", None, || json!({"state": "unspoken_to", "minutes": minutes}));
-        self.last_heard = Instant::now();
+        self.last_heard = clock::now();
         if self.standby {
             // The pipeline says when it's asleep (Event::Slept).
             pipeline.set_awake(false);
@@ -49,39 +51,52 @@ impl<U: Ui> Worker<U> {
 
     /// Starts the microphone, asleep, or awake when `wake`.
     pub(super) fn stand_by(&mut self, wake: bool) {
-        let Some(pipeline) = self.pipeline.as_ref() else { return };
+        if self.reconnecting() {
+            // It's awake, or asleep, once audio comes (mic_recover.rs).
+            if wake {
+                self.woke_while_reconnecting();
+            }
+            return;
+        }
+        let Some(pipeline) = self.pipeline.as_ref() else {
+            // Loading: the microphone opens when the models have.
+            if wake {
+                self.wake_after_load(true);
+            }
+            return;
+        };
         if wake {
             pipeline.set_awake(true);
         }
         if self.standby {
             return;
         }
-        match self.open_standby() {
+        match self.open_standby(true) {
             Ok(()) => tracing::info!(wake, "always listening: microphone on"),
-            Err(e) => {
+            Err((e, stream)) => {
                 tracing::warn!("opening the microphone: {e:#}");
                 // Not off in the settings: it keeps trying (mic_recover.rs),
                 // and says so on the bear meanwhile.
-                self.lose_mic_as("open_failed", wake);
+                self.lose_mic_as(Why::OpenFailed, wake, stream, error_code(&e));
                 return;
             }
         }
         self.publish();
     }
 
-    /// Opens and starts the microphone for always listening.
-    pub(super) fn open_standby(&mut self) -> anyhow::Result<()> {
-        let started = self
-            .open_mic()
-            .and_then(|()| self.capture.as_mut().expect("opened above").start().context("starting the microphone"));
-        if let Err(e) = started {
-            self.capture = None;
-            return Err(e);
-        }
+    /// Opens and starts the microphone for always listening; `fall_back`: on
+    /// the default input when the chosen one is missing.
+    pub(super) fn open_standby(&mut self, fall_back: bool) -> Result<(), NotStarted> {
+        self.start_stream(fall_back)?;
         self.standby = true;
-        self.recover = None;
-        self.last_chunk = Instant::now();
         Ok(())
+    }
+
+    /// It's awake, from now.
+    pub(super) fn set_listening(&mut self) {
+        self.listening_since = Some(Instant::now());
+        self.last_heard = clock::now();
+        self.pad.dismissed = false;
     }
 
     /// Turns the microphone off: what was said so far is still typed.
@@ -92,14 +107,13 @@ impl<U: Ui> Worker<U> {
         self.standby = false;
         if let Some(pipeline) = self.pipeline.as_ref() {
             pipeline.set_awake(false);
-            pipeline.end_session();
-            self.cleaning = true;
         }
+        self.end_session();
+        self.wake_after_load(false);
         if let Some(capture) = self.capture.as_mut() {
             let _ = capture.stop();
         }
-        // Release the device, so the desktop stops showing it in use.
-        self.capture = None;
+        self.close_mic();
         self.silence.reset();
         self.listening_since = None;
         tracing::info!("always listening: microphone off");
@@ -119,13 +133,7 @@ impl<U: Ui> Worker<U> {
             }
         }
         if self.reconnecting() {
-            // Try now rather than at the next retry; once it's back, the
-            // hotkey wakes it as usual.
-            self.retry_mic(true);
-            if self.reconnecting() {
-                self.notifier.notify("mic", "The microphone isn't back yet", "beardictate keeps trying. Check that it's plugged in, or pick another in Settings › Microphone.");
-                return;
-            }
+            return self.reconnect_now();
         }
         if self.standby {
             let awake = self.listening_since.is_some();
@@ -142,17 +150,25 @@ impl<U: Ui> Worker<U> {
     /// Always listening or the microphone switched in the settings. Turning
     /// the microphone on starts dictating straight away.
     pub(super) fn switch_mic(&mut self, was_on: bool) {
+        if self.settings.voice_wake && !self.standby && self.listening_since.is_some() {
+            // Hotkey dictation in progress: it ends with its mode, whether
+            // the new one carries on or has the microphone off.
+            self.stop();
+        }
         if self.wants_standby() {
             let wake = !was_on && self.settings.microphone_on;
-            if !self.standby && self.listening_since.is_some() {
-                // Hotkey dictation in progress: carry on under the new mode.
-                self.stop();
-            }
             self.stand_by(wake);
         } else {
-            self.recover = None;
+            self.stop_reconnecting();
+            self.wake_after_load(false);
             self.silence.reset();
-            self.leave_standby();
+            if self.standby {
+                self.leave_standby();
+            } else if self.settings.voice_wake {
+                // Hotkey dictation's, which may be kept open: stopped above,
+                // and all it heard passed on.
+                self.close_mic();
+            }
         }
         self.publish();
     }

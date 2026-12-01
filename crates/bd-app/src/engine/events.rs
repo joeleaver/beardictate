@@ -6,6 +6,7 @@ use bd_pipeline::Event;
 
 use super::inject::{TypeJob, Typed};
 use super::{Ui, Worker};
+use crate::clock;
 
 impl<U: Ui> Worker<U> {
     pub(super) fn on_pipeline(&mut self, event: Event) {
@@ -26,12 +27,8 @@ impl<U: Ui> Worker<U> {
                 let _ = self.type_text.send(TypeJob::Type(text, typed));
             }
             Event::SessionEnded => {
-                self.cleaning = false;
+                self.ending = self.ending.saturating_sub(1);
                 self.settle_pauses();
-                if std::mem::take(&mut self.reopen_mic) && !self.standby {
-                    // The next dictation opens the newly chosen microphone.
-                    self.capture = None;
-                }
                 if self.reload_when_idle && !self.busy() {
                     self.start_load();
                     return;
@@ -61,9 +58,10 @@ impl<U: Ui> Worker<U> {
             }
             Event::Woke => {
                 tracing::info!("voice wake: awake");
-                self.listening_since = Some(Instant::now());
-                self.last_heard = Instant::now();
-                self.pad.dismissed = false;
+                if self.woke_while_reconnecting() {
+                    return;
+                }
+                self.set_listening();
                 self.publish();
             }
             Event::Slept => {
@@ -71,7 +69,8 @@ impl<U: Ui> Worker<U> {
                 self.settle_pauses();
                 self.listening_since = None;
                 self.last_dictation = Some(Instant::now());
-                if self.reload_when_idle {
+                // Not before what's still being finished is (`SessionEnded`).
+                if self.reload_when_idle && !self.cleaning() {
                     self.start_load();
                     return;
                 }
@@ -86,7 +85,7 @@ impl<U: Ui> Worker<U> {
                 // Someone else's voice says nothing about the user's microphone,
                 // and isn't the user speaking to it.
                 if !far && words > 0 {
-                    self.last_heard = Instant::now();
+                    self.last_heard = clock::now();
                     self.note_speech_level(level, words);
                 }
                 self.note_gain(gain);

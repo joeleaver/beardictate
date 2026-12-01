@@ -25,7 +25,7 @@ pipewire = ["bd-audio/pipewire"]
 nemotron-hotwords = ["bd-asr/nemotron-hotwords"]
 # Alpha builds: record diagnostics, text and audio and send them to the
 # telemetry server (docs/telemetry.md). Release builds send nothing.
-alpha = ["dep:flacenc", "dep:sysinfo", "dep:getrandom"]
+alpha = ["dep:flacenc", "dep:sysinfo", "dep:getrandom", "dep:rustix", "dep:windows", "dep:windows-core"]
 # rinch-debug: lets the rinch MCP server inspect and drive the window
 # (RINCH_DEBUG=0 turns it off). Development only.
 debug = ["rinch/debug"]
@@ -65,12 +65,34 @@ rinch = { workspace = true, features = ["desktop", "components", "theme", "syste
 # Unpacking a Linux update.
 tar = "0.4"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Alpha telemetry: microphones coming and going, sleep.
+rustix = { version = "1.1.2", features = ["event", "fs", "time"], optional = true }
+
 [target.'cfg(windows)'.dependencies]
+# Alpha telemetry: microphones coming and going. windows-sys has no COM
+# classes; the same version as cpal's.
+windows = { version = "0.62", optional = true, features = [
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Devices_Properties",
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
+] }
+# What `windows`' `implement` macro names.
+windows-core = { version = "0.62", optional = true }
 windows-sys = { workspace = true, features = [
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_Properties",
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_Pipes",
+    "Win32_System_Power",
     "Win32_System_Registry",
+    "Win32_UI_WindowsAndMessaging",
 ] }

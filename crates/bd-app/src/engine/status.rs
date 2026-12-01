@@ -76,6 +76,9 @@ impl<U: Ui> Worker<U> {
         } else if self.standby && self.silence.showing() {
             // Awake or asleep: nothing can be heard until it's back.
             (State::Reconnecting, mic_silence::REOPENING.to_string())
+        } else if self.reconnecting() {
+            // Also while what was said before it went is being finished.
+            (State::Reconnecting, mic_recover::RECONNECTING.to_string())
         } else if self.listening_since.is_some() {
             let detail = match (self.reload_when_idle, load::cleanup_label(&self.settings)) {
                 (true, Some(next)) => format!("{} · {next} loads when you stop dictating", self.cleanup_name),
@@ -83,10 +86,8 @@ impl<U: Ui> Worker<U> {
                 _ => self.cleanup_name.clone(),
             };
             (State::Listening, detail)
-        } else if self.cleaning {
+        } else if self.cleaning() {
             (State::Cleaning, self.cleanup_name.clone())
-        } else if self.recover.is_some() {
-            (State::Reconnecting, mic_recover::RECONNECTING.to_string())
         } else if self.standby {
             (State::Asleep, self.cleanup_name.clone())
         } else if self.settings.voice_wake {
@@ -94,7 +95,8 @@ impl<U: Ui> Worker<U> {
         } else {
             (State::Idle, self.cleanup_name.clone())
         };
-        crate::telemetry::set_dictating(matches!(state, State::Listening | State::Cleaning));
+        let finishing = self.cleaning() && self.reconnecting();
+        crate::telemetry::set_dictating(finishing || matches!(state, State::Listening | State::Cleaning));
         let warning = self.warning();
         self.ui.status(Status { state, detail, since: self.listening_since, voice: self.settings.voice_wake, warning });
         self.pad.look.set(state);
@@ -128,6 +130,6 @@ impl<U: Ui> Worker<U> {
     }
 
     pub(super) fn busy(&self) -> bool {
-        self.listening_since.is_some() || self.cleaning
+        self.listening_since.is_some() || self.cleaning()
     }
 }

@@ -190,7 +190,8 @@ impl<U: Ui> Worker<U> {
         if !self.settings.pad() && !bear {
             return host.stop();
         }
-        let listening = self.listening_since.is_some();
+        // Also while models load, if it's to be awake after.
+        let listening = self.is_awake();
         let visible = self.settings.pad() && !self.pad.dismissed && (listening || !self.pad.view.is_empty());
         let case = match self.settings.case_mode {
             bd_pipeline::CaseMode::Normal => "",
@@ -199,22 +200,26 @@ impl<U: Ui> Worker<U> {
             bd_pipeline::CaseMode::Upper => "ALL CAPS · ",
         };
         let list = format!("{}{case}", if self.settings.list_mode { "List · " } else { "" });
-        let status = if self.loading.is_some() {
+        let status = format!("{list}{}", self.pad_status());
+        let marks = (self.settings.list_mode, self.warning().is_some());
+        host.sync(bear, look_name(self.pad.look.get()), marks, &self.pad.menu, visible, status, &self.pad.view);
+    }
+
+    /// What the pad says the engine is doing.
+    pub(super) fn pad_status(&self) -> String {
+        if self.loading.is_some() {
             "Loading…".to_string()
         } else if self.recover.is_some() {
             super::mic_recover::RECONNECTING.to_string()
         } else if self.standby && self.silence.showing() {
             super::mic_silence::REOPENING.to_string()
-        } else if listening {
+        } else if self.listening_since.is_some() {
             "Listening · \u{201C}bear, send it\u{201D} types this".to_string()
         } else if self.standby {
             "Asleep · \u{201C}bear, wake up\u{201D}".to_string()
         } else {
             format!("Not listening · {} to dictate", self.settings.hotkey)
-        };
-        let status = format!("{list}{status}");
-        let marks = (self.settings.list_mode, self.warning().is_some());
-        host.sync(bear, look_name(self.pad.look.get()), marks, &self.pad.menu, visible, status, &self.pad.view);
+        }
     }
 }
 
