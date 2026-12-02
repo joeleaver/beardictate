@@ -1,12 +1,15 @@
 # beardictate — handover
 
-Last updated: 2026-12-01 (0.1.25 prepared, not published). Read this, then
+Last updated: 2026-12-01 (0.1.25 published for Windows, site v28). Read this, then
 [DESIGN.md](DESIGN.md), which is canonical for *what* we're building. This
 file is *where things stand*.
 
-## Start here (2026-12-01: 0.1.25 prepared, not published; 0.1.24 is live for Windows, site v27)
+## Start here (2026-12-01: 0.1.25 published for Windows, site v28)
 
-**0.1.25 is prepared, not yet built or published**: version bumped and
+**0.1.25 is published for Windows** (2026-12-01, site v28, from main `6ce8202`;
+0.1.23 and 0.1.24 Windows pruned). Packed and smoke-tested on NICO-TOP (its
+test installs are `a1db5116` and `38529140`, not testers). Not tried on a real
+microphone first (Joe: let testers' telemetry show it). Version bumped and
 WHATS_NEW written, with everything below up to "0.1.24 (`6e1affb`…" in it.
 
 **After 0.1.24, in 0.1.25: microphone recovery** (`engine/mic_recover.rs`,

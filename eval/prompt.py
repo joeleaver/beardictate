@@ -60,6 +60,13 @@ def default_prompt_path() -> Path:
     return RUNTIME_PROMPT if RUNTIME_PROMPT.exists() else BASELINE_PROMPT
 
 
+def special_words_section(words: list[str]) -> str:
+    """The {special_words} block of a prompt: empty when the author has no list."""
+    if not words:
+        return ""
+    return f"Special words (the speech recognizer may have misheard these): {', '.join(words)}\n\n"
+
+
 MARKS = {"us": ("\u201c", "\u201d"), "uk": ("\u2018", "\u2019")}
 ROLES = {"=== SYSTEM ===": "system", "=== USER ===": "user", "=== ASSISTANT ===": "assistant"}
 
@@ -87,9 +94,12 @@ class Prompt:
         secs = tuple((r, t.rstrip("\n") if r == "assistant" else t.strip("\n")) for r, t in out)
         return cls(secs, path)
 
-    def messages(self, context: str, raw: str, style: str = "us") -> list[dict[str, str]]:
+    def messages(self, context: str, raw: str, style: str = "us",
+                 special_words: list[str] | None = None) -> list[dict[str, str]]:
         ctx = trim_context(context)
         o, c = MARKS[style]
         values = {"style_rule": style_rule(style), "context": ctx if ctx.strip() else EMPTY_CONTEXT, "raw": raw,
-                  "open": o, "close": c}
+                  "open": o, "close": c, "special_words": special_words_section(special_words or []),
+                  # bare-tag formats (bear-tags-v1): no wording, no sentinel for an empty context
+                  "style": style, "context_raw": ctx.strip(), "names": ", ".join(special_words or [])}
         return [{"role": r, "content": substitute(t, values)} for r, t in self.sections]

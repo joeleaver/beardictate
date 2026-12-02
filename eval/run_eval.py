@@ -102,7 +102,8 @@ def run(args: argparse.Namespace, base_url: str) -> Path:
         model_in = model_input(case, not args.no_command_pass)
         body: dict[str, object] = {
             "model": args.model,
-            "messages": prompt.messages(case.get("context", ""), model_in, case.get("style", "us")),
+            "messages": prompt.messages(case.get("context", ""), model_in, case.get("style", "us"),
+                                        case.get("special_words")),
             "temperature": args.temperature,
             "max_tokens": args.max_tokens,
         }

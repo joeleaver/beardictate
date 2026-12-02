@@ -1,3 +1,76 @@
 {"id": "narr-01", "output": "The rain had not stopped for three days, and Mara was starting to think it never would.", "latency_ms": 50247.6, "model_input": "The rain had not stopped for three days, and um, Mara was was starting to think it never would."}
 {"id": "narr-02", "output": "She pulled the shutters closed and lit the lamp on the windowsill.", "latency_ms": 48478.0, "model_input": "Uh, she pulled the the shutters closed and lit the lamp on the windowsill."}
 {"id": "narr-03", "output": "By the time the ferry reached Holloway Point, the fog had swallowed the lighthouse whole.", "latency_ms": 70568.4, "model_input": "By the time the ferry reached Holloway Point, um, the fog had swallowed the lighthouse whole."}
+{"id": "narr-04", "output": "She reached for the kettle and found it cold.", "latency_ms": 44944.0, "model_input": "She reached for the, uh, she reached for the kettle and found it cold."}
+{"id": "narr-05", "output": "The kitchen smelled of burnt sugar and wet wool. Nobody had cleaned it since the winter.", "latency_ms": 48726.2, "model_input": "Uh, the kitchen smelled of burnt sugar and wet wool. Um, nobody had cleaned it since the winter."}
+{"id": "narr-06", "output": "The old man limped down the lane toward the churchyard.", "latency_ms": 43445.4, "model_input": "The old man walked, uh, the old man limped down the lane toward the churchyard."}
+{"id": "narr-07", "output": "The letter arrived on a Tuesday, which was strange, because the post never came on Tuesdays.", "latency_ms": 51000.1, "model_input": "Uh, the the letter arrived on a Tuesday, um, which was strange, because the post never came on Tuesdays."}
+{"id": "narr-08", "output": "", "latency_ms": 114925.0, "model_input": "Um, the streetlights flickered on one by one, and and somewhere below a dog began to bark."}
+{"id": "narr-09", "output": "I don't remember the drive home. I remember the radio playing something old and the wipers keeping time.", "latency_ms": 74503.0, "model_input": "I I don't remember the drive home. I remember the radio, uh, playing something old and the the wipers keeping time."}
+{"id": "narr-10", "output": "", "latency_ms": 115657.5, "model_input": "Hmm, the house was smaller than she remembered. Er, the porch sagged, and the paint had gone the color of old teeth."}
+{"id": "narr-11", "output": "", "latency_ms": 122895.1, "model_input": "um so they waited. and waited. the bus never came."}
+{"id": "narr-12", "output": "Ellen folded the letter into thirds and slid it under the clock.", "latency_ms": 49635.0, "model_input": "Ellen folded the letter into, um, into thirds and slid it under the clock."}
+{"id": "tag-01", "output": "“I'm not going back there,” she said.", "latency_ms": 63596.8, "model_input": "I'm not going back there, she said."}
+{"id": "tag-02", "output": "“Where's the key?” he asked.", "latency_ms": 54182.0, "model_input": "Where's the key? He asked."}
+{"id": "tag-03", "output": "", "latency_ms": 118439.4, "model_input": "Martin said, we should have left an hour ago."}
+{"id": "tag-04", "output": "“I suppose,” she said slowly, “that you'll want the money now.”", "latency_ms": 99570.0, "model_input": "I suppose, she said slowly, that you'll want the money now."}
+{"id": "tag-05", "output": "“Get your coat,” Mom said. “We’re leaving.”", "latency_ms": 48004.5, "model_input": "Um, get your coat, Mom said. Uh, we're leaving."}
+{"id": "tag-06", "output": "", "latency_ms": 110689.1, "model_input": "It's empty, he said, it's been empty all week."}
+{"id": "tag-07", "output": "", "latency_ms": 110885.3, "model_input": "Stop! The guard shouted."}
+{"id": "tag-08", "output": "", "latency_ms": 112986.3, "model_input": "I don't care what the doctor says, Grandpa grumbled. I'm having the pie."}
+{"id": "tag-09", "output": "“Fine,” Lucy said, and slammed the door.", "latency_ms": 63688.6, "model_input": "Fine, Lucy said, and slammed the door."}
+{"id": "tag-10", "output": "“It is late,” said the captain. “We sail at dawn.”", "latency_ms": 56617.9, "model_input": "It is late, said the captain. We sail at dawn."}
+{"id": "tag-11", "output": "", "latency_ms": 113028.7, "model_input": "Uh, don't move, Theo whispered. There's something in the the reeds."}
+{"id": "tag-12", "output": "", "latency_ms": 117825.4, "model_input": "Do you think, she asked, that anyone will notice?"}
+{"id": "untag-01", "output": "", "latency_ms": 117287.1, "model_input": "You're late again."}
+{"id": "untag-02", "output": "", "latency_ms": 116745.1, "model_input": "Sorry, the bus broke down. I swear it wasn't my fault."}
+{"id": "untag-03", "output": "", "latency_ms": 124235.3, "model_input": "Um, no. Should I?"}
+{"id": "untag-04", "output": "“I never wanted any of this.”", "latency_ms": 84953.7, "model_input": "I never wanted any of this."}
+{"id": "untag-05", "output": "", "latency_ms": 112293.0, "model_input": "Uh, only me. Don't shoot."}
+{"id": "untag-06", "output": "“Hey! Over here!”", "latency_ms": 51853.9, "model_input": "Hey! Over here!"}
+{"id": "untag-07", "output": "", "latency_ms": 112564.0, "model_input": "Hello? Who is this?"}
+{"id": "untag-08", "output": "", "latency_ms": 114588.7, "model_input": "I'll go. Give me the axe."}
+{"id": "untag-09", "output": "", "latency_ms": 114332.4, "model_input": "Thanks. I needed this."}
+{"id": "untag-10", "output": "", "latency_ms": 114028.7, "model_input": "Well what? I've told you everything."}
+{"id": "infer-01", "output": "", "latency_ms": 120187.8, "model_input": "Where are you going? She asked. Uh, he didn't look up from the the map. I told you, he said. To the river."}
+{"id": "infer-02", "output": "", "latency_ms": 126293.6, "model_input": "The river's flooded, you know that. It's been flooded since Tuesday. So what? I'll swim. He folded the map and and stood up."}
+{"id": "infer-03", "output": "", "latency_ms": 135160.6, "model_input": "What are you doing up here? Thinking. About what? Nothing. Everything. Go away."}
+{"id": "infer-04", "output": "", "latency_ms": 115218.4, "model_input": "You did. There are crumbs on your shirt. Uh, those are from breakfast."}
+{"id": "infer-05", "output": "", "latency_ms": 118726.5, "model_input": "Sam. Sam what? Just Sam."}
+{"id": "infer-06", "output": "", "latency_ms": 120199.2, "model_input": "Every word, the lawyer replied. Then I'll contest it. Um, you can try."}
+{"id": "infer-07", "output": "", "latency_ms": 118879.0, "model_input": "Devendra, do you know what time it is? Sorry. I know. I just, I needed to hear your voice."}
+{"id": "infer-08", "output": "", "latency_ms": 119612.5, "model_input": "He did. She did. Uh, I don't care who did it. Someone's paying for the glass."}
+{"id": "infer-09", "output": "", "latency_ms": 115520.1, "model_input": "At home. Alone? With my cat. Does the cat have a name? Biscuit."}
+{"id": "infer-10", "output": "", "latency_ms": 123731.4, "model_input": "Joel kicked the dead fire apart. Where else is there? North. There's always north."}
+{"id": "infer-11", "output": "“It’s too early to say. The next 48 hours will tell us a lot.”", "latency_ms": 115237.0, "model_input": "It's too early to say. Um, the next 48 hours will tell us a lot."}
+{"id": "infer-12", "output": "", "latency_ms": 114627.5, "model_input": "Peregrine Ashdown. The clerk's pen paused. Like the bird? Like the bird."}
+{"id": "cont-01", "output": "", "latency_ms": 133701.2, "model_input": "I gave you the best years of my life. What else is there?"}
+{"id": "cont-02", "output": "", "latency_ms": 111670.3, "model_input": "Not even a proper roof over our heads, and we were happy. Uh, he sat back. Happier than you'll ever be."}
+{"id": "cont-03", "output": "", "latency_ms": 103721.2, "model_input": "They found him in the cellar, uh, still sitting in his chair. Mr. Albrecht smiled thinly."}
+{"id": "cont-04", "output": "", "latency_ms": 97029.2, "model_input": "A clock, a radio, a broken heart. And then one day he, uh, he just walked away. She folded her hands."}
+{"id": "cont-05", "output": "", "latency_ms": 93355.2, "model_input": "Burn this letter.” She burned it."}
+{"id": "cont-06", "output": "", "latency_ms": 91649.7, "model_input": "Ben said, uh, none of this would have happened."}
+{"id": "cont-07", "output": "", "latency_ms": 91544.9, "model_input": "Something that moves at night. I've heard it."}
+{"id": "cont-08", "output": "", "latency_ms": 92740.5, "model_input": "Not now, Lieutenant. The captain didn't turn around."}
+{"id": "cont-09", "output": "", "latency_ms": 99247.9, "model_input": "Whatever anyone tells you. Uh, promise me. I promise, I said."}
+{"id": "cont-10", "output": "", "latency_ms": 102506.5, "model_input": "requesting immediate, uh, immediate support. Over. Base came back at once. Kestrel, hold your position."}
+{"id": "beat-01", "output": "", "latency_ms": 102037.2, "model_input": "I don't know. She rubbed her eyes. Maybe tomorrow."}
+{"id": "beat-02", "output": "", "latency_ms": 110610.2, "model_input": "Look at this. Pete spread the drawings across the table. Uh, every one of them is signed."}
+{"id": "beat-03", "output": "", "latency_ms": 100611.0, "model_input": "The problem, he tapped the screen, is right here."}
+{"id": "beat-04", "output": "", "latency_ms": 94017.5, "model_input": "Lena set down her fork. You're serious. I've never been more serious. Uh, he reached across the table for her hand."}
+{"id": "beat-05", "output": "", "latency_ms": 103559.1, "model_input": "Well. Gran wiped her hands on her apron. I suppose you'd better come in."}
+{"id": "beat-06", "output": "", "latency_ms": 113905.8, "model_input": "He laughed. That's the worst idea you've ever had. Then he picked up the rope."}
+{"id": "beat-07", "output": "", "latency_ms": 114343.7, "model_input": "Uh, Tess shoved the the drawer shut. Not one word to your father. Understood? Understood."}
+{"id": "beat-08", "output": "", "latency_ms": 114068.4, "model_input": "Okay, okay. Mira held up both hands. I'll tell them. But you're coming with me."}
+{"id": "beat-09", "output": "", "latency_ms": 115275.4, "model_input": "You can't be serious, Felix said, setting down his glass. I'm completely serious."}
+{"id": "beat-10", "output": "", "latency_ms": 112524.2, "model_input": "The sergeant stood. Right. Everyone out."}
+{"id": "embed-01", "output": "The sign on the door said back in five minutes, but it had said that for an hour.", "latency_ms": 61166.9, "model_input": "The sign on the door said back in five minutes, but it had said that for an hour."}
+{"id": "embed-02", "output": "", "latency_ms": 110335.7, "model_input": "Not again, Clara thought. Not tonight."}
+{"id": "embed-03", "output": "", "latency_ms": 119351.8, "model_input": "And then he looks at me and says, I never loved you, just like that, Nora said."}
+{"id": "embed-04", "output": "", "latency_ms": 128091.5, "model_input": "The headline read Local Man Wins Pumpkin Contest Again, and underneath it was a picture of my uncle."}
+{"id": "embed-05", "output": "", "latency_ms": 122253.9, "model_input": "On the fridge, in her mother's handwriting, was a note. Gone to the coast. Feed the cat."}
+{"id": "embed-06", "output": "She said that she would be home by nine, but she wasn't.", "latency_ms": 46081.4, "model_input": "She said that she would be home by nine, um, but she wasn't."}
+{"id": "embed-07", "output": "Everyone in town called it the Big House, though it only had four rooms.", "latency_ms": 40810.4, "model_input": "Everyone in town called it the Big House, though it only had four rooms."}
+{"id": "embed-08", "output": "", "latency_ms": 105986.6, "model_input": "Can't you read? The farmer pointed at the sign. It says no trespassing."}
+{"id": "cmd-01", "output": "", "latency_ms": 109957.1, "model_input": "“Get down.” Tom hissed.\n\nShe dropped to her knees, um, just as the the headlights swept across the field."}
+{"id": "cmd-02", "output": "", "latency_ms": 111355.8, "model_input": "\n\nThe next morning, the snow had stopped."}
