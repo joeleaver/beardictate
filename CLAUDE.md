@@ -26,3 +26,11 @@ Never copy it into the repo, a command line or a message.
 Exports hold testers' own words and recordings, so write them to your
 scratchpad, never into the repo, and delete them when you're done. Install
 `0badc0ffee…` (app `test`) is a deploy check, not a tester.
+
+## CI
+
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`, and can be started by hand: a Windows job and a Linux job, each with clippy, the build and the tests. A run takes about 25–30 minutes.
+
+- **Per PR and per landing:** the same full run, on both OSes. The PR's own green run is the landing gate; there's no batching.
+- **Per release:** packaging and the smoke test on a real machine, as HANDOVER.md describes.
+- Work reaches `main` through a reviewed pull request (global rules: `~/.claude/rules/git-autonomy.md`, `batched-ci.md`).
