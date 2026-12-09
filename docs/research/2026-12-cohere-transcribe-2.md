@@ -43,7 +43,7 @@ tidies the result.
   - 119 pairs of consecutive segments split by a 0.6–8 s pause;
   - 84 segments Nemotron typed nothing for;
   - 116 segments below −50 dBFS;
-  - 100 segments from the 2026-10-20 always-listening room recording;
+  - 100 segments of room audio recorded while always listening;
   - 10 segments the speaker then scratched.
 - **Reference for testers' audio.** Nobody listened to these clips. The
   reference is Parakeet TDT 0.6B v3 fp32 and Granite Speech 5.0 2B: two
@@ -53,8 +53,8 @@ tidies the result.
   - "Closer voter" scores every segment against whichever voter is closer.
     It favours offline models, Cohere included.
 - **Nemotron's live text is not the reference baseline.** The `transcribed`
-  text in telemetry often covers more speech than the uploaded clip (26 words
-  against 52 on one segment), so Nemotron was re-run on the same clips with
+  text in telemetry often covers more speech than the uploaded clip (up to
+  twice as many words), so Nemotron was re-run on the same clips with
   `bd file`.
 - Cohere ran through transformers (git main, 5.28.0.dev0), bf16 on an RX
   9070 (ROCm 7.1), and fp32 on 8 pinned CPU cores, decoding greedily in
@@ -147,8 +147,8 @@ or `!`.
 - **Cohere ends every clip with a full stop**, whether or not the sentence
   has ended. As a "sentence ended?" signal it is worse than Nemotron's, so
   it gives no reason to shorten the sentence wait.
-- **The wait testers actually use:** in telemetry since 2026-11-15, 1.5 s
-  is the usual setting. One tester used 2.9 s (381 segments) and 2 s (458).
+- **The wait testers actually use:** in telemetry since 2026-11-15, the
+  setting ranged from 1.5 s (the usual) to 2.9 s.
 
 ## Speed
 
