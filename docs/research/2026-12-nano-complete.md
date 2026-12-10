@@ -62,8 +62,9 @@ All of it is outside the repo, in `/mnt/data/cohere-eval/full/`: `rs/`
     per special word, as in the decoder report.
 - **The gate.** Each utterance goes through sherpa-onnx's zipformer-small
   AudioSet tagger (`AudioTagging`, the app's sherpa-onnx crate). It passes
-  when the highest of the nine speech classes reaches 0.086, the threshold
-  from the gate report. A rejected utterance is dropped and types nothing.
+  when the highest of the nine speech classes reaches 0.086. That is the gate
+  report's "3 lost" setting: the threshold that loses 3 of its 1,182
+  real-speech clips. A rejected utterance is dropped and types nothing.
   The optional encoder head was not used.
 - **Sentence ends.** When the VAD ends an utterance, `hold()` decodes the
   stream so far, forcing the words already held as a prefix. If
@@ -71,8 +72,8 @@ All of it is outside the repo, in `/mnt/data/cohere-eval/full/`: `rs/`
   listener finishes at once instead of waiting 1.5 s. Otherwise it returns
   the text without the mark, as Nemotron does, and the listener waits.
 - **A bounded window.** A held stream is decoded again whole with each new
-  utterance. Unbounded, a long passage with no sentence end grew to 61 s of
-  audio, and a decode took 2.6 s on NICO-TOP. Past 12 s, the words so far
+  utterance. Unbounded, a long passage with no sentence end grew to 66 s of
+  audio, and a decode took 2.9 s on NICO-TOP. Past 12 s, the words so far
   are now kept as text and the next utterance starts a fresh window. That
   brought NICO-TOP's p90 decode from 2.5 s to 0.8 s. The text was the same
   on testers' units (word error rate 3.2% either way).
@@ -104,7 +105,8 @@ of stream holding 58 minutes of speech in 1,074 segments.
   reports, each utterance and hold was also run through two offline
   recognizers outside the comparison: Parakeet TDT 0.6B v3 and Granite
   Speech 5.0 2B. "Agreed refs" scores only where the two give the same
-  words; "closer voter" scores everything against whichever is closer.
+  words; "closer voter" scores everything against whichever is closer, leaving out
+  items where both references are empty.
   Both references are offline models, like Nano, which may flatter Nano a
   little.
 
@@ -119,7 +121,7 @@ Eight replays ran at once, Nano on 3 threads, at a load average of about
 | Utterances typed (of 1,069) | 1,042 | 1,021 |
 | Typed where the other typed nothing | 23 | 2 |
 | Word error rate, agreed refs (598 utterances, 4,116 words) | **3.2%** | 5.1% |
-| Word error rate, closer voter (all 1,069) | **6.3%** | 9.4% |
+| Word error rate, closer voter (1,049 with a reference) | **6.3%** | 9.4% |
 | Utterances with fewer errors (agreed refs) | 87 | 32 |
 | Utterance ends in `.`, `?` or `!` | 909 | 685 |
 | Last word on screen after the speech, median / p90 | 0.66 / 0.84 s | 0.59 / 0.68 s |
@@ -162,7 +164,7 @@ Eight replays ran at once, Nano on 3 threads, at a load average of about
 
 ## Latency with Bear
 
-Six random units (635 s of stream, 100 utterances), each chain alone with
+Six random units (635 s of stream, 103 utterances), each chain alone with
 Bear on the GPU (RX 9070, Vulkan), as the app runs it. The load average
 was 2–5 for Nano's runs and 6–13 for Nemotron's, which came second while
 another session started work.
@@ -191,7 +193,7 @@ the hold, the audio in real time, then the release. Cleanup off.
 | Holds typed (of 150) | 144 | 142 |
 | Typed where the other typed nothing | 2 | 0 |
 | Word error rate, agreed refs (81 holds, 755 words) | 2.5% | 2.5% |
-| Word error rate, closer voter (all 150) | **7.4%** | 9.0% |
+| Word error rate, closer voter (147 with a reference) | **7.4%** | 9.0% |
 | Holds with fewer errors (agreed refs) | 8 | 5 |
 | Last words after release, median / p90 / max | −0.16 / 0.15 / 0.67 s | −0.20 / 0.08 / 0.23 s |
 
@@ -231,7 +233,7 @@ WSL runner then picked up work, so the load during them is given too.
 |---|---|---|---|
 | CPU time over 305 s of stream | **105 s** | 187 s | 715 s |
 | Peak working set | 1,148 MB | 1,646 MB | 781 MB |
-| Decode, median / p90 / max | 361 / 794 / 1,349 ms | 490 / 2,485 / 2,856 ms | — |
+| Decode, median / p90 / max | 361 / 794 / 1,349 ms | 493 / 2,485 / 2,856 ms | — |
 | Last word on screen, median / p90 | 1.00 / 1.60 s | 1.09 / 2.60 s | 0.69 / 0.76 s |
 | Sentence's full stop, median / p90 | **1.00 / 1.56 s** | 0.96 / 2.33 s | 2.25 / 2.49 s |
 | Load before / average during (% CPU) | 19 / 48 | 8 / 9 | 7 / 21 |
@@ -241,7 +243,7 @@ WSL runner then picked up work, so the load during them is given too.
 - Nano's peak RAM most likely follows ONNX Runtime's memory arena, which
   grows to the largest window decoded. That would explain why bounding the
   window also lowered it.
-- The gate takes a median 80 ms per utterance there, 20 ms here.
+- The gate takes a median 94 ms per utterance there, 20 ms here.
 
 **Download**
 
