@@ -37,8 +37,16 @@ pub(crate) fn bpe_vocab(tokens: &Path) -> Result<String, AsrError> {
             std::process::id(),
             WRITES.fetch_add(1, Ordering::Relaxed)
         ));
-        fs::write(&tmp, &vocab).map_err(io(format!("writing {}", tmp.display())))?;
-        fs::rename(&tmp, &path).map_err(io(format!("renaming to {}", path.display())))?;
+        let written = fs::write(&tmp, &vocab)
+            .map_err(io(format!("writing {}", tmp.display())))
+            .and_then(|()| {
+                fs::rename(&tmp, &path).map_err(io(format!("renaming to {}", path.display())))
+            });
+        if written.is_err() {
+            // Each write has its own name, so a failed one would otherwise stay behind.
+            let _ = fs::remove_file(&tmp);
+        }
+        written?;
     }
     path.to_str()
         .map(str::to_owned)
