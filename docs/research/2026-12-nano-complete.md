@@ -12,6 +12,23 @@ The question: can Nano replace Nemotron, or be offered as a choice, and in
 which modes?
 
 **Verdict: offer Nano as a choice in both modes; don't replace Nemotron yet.**
+
+> **Correction (2026-12-10).** The early sentence close measured here is
+> wrong too often to ship. [2026-12-sentence-end-cues.md](2026-12-sentence-end-cues.md)
+> labelled 1,352 pauses from testers' sessions and scored 1,070 of them in
+> normal mode. On those, this report's rule (close at once when
+> p(. ? !) ≥ 0.972) closes 172 of 462 mid-sentence thinking pauses, against
+> 24 for the fixed 1.5 s sentence wait; in list mode, 9 of 29 against 2.
+> Those p(end)s came from greedy decoding, without this chain's beam and
+> special-words bias, so the chain's own counts will differ somewhat, but
+> not by enough to close a gap of 172 against 24. Nano is
+> confident at most pauses: its median p(end) is 0.90 at thinking pauses.
+> So the faster full stops and tidied sentences below come from closing
+> too eagerly, and are not a gain to count. Nano should keep the sentence
+> wait, and use p(end) only to wait longer (4 s when p(end) is below about
+> 0.5, which cut wrong closes from 24 to 17 there). The verdict stands on
+> the other grounds: fewer word errors and far less CPU.
+
 - **Words: Nano is more accurate on testers' audio.** On 1,069 utterances
   from testers' always-listening sessions, Nano's word error rate is 3.2%
   and Nemotron's 5.1%. That is scored against the 598 utterances where two
@@ -25,11 +42,11 @@ which modes?
   typed nothing live, Nano types on 18 and Nemotron's replay on 11. Nobody
   has listened yet. A listening kit is ready (below), and the counts stay
   unresolved until Joe labels it.
-- **Sentences close sooner.** Nano's p(. ? !) ends 63% of utterances at
-  once, so the sentence's full stop arrives a median 0.70 s after the
-  speech, against 2.13 s for Nemotron, which waits out the 1.5 s sentence
-  wait. Whether those early ends are right on testers' speech isn't
-  measured here; on the bench, Nano makes fewer false ends than Nemotron.
+- **Sentences close sooner, but too eagerly (see the correction above).**
+  Nano's p(. ? !) ends 63% of utterances at once, so the sentence's full
+  stop arrives a median 0.70 s after the speech, against 2.13 s for Nemotron, which waits out the 1.5 s sentence
+  wait. On labelled testers' pauses, those early ends are wrong at 37% of
+  thinking pauses, so this is not a gain.
 - **Words don't stream.** Nano's text appears when the VAD ends the
   utterance, a median 0.66 s after the speech (p90 0.84 s). Nemotron's last
   words arrive at 0.59 s (p90 0.68 s), and its earlier words show up while
@@ -39,8 +56,8 @@ which modes?
   and 29 s against 243 s here. Its peak memory is higher: 1.15 GB against
   0.78 GB on NICO-TOP. The download is 544 MB against 662 MB.
 - **Why not replace:** the non-speech counts are unresolved, words don't
-  show while speaking, the early sentence ends are unverified on real
-  speech, and Nano capitalizes where a window restarts mid-sentence
+  show while speaking, the early sentence close is wrong too often (see the
+  correction above), and Nano capitalizes where a window restarts mid-sentence
   (below). As a choice, the user who wants live words keeps Nemotron.
 
 ## What was built
@@ -127,6 +144,9 @@ Eight replays ran at once, Nano on 3 threads, at a load average of about
 | Last word on screen after the speech, median / p90 | 0.66 / 0.84 s | 0.59 / 0.68 s |
 | Sentence's full stop after the speech, median / p90 | **0.70 / 2.20 s** | 2.13 / 2.40 s |
 
+Nano's sooner full stop comes from the early close, which the correction
+under the verdict rules out.
+
 - **Neither typed** on 25 utterances. Seven more were dropped as far
   voices by one chain or both, as the app does.
 - **Word disagreement** between the two, on the 1,019 utterances both
@@ -157,12 +177,16 @@ Eight replays ran at once, Nano on 3 threads, at a load average of about
 - **Sentence ends.** Nano closed 674 utterances early (63%). Where both
   typed, Nano's text ends in a mark and Nemotron's doesn't in 235
   utterances, and the reverse in 11. Nemotron leaves those open for the
-  sentence wait to close. Whether Nano's early ends are right isn't
-  measured on testers' audio: nobody marked where their sentences end. On
-  the decoder report's bench, at this threshold, Nano made 9 false ends in
-  34 mid-sentence pauses, against Nemotron's 16.
+  sentence wait to close. On the decoder report's bench, at this threshold,
+  Nano made 9 false ends in 34 mid-sentence pauses, against Nemotron's 16.
+  On 462 labelled thinking pauses from testers' sessions it made 172,
+  against 24 for the fixed sentence wait (see the correction above).
 
 ## Latency with Bear
+
+The sooner full stops and tidied sentences here come from the early close,
+which the correction under the verdict rules out. Read them as what the
+early close would give, not as a gain.
 
 Six random units (635 s of stream, 103 utterances), each chain alone with
 Bear on the GPU (RX 9070, Vulkan), as the app runs it. The load average
@@ -238,6 +262,9 @@ WSL runner then picked up work, so the load during them is given too.
 | Sentence's full stop, median / p90 | **1.00 / 1.56 s** | 0.96 / 2.33 s | 2.25 / 2.49 s |
 | Load before / average during (% CPU) | 19 / 48 | 8 / 9 | 7 / 21 |
 
+Nano's sooner full stop here also comes from the early close (see the
+correction under the verdict).
+
 - On the laptop, Nano decodes about 4 times slower than on this desktop,
   so its words land 0.3 s later than Nemotron's rather than 0.07 s.
 - Nano's peak RAM most likely follows ONNX Runtime's memory arena, which
@@ -302,7 +329,11 @@ default.
 5. **Sentence ends.** Nano's p(. ? !) is computed in `NanoAsr` and acted on
    through `StreamingAsr::hold`. Today a `None` from `hold` means "can't
    hold, finish now", which the listener (`stages/listen.rs`) already
-   handles by finishing at once. That is exactly an early close. One gap:
+   handles by finishing at once. That is exactly an early close, which
+   the correction above rules out: an integration should keep the sentence
+   wait for Nano too, and use p(end) only to lengthen it. What follows
+   applies if a later, better-calibrated signal makes an early close safe.
+   One gap:
    if an earlier stopped utterance is still waiting when `hold` returns
    `None`, the listener overwrites it. The prototype dodges this by
    reporting text early in `feed`. The real fix belongs in the trait and
@@ -345,8 +376,8 @@ default.
   mid-sentence, Nano starts the next one with a capital. Bear fixes most of
   this when cleanup is on. Carrying the last few words as a text prompt is
   the better fix, and is untested.
-- **Early sentence ends on real speech.** Nobody has marked where testers'
-  sentences end.
+- **Early sentence ends on real speech.** Since measured: wrong too often
+  (see the correction above).
 - **Special words on testers' own lists.** Telemetry no longer carries
   them, so this was measured only on the decoder report's clips.
 - **A laptop run with Bear.** NICO-TOP was timed with cleanup off only.
