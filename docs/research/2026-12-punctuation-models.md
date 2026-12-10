@@ -13,9 +13,9 @@ clean input, and on input that lost its "?" it lifts Bear's "?" F1 from
 0.51 to 0.85). It is a stopgap until a retrained Bear does this itself.**
 - **No model we found places dialogue quotes.** The punctuation taggers
   have no quote label. GECToR has one, but added quotes in 2 of 201 cases,
-  and its quote F1 fell. The small editing LLM and CoEdIT added no new
-  quoted spans; they changed words, and CoEdIT broke quotes the user had
-  dictated. Bear's quote F1 is 0.80. The best of the others is
+  and its quote F1 fell. The small editing LLM (quill-fix) added one
+  quoted span, in the wrong place, and CoEdIT added none. Both changed
+  words, and CoEdIT broke quotes the user had dictated. Bear's quote F1 is 0.80. The best of the others is
   the recognizer's own text, left alone, at 0.15 (only the quotes the user
   dictated).
 - **On our cases, no punctuation model clearly beats the recognizer's
