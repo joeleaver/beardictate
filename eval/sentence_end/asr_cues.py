@@ -48,7 +48,7 @@ def nemotron(model_dir: str):
         decoding_method="greedy_search")
 
 
-def held_text(rec, x: np.ndarray) -> str:
+def held_text(rec, x: np.ndarray) -> tuple[str, str]:
     s = rec.create_stream()
     s.accept_waveform(RATE, np.zeros(LEAD, np.float32))
     for i in range(0, len(x), RATE // 10):  # 100 ms chunks, as live audio comes

@@ -34,6 +34,9 @@ MAX_GAP = 1.5
 
 
 def deadline(a_text: str) -> float:
+    """When the listener closes after A, at the default 1.5 s wait (4 s after
+    an unfinished word). Testers on another wait are treated as on 1.5 s, as
+    the study scores every policy at that default."""
     words = re.sub(r"[.?!,]\s*$", "", a_text.rstrip()).split()
     last = re.sub(r"[^\w']", "", words[-1].lower()) if words else ""
     return 0.6 + (4.0 if last in segments.UNFINISHED else 1.5)

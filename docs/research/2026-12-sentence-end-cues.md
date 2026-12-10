@@ -20,9 +20,10 @@ using, but only to wait longer, not to close sooner.**
 - **Nano's p(end) is the one strong cue** (AUC 0.75, held out 0.74 by
   session, 0.73 by install). Text rules add little to it (0.75), and
   prosody adds nothing once Nano is in.
-- **Closing early is expensive even with Nano.** Held as safe as the fixed
-  1.5 s wait, the best variable wait closes only 36–93 of 608 ends sooner
-  (a perfect cue would close 418).
+- **Closing early is expensive even with Nano.** Without more wrong full
+  stops than the fixed 1.5 s wait, the best variable wait closes only 36–39
+  of 608 ends sooner (a perfect cue would close 418). All cues together
+  close 93 sooner, but with 29 wrong closes against 24.
 - **Waiting longer where Nano doubts works.** Keep 1.5 s, but wait 4 s when
   p(end) is below about 0.5. Held out, that cuts wrongly closed thinking
   pauses from 24 to 17 of 462 and delays 7–9 of 300 ends.
@@ -65,9 +66,9 @@ disagreements are "end" first, "mid" second.
 
 **How long the pauses are.** The speaker goes on at gap = pause + 0.4 s
 after the VAD's speech end (the recordings carry 0.2 s of padding each
-side). 153 of 462 thinking pauses run past 1.2 s, 40 past 2.1 s (where the
-fixed 1.5 s wait closes them) and 8 past 4.6 s (beyond a 4 s wait). Of 613
-real ends, 312 run past 2.1 s.
+side). 144 of 462 thinking pauses run past 1.2 s, 32 past 2.1 s (where the
+fixed 1.5 s wait closes them) and 7 past 4.6 s (beyond a 4 s wait). Of 608
+real ends, 309 run past 2.1 s.
 
 ## The cues
 
@@ -83,8 +84,10 @@ words heard so far. `features.py` and `asr_cues.py`.
 - **The pause** (the recording holds only its first 0.2 s): its level
   against the speech, and the zipformer-small AudioSet tagger's Breathing,
   Sigh, Humming, Hum, Gasp and speech scores on the last 0.5 s and 1 s.
-- **Text:** the listener's unfinished-word rule, a dangling word or comma
+- **Text:** the listener's unfinished-word rule, a dangling word
   (`eval/rejoin/score.py`), a filler ending the text, the number of words.
+  All on the words with any trailing mark or comma stripped, since the
+  listener has no mark at the pause.
 - **Nemotron's mark on the last word.** A's audio replayed through the
   app's Nemotron (100 ms chunks, then `hold()`'s 0.6 s of silence, then
   `finish()`'s 0.8 s more). It never punctuated the last word, at hold or
@@ -161,9 +164,12 @@ in the middle, max(4 s, W) when it is low. The two thresholds are the pair
 that closes the training folds' ends soonest without wrongly closing more
 of their thinking pauses than the fixed W does.
 
-**Normal mode, held out by session.** "Sooner" and "later" count the 300
-real ends the fixed wait itself closes (the rest close when the speaker
-goes on, whatever the wait):
+**Normal mode, held out by session.** "Sooner" and "later" count real
+ends (of 608) closed sooner or later than under the fixed wait; outside
+the perfect cue, they all come from the 300 the fixed wait itself closes
+(the rest close when the speaker goes on). A policy fitted to be "as safe
+as" the fixed wait on training folds can still close more thinking pauses
+on new sessions, as the last column shows:
 
 | Policy | Ends sooner | Ends later | Wrongly closed (of 462) |
 |---|---:|---:|---:|
@@ -200,7 +206,8 @@ The other way to use the cue: keep the 1.5 s wait, and wait 4 s when
 p(end) is low. The threshold is the highest one that delays at most 3%
 (or 10%) of the training folds' decided ends. It comes out between 0.44
 and 0.60 across folds; on the whole set about 15% of pauses fall under it,
-31% of thinking pauses and 4% of ends.
+31% of thinking pauses and 4% of ends (from an ad hoc query over the same
+predictions, not printed by `evaluate.py`).
 
 | Cues, delay budget | Wrongly closed (of 462) | Ends delayed (of 300) |
 |---|---:|---:|
@@ -261,9 +268,10 @@ findings (`eval/rejoin/FINDINGS.md`) stand.
    decode per pause (about 120 ms desktop; on NICO-TOP 361 ms median,
    794 ms p90 for a 12 s window), about 1.1 GB of RAM and a 515 MB
    download: not worth 7 fewer wrong stops in 462.
-4. **Where in `crates/bd-pipeline`:** `listen.rs`'s `Stopped` holds
+4. **Where:** `crates/bd-pipeline`'s `listen.rs`'s `Stopped` holds
    `unfinished: bool`, and `wait_after()` turns it into W or W×8/3.
-   Generalize that to a per-pause wait: have `StreamingAsr::hold()` return
+   Generalize that to a per-pause wait: have `StreamingAsr::hold()` (the
+   trait in `crates/bd-core/src/lib.rs`) return
    p(end) beside the text (`None` for Nemotron), store it in `Stopped`, and
    let `wait_after()` pick max(4 s, W) below the threshold. The threshold
    and the long wait belong with the other constants in
@@ -307,3 +315,10 @@ python $S/asr_cues.py --data $D --audio $D/flac --nemotron <as above> \
     --nano $D/nano.jsonl --nano-held $D/nano_held.jsonl                     # → asr.jsonl
 python -W ignore $S/evaluate.py --data $D --json $D/results.json   # has per-install counts: keep out of the repo
 ```
+
+`evaluate.py` prints the AUCs and every policy table above. A few figures
+came from ad hoc queries over the same files instead: the label check
+(a second labelling of 240 pauses), the pause-length counts, Nano's median
+p(end) per class, the patience threshold's range and shares, and the Nano
+chain's early-close table (thresholds applied to `p_end_nano_held` with the
+same close-time rule).
