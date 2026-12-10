@@ -13,23 +13,24 @@ clean input, and on input that lost its "?" it lifts Bear's "?" F1 from
 0.51 to 0.85). It is a stopgap until a retrained Bear does this itself.**
 - **No model we found places dialogue quotes.** The punctuation taggers
   have no quote label. GECToR has one, but added quotes in 2 of 201 cases,
-  and its quote F1 fell. Small editing LLMs and CoEdIT added almost none
-  and changed words. Bear's quote F1 is 0.80. The best of the others is
+  and its quote F1 fell. The small editing LLM and CoEdIT added no new
+  quoted spans; they changed words, and CoEdIT broke quotes the user had
+  dictated. Bear's quote F1 is 0.80. The best of the others is
   the recognizer's own text, left alone, at 0.15 (only the quotes the user
   dictated).
-- **On our cases, every punctuation model is worse than the recognizer's
+- **On our cases, no punctuation model clearly beats the recognizer's
   own punctuation.** Letting the best tagger (Horizon-Labs base) decide
   every mark gives punct F1 0.79, against 0.88 for the untouched text and
   0.94 for Bear. Letting it only add marks it is sure of changes almost
-  nothing (0.89). As a stage before Bear it costs a little: punct 0.94 →
+  nothing (0.88 → 0.89, the same as GECToR's). As a stage before Bear it costs a little: punct 0.94 →
   0.93, quotes 0.80 → 0.78. A tagger's wrong comma can also mislead Bear:
   "Pete, spread the drawings…" made Bear quote "Look at this, Pete!".
 - **Where a tagger does help is input that has lost its punctuation.** We
   took every comma out of the input and turned every "?" into "." On that
   input Bear alone gets commas at F1 0.63 and question marks at 0.51. With
   Horizon in front, it gets 0.75 and 0.84, and overall punct goes from
-  0.81 to 0.87. Bear rarely adds a mark the recognizer left out, which is
-  RETRAIN items 1, 10 and 13 again.
+  0.81 to 0.87. Bear puts back only some of the marks the recognizer left
+  out, which is RETRAIN items 1, 10 and 13 again.
 - **So the fix belongs in Bear's training data, and needs no teacher.**
   Bear's targets are finished text (novels, and the generated scenes of
   v4), so their punctuation is already right. What is missing is inputs that lack marks. `simulate.py`
@@ -95,7 +96,7 @@ What the taggers' model cards and label sets say:
 ## Results: our cases (201)
 
 8 CPU threads each. Latency here comes from the accuracy runs, which shared
-the machine (load average 10–60); see "Speed" for the clean numbers.
+the machine (load average 10–80); see "Speed" for the clean numbers.
 
 | run | , F1 | . F1 | ? F1 | ! F1 | — F1 | punct F1 | quote F1 | quotes ok | exact | cases changing words | p50 ms |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -125,8 +126,9 @@ the machine (load average 10–60); see "Speed" for the clean numbers.
 - **gector-punct** keeps only GECToR's edits that touch punctuation or
   quote tokens. Its one "case changing words" is a contraction the
   re-joining split.
-- **CoEdIT** added quotes in 9 cases, but in the wrong places (quote F1
-  0.12), and changed words in 24.
+- **CoEdIT** added no quoted span the input lacked. In 3 cases it removed
+  or broke quotes the user had dictated (quote F1 0.15 → 0.12), and it
+  changed words in 24.
 - **quill-fix** changed words in 8 cases, even under its "fix only"
   prompt. Through its chat template, the answer lands in
   `reasoning_content`, so it was run with the raw ChatML prompt from its
@@ -150,11 +152,12 @@ lets the tagger do one thing: turn a sentence-final "." (or a missing final
 mark) into "?" when it is at least 0.9 sure. Alone, before Bear, it scores "?" F1 0.99 on clean
 input (the recognizer's own: 0.97) and 0.68 on degraded input (0.00).
 
-- On clean input the stage changes 13 of 201 Bear outputs, mostly for the
-  worse:
+- On clean input the Horizon "add" (0.7) stage changes 13 of 201 Bear
+  outputs, mostly for the worse (the "?"-only stage changes 3):
   - a vocative comma that wasn't said ("Pete, spread the drawings…" →
     Bear quoted "Look at this, Pete!");
-  - "?" on a one-word answer ("Biscuit?"), which made Bear merge two turns;
+  - "?" on a one-word answer ("Biscuit?"), and in the same case Bear
+    joined two turns it had kept apart before;
   - and once, a comma Bear should have added and didn't ("“research,”
     but").
 - On degraded input, Bear alone puts back only some of the missing marks:
@@ -173,22 +176,22 @@ sessions kept the machine busy: the load average was 24–37 during the pass
 |---|---:|---:|---|
 | Horizon-Labs small (PyTorch fp32) | 24 | 32 | 37 |
 | Horizon-Labs base (PyTorch fp32) | 34 | 70 | 36 |
-| GECToR roberta-base | 56 | 110 | 33 |
-| pcs-en (ONNX) | 58 | 79 | 33 |
-| fullstop large (PyTorch fp32) | 103 | 141 | 36 → 33 |
-| quill-fix Q8_0 (llama.cpp) | 635 | 928 | 24 |
-| CoEdIT large (PyTorch fp32, greedy) | 1,678 | 2,915 | 33 → 24 |
-| **Bear v4 Q4_0 (llama.cpp)** | 1,328 | 1,930 | 24 → 30 |
+| GECToR roberta-base | 56 | 119 | 33 |
+| pcs-en (ONNX) | 58 | 80 | 33 |
+| fullstop large (PyTorch fp32) | 103 | 142 | 36 → 33 |
+| quill-fix Q8_0 (llama.cpp) | 635 | 947 | 24 |
+| CoEdIT large (PyTorch fp32, greedy) | 1,678 | 2,947 | 33 → 24 |
+| **Bear v4 Q4_0 (llama.cpp)** | 1,328 | 2,105 | 24 → 30 |
 
 Bear's full 201-case run earlier, at load 10–18, had p50 830 ms and p95
-1,730 ms. A tagger stage would add about 2–5% to Bear's time.
+1,730 ms (percentiles as `score.py` computes them). A tagger stage would add about 2–5% to Bear's time.
 
 ## Recommendation, in detail
 
 1. **Keep Bear as the only cleanup model.** None of the candidates places
    dialogue quotes, which is the hard case and the reason Bear exists. On
-   the marks they do predict, the taggers are worse than the recognizer's
-   own punctuation on our cases, so a stage in front of Bear mostly adds
+   the marks they do predict, the taggers are no better than the
+   recognizer's own punctuation on our cases, so a stage in front of Bear mostly adds
    latency and a few new errors.
 2. **Next fine-tune (RETRAIN 1, 10, 13): degrade the inputs.** In
    `simulate.py`, drop a share of commas (most of all before "and/but/so",
@@ -207,16 +210,16 @@ Bear's full 201-case run earlier, at load 10–18, had p50 830 ms and p95
 4. **Stopgap, measured: a question-mark helper.** Horizon-Labs small
    (int8 ONNX about 270 MB, Apache-2.0) runs before Bear and may only turn
    a sentence-final "." into "?", at ≥ 0.9 confidence.
-   - **Clean input:** it costs nothing (Bear's "?" F1 0.98 → 0.99, quotes
+   - **Clean input:** it costs almost nothing (Bear's "?" F1 0.98 → 0.99, quotes
      unchanged, exact 56% → 55%).
    - **Input whose "?" became ".":** Bear's "?" F1 goes from 0.51 to 0.85.
-   - **Cost:** about 25 ms on 8 threads, and a second runtime (ONNX) in the
-     app.
+   - **Cost:** about 25 ms on 8 threads in PyTorch fp32 (the int8 ONNX
+     build wasn't timed), and a second runtime (ONNX) in the app.
    - **What it addresses:** RETRAIN 1 and 10, where the recognizer ends
      about 1 in 7 real questions with ".".
    - **Before building it,** check on testers' text that it fires on those
-     questions and not on statements that start like questions ("What you
-     would call it."). If the next Bear learns to do this from degraded
+     questions and not on statements that start like questions ("Where you
+     park is up to you."). If the next Bear learns to do this from degraded
      inputs (item 2), drop the helper.
 
 ## Files
