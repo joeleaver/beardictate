@@ -15,9 +15,13 @@ which modes?
 
 > **Correction (2026-12-10).** The early sentence close measured here is
 > wrong too often to ship. [2026-12-sentence-end-cues.md](2026-12-sentence-end-cues.md)
-> labelled 1,070 pauses from testers' sessions. On those, this report's rule
-> (close at once when p(. ? !) ≥ 0.972) closes 172 of 462 mid-sentence
-> thinking pauses, against 24 for the fixed 1.5 s sentence wait. Nano is
+> labelled 1,352 pauses from testers' sessions and scored 1,070 of them in
+> normal mode. On those, this report's rule (close at once when
+> p(. ? !) ≥ 0.972) closes 172 of 462 mid-sentence thinking pauses, against
+> 24 for the fixed 1.5 s sentence wait; in list mode, 9 of 29 against 2.
+> Those p(end)s came from greedy decoding, without this chain's beam and
+> special-words bias, so the chain's own counts will differ somewhat, but
+> not by enough to close a gap of 172 against 24. Nano is
 > confident at most pauses: its median p(end) is 0.90 at thinking pauses.
 > So the faster full stops and tidied sentences below come from closing
 > too eagerly, and are not a gain to count. Nano should keep the sentence
@@ -39,8 +43,8 @@ which modes?
   has listened yet. A listening kit is ready (below), and the counts stay
   unresolved until Joe labels it.
 - **Sentences close sooner, but too eagerly (see the correction above).**
-  Nano's p(. ? !) ends 63% of utterances at once, so the sentence's full stop arrives a median 0.70 s after the
-  speech, against 2.13 s for Nemotron, which waits out the 1.5 s sentence
+  Nano's p(. ? !) ends 63% of utterances at once, so the sentence's full
+  stop arrives a median 0.70 s after the speech, against 2.13 s for Nemotron, which waits out the 1.5 s sentence
   wait. On labelled testers' pauses, those early ends are wrong at 37% of
   thinking pauses, so this is not a gain.
 - **Words don't stream.** Nano's text appears when the VAD ends the
@@ -140,6 +144,9 @@ Eight replays ran at once, Nano on 3 threads, at a load average of about
 | Last word on screen after the speech, median / p90 | 0.66 / 0.84 s | 0.59 / 0.68 s |
 | Sentence's full stop after the speech, median / p90 | **0.70 / 2.20 s** | 2.13 / 2.40 s |
 
+Nano's sooner full stop comes from the early close, which the correction
+under the verdict rules out.
+
 - **Neither typed** on 25 utterances. Seven more were dropped as far
   voices by one chain or both, as the app does.
 - **Word disagreement** between the two, on the 1,019 utterances both
@@ -176,6 +183,10 @@ Eight replays ran at once, Nano on 3 threads, at a load average of about
   against 24 for the fixed sentence wait (see the correction above).
 
 ## Latency with Bear
+
+The sooner full stops and tidied sentences here come from the early close,
+which the correction under the verdict rules out. Read them as what the
+early close would give, not as a gain.
 
 Six random units (635 s of stream, 103 utterances), each chain alone with
 Bear on the GPU (RX 9070, Vulkan), as the app runs it. The load average
@@ -250,6 +261,9 @@ WSL runner then picked up work, so the load during them is given too.
 | Last word on screen, median / p90 | 1.00 / 1.60 s | 1.09 / 2.60 s | 0.69 / 0.76 s |
 | Sentence's full stop, median / p90 | **1.00 / 1.56 s** | 0.96 / 2.33 s | 2.25 / 2.49 s |
 | Load before / average during (% CPU) | 19 / 48 | 8 / 9 | 7 / 21 |
+
+Nano's sooner full stop here also comes from the early close (see the
+correction under the verdict).
 
 - On the laptop, Nano decodes about 4 times slower than on this desktop,
   so its words land 0.3 s later than Nemotron's rather than 0.07 s.
