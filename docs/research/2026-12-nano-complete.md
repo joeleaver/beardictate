@@ -35,17 +35,19 @@ which modes?
   outside reference recognizers agree. Nano makes fewer errors on 87
   utterances, Nemotron on 32; the rest tie. On 150 simulated hotkey holds
   the two tie at 2.5%.
-- **Non-speech: Nano hears more, and hears it right.** In the full chain,
+- **Non-speech: Nano hears more, and transcribes voices right.** In the full chain,
   with the gate, Nano types on 23 utterances where Nemotron types nothing,
   and Nemotron on 2 where Nano types nothing. Both reference recognizers
   hear words in 17 of those 23. Of the 41 known segments where Nemotron
   typed nothing live, Nano types on 18 and Nemotron's replay on 11. Joe
-  labelled 20 of the 41 (below). What only Nano typed was a voice or sound
-  that wasn't the user's, mostly distant TV, and Nano transcribed the
-  voices accurately. Both chains type the TV elsewhere. Telling the user's
+  labelled 20 of the 41 (below). Of the 4 labelled where only Nano typed,
+  2 were another voice (distant TV), which Nano transcribed accurately,
+  and 2 were no speech at all; the other 3 are unlabelled. Both chains
+  type the TV elsewhere. Telling the user's
   voice from a room's is the gate's job, not the recognizer's, so this
-  doesn't count against Nano. It does mean always listening with Nano
-  needs a gate for background voices more than Nemotron does.
+  doesn't count against Nano. The 2 non-speech ones do, and are what the
+  gate should have caught. Either way, always listening with Nano needs a
+  better gate, for background voices and sounds, more than Nemotron does.
 - **Sentences close sooner, but too eagerly (see the correction above).**
   Nano's p(. ? !) ends 63% of utterances at once, so the sentence's full
   stop arrives a median 0.70 s after the speech, against 2.13 s for Nemotron, which waits out the 1.5 s sentence
