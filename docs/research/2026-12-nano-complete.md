@@ -35,13 +35,17 @@ which modes?
   outside reference recognizers agree. Nano makes fewer errors on 87
   utterances, Nemotron on 32; the rest tie. On 150 simulated hotkey holds
   the two tie at 2.5%.
-- **Non-speech: no longer a blocker, but not settled.** In the full chain,
+- **Non-speech: Nano hears more, and hears it right.** In the full chain,
   with the gate, Nano types on 23 utterances where Nemotron types nothing,
   and Nemotron on 2 where Nano types nothing. Both reference recognizers
   hear words in 17 of those 23. Of the 41 known segments where Nemotron
-  typed nothing live, Nano types on 18 and Nemotron's replay on 11. Nobody
-  has listened yet. A listening kit is ready (below), and the counts stay
-  unresolved until Joe labels it.
+  typed nothing live, Nano types on 18 and Nemotron's replay on 11. Joe
+  labelled 20 of the 41 (below). What only Nano typed was a voice or sound
+  that wasn't the user's, mostly distant TV, and Nano transcribed the
+  voices accurately. Both chains type the TV elsewhere. Telling the user's
+  voice from a room's is the gate's job, not the recognizer's, so this
+  doesn't count against Nano. It does mean always listening with Nano
+  needs a gate for background voices more than Nemotron does.
 - **Sentences close sooner, but too eagerly (see the correction above).**
   Nano's p(. ? !) ends 63% of utterances at once, so the sentence's full
   stop arrives a median 0.70 s after the speech, against 2.13 s for Nemotron, which waits out the 1.5 s sentence
@@ -55,7 +59,7 @@ which modes?
   about a seventh of Nemotron's CPU time: 105 s against 715 s on NICO-TOP,
   and 29 s against 243 s here. Its peak memory is higher: 1.15 GB against
   0.78 GB on NICO-TOP. The download is 544 MB against 662 MB.
-- **Why not replace:** the non-speech counts are unresolved, words don't
+- **Why not replace:** words don't
   show while speaking, the early sentence close is wrong too often (see the
   correction above), and Nano capitalizes where a window restarts mid-sentence
   (below). As a choice, the user who wants live words keeps Nemotron.
@@ -174,6 +178,21 @@ under the verdict rules out.
   gate report, Nano wrote on 40 of the 41 as isolated clips and the gate
   let 37 through. In the full chain, the VAD's context and the gate bring
   that down to 18.
+
+  **Joe's labels** on 20 of them, by what he heard: the user, another
+  voice (a TV or someone in the background), or no speech.
+
+  | In the replay | Labelled | The user | Another voice | No speech |
+  |---|---|---|---|---|
+  | Both type | 6 | 3 | 3 | 0 |
+  | Only Nano types | 4 | 0 | 2 | 2 |
+  | Neither types | 10 | 4 | 1 | 5 |
+
+  Three of the user's four where neither types are fillers such as "um", which
+  cleanup would drop anyway; the fourth is a cut-off one-word reply both chains
+  miss. Where Nano typed another voice, it transcribed it accurately. Joe
+  stopped there because the clips followed one pattern; the other 21 known
+  segments and the 25 one-chain utterances are unlabelled.
 - **Sentence ends.** Nano closed 674 utterances early (63%). Where both
   typed, Nano's text ends in a mark and Nemotron's doesn't in 235
   utterances, and the reverse in 11. Nemotron leaves those open for the
@@ -367,7 +386,10 @@ default.
    These are what the next round of tuning needs.
 
 **Still missing before shipping**
-- **Labels on the listening kit**, to settle the non-speech counts above.
+- **A gate for background voices.** The labelled segments show both
+  chains typing distant TV, and Nano more often because it hears more. A
+  level or distance check before the recognizer is the likely shape (Joe's
+  note on one clip). The labelled clips are its first test cases.
 - **Words while speaking.** Periodic decodes while the person talks are in
   the prototype (`--partials`) but weren't measured. Each one re-encodes
   the utterance, so on a laptop they cost CPU in proportion to how often
@@ -394,8 +416,8 @@ own words:
 
 `index.html` shows each clip's audio, what each chain typed, and a
 speech / not-speech / unclear choice. **Save labels** writes `labels.tsv`.
-`clips.tsv` lists the same rows. Until it is labelled, the counts above are
-unresolved.
+`clips.tsv` lists the same rows. Joe's labels on 20 of the known segments
+are scored under "Always listening"; the rest are unlabelled.
 
 ## Reproducing
 
