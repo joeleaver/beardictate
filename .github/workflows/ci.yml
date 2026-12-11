@@ -6,7 +6,8 @@
 # the stock sherpa-onnx 1.13.8, so Nemotron decodes greedily (releases are
 # cross-built with ours). Linux: our own sherpa-onnx (scripts/build-sherpa-onnx.sh,
 # cached by the script and patches), then clippy and the tests with Nemotron's
-# hotwords, and bd on the test wav. Releases are built on Joe's machine.
+# hotwords, and bd on the test wav, with Nemotron and with Nano (the packaged
+# Windows bd too). Releases are built on Joe's machine.
 name: CI
 
 on:
@@ -128,7 +129,7 @@ jobs:
       - name: Download the models (and the test wav the ASR tests read)
         shell: pwsh
         run: |
-          C:\t\release\bd.exe models download asr-nemotron-speech-streaming-en-0.6b-1120ms-int8 vad-silero cleanup-gemma-4-e2b-q4_0
+          C:\t\release\bd.exe models download asr-nemotron-speech-streaming-en-0.6b-1120ms-int8 asr-cohere-transcribe-2-nano-int8 tagger-zipformer-small-audioset-int8 vad-silero cleanup-gemma-4-e2b-q4_0
           if ($LASTEXITCODE) { exit 1 }
           $wavs = "$env:BD_MODELS_DIR\test_wavs"
           New-Item -ItemType Directory -Force $wavs | Out-Null
@@ -176,6 +177,15 @@ jobs:
           $log
           if ($LASTEXITCODE) { exit 1 }
           if (-not ($log -match "layers on GPU")) { throw "the cleanup model didn't load" }
+
+      # Nano through the packaged onnxruntime.dll (ort loads it at run time).
+      - name: Transcribe the test wav with the packaged bd and Nano
+        shell: pwsh
+        run: |
+          $out = & packaging\windows\stage\bd.exe file "$env:BD_MODELS_DIR\test_wavs\en.wav" --cleanup off --asr nano 2>&1 | ForEach-Object { "$_" }
+          $out
+          if ($LASTEXITCODE) { exit 1 }
+          if (-not ($out -match "(?i)ask not what your country can do for you")) { throw "Nano didn't hear the test wav" }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -242,7 +252,7 @@ jobs:
 
       - name: Download the models (and the test wav the ASR tests read)
         run: |
-          target/release/bd models download asr-nemotron-speech-streaming-en-0.6b-1120ms-int8 vad-silero
+          target/release/bd models download asr-nemotron-speech-streaming-en-0.6b-1120ms-int8 asr-cohere-transcribe-2-nano-int8 tagger-zipformer-small-audioset-int8 vad-silero
           mkdir -p "$BD_MODELS_DIR/test_wavs"
           [ -f "$BD_MODELS_DIR/test_wavs/en.wav" ] || curl -sSfL -o "$BD_MODELS_DIR/test_wavs/en.wav" \
             "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/test_wavs/en.wav"
@@ -258,5 +268,11 @@ jobs:
         run: |
           printf 'Kennedy\n' > words.txt
           out="$(target/release/bd file "$BD_MODELS_DIR/test_wavs/en.wav" --cleanup off --words words.txt)"
+          echo "$out"
+          grep -qi "ask not what your country can do for you" <<<"$out"
+
+      - name: Transcribe the test wav with bd and Nano
+        run: |
+          out="$(target/release/bd file "$BD_MODELS_DIR/test_wavs/en.wav" --cleanup off --asr nano --words words.txt)"
           echo "$out"
           grep -qi "ask not what your country can do for you" <<<"$out"

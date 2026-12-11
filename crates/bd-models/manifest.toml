@@ -141,7 +141,7 @@ license = "Apache-2.0"
 attribution = "Cohere Transcribe 2 Nano by Cohere Labs, licensed under the Apache License 2.0. ONNX export and int8 quantization by beardictate."
 homepage = "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano"
 sources = [
-    "https://huggingface.co/joeleaver/cohere-transcribe-2-nano-onnx/resolve/PENDING-UPLOAD/",
+    "https://huggingface.co/joeleaver/cohere-transcribe-2-nano-onnx/resolve/89c36385adcf0d5e420acf8d5579579b2bcf6272/",
 ]
 files = [
     { path = "encoder.int8.onnx", size = 371901682, sha256 = "f14a04cc1243bcaff076371161db4e05e57b7d767759265e482df7bb718c57f8" },
