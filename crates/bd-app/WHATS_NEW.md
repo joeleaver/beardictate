@@ -5,6 +5,12 @@ Shown once in the app, at the first start of a new version (see
 `- ` lines, newest first; write them for the people using the app, not for
 us. `site/publish.sh add` refuses a version with no section here.
 
+## 0.1.26
+
+- A second speech recognizer to choose from: Cohere Transcribe 2 Nano. It gets more of your words right than Nemotron and uses much less of your processor, but a sentence’s words appear when you pause rather than as you speak.
+- Nemotron stays the default: it puts words on the page as you speak, and works the processor harder.
+- To try Nano, open Settings › Recognition model and press Download next to it (about 540 MB). Once it’s in, choose it there and it loads straight away. You can switch back to Nemotron the same way at any time.
+
 ## 0.1.25
 
 - When your microphone stops working while always listening is on, beardictate now counts it as back only once it starts sending sound, not as soon as it opens, so it no longer looks awake while hearing nothing. If you chose a microphone in Settings, it looks for that one for a few seconds before falling back to your computer’s default.
