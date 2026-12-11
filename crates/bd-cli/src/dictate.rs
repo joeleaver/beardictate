@@ -28,11 +28,21 @@ pub enum ParagraphsArg {
     Auto,
 }
 
+fn parse_recognizer(s: &str) -> Result<setup::SpeechRecognizer, String> {
+    let names: Vec<&str> = setup::SpeechRecognizer::ALL.iter().map(|r| r.key()).collect();
+    setup::SpeechRecognizer::parse(s).ok_or_else(|| format!("one of: {}", names.join(", ")))
+}
+
 /// Options shared by `bd file` and `bd mic`.
 #[derive(Debug, Args)]
 pub struct DictateArgs {
     #[command(flatten)]
     pub cleanup: CleanupArgs,
+    /// The speech recognizer: nemotron streams words as they're said;
+    /// nano (Cohere Transcribe 2 Nano) is more accurate and lighter, and
+    /// writes a sentence's words when the speaker pauses.
+    #[arg(long, value_name = "NAME", default_value = "nemotron", value_parser = parse_recognizer)]
+    pub asr: setup::SpeechRecognizer,
     #[arg(long, value_enum, default_value_t)]
     pub style: StyleArg,
     /// Where new paragraphs come from besides "new paragraph": nowhere
@@ -140,7 +150,8 @@ fn spawn_pipeline(args: &DictateArgs) -> Result<Pipeline> {
         let text = std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
         hotwords.extend(text.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from));
     }
-    let asr = bd_pipeline::Recognizer::Live(Box::new(setup::load_streaming_asr(&store, &hotwords, args.hotword_boost)?));
+    let asr = bd_pipeline::Recognizer::Live(setup::load_streaming_asr(&store, args.asr, &hotwords, args.hotword_boost)?);
+    eprintln!("recognizer: {}", args.asr.key());
     let cleanup = setup::load_cleanup(&args.cleanup, &store)?;
     let live_typing = !(args.type_once && cleanup.is_some());
     match &cleanup {

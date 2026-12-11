@@ -60,6 +60,7 @@ pub struct MicView {
 pub enum Section {
     General,
     Microphone,
+    Recognition,
     Cleanup,
     Writing,
     Words,
@@ -67,9 +68,10 @@ pub enum Section {
 }
 
 impl Section {
-    const ALL: [(Section, &'static str); 6] = [
+    const ALL: [(Section, &'static str); 7] = [
         (Section::General, "general"),
         (Section::Microphone, "microphone"),
+        (Section::Recognition, "recognition-model"),
         (Section::Cleanup, "post-processing"),
         (Section::Writing, "writing"),
         (Section::Words, "special-words"),
@@ -284,12 +286,12 @@ pub fn wire(shared: &Shared) {
         });
     });
 
-    // Opening the Cleanup page reads the models folder again, to catch
+    // Opening a page of models reads the models folder again, to catch
     // downloads made with `bd models download` or a changed folder.
     let s = shared.clone();
     Effect::new(move || {
         let dir = s.settings.with(|st| st.models_dir.clone());
-        if s.section.get() == Section::Cleanup {
+        if matches!(s.section.get(), Section::Recognition | Section::Cleanup) {
             untracked(|| s.models.refresh(models::store(&dir).as_ref()));
         }
     });

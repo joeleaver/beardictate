@@ -274,7 +274,7 @@ pub fn loaded(settings: &Settings, models: &Arc<Models>) -> Loaded {
         focus: None,
     };
     let pipeline = Pipeline::spawn(parts, pipeline_config(settings, 1.0)).unwrap();
-    Loaded { pipeline, cleanup: "off".into(), template: None, info: None }
+    Loaded { pipeline, recognizer: settings.recognizer, cleanup: "off".into(), template: None, info: None }
 }
 
 pub struct Rig {

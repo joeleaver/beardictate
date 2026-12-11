@@ -48,7 +48,7 @@
     <article>
       <section>
         <h2 id="first-run">First run</h2>
-        <p>The first time you start beardictate, it asks to download the speech models it needs: Nemotron, which turns speech into text, and Silero, which hears your pauses, 663 MB in all. Every file is checked against a known checksum, and an interrupted download resumes where it stopped. You can dictate as soon as they’re in.</p>
+        <p>The first time you start beardictate, it asks to download the speech models it needs: Nemotron, which turns speech into text, and Silero, which hears your pauses, 663 MB in all. Every file is checked against a known checksum, and an interrupted download resumes where it stopped. You can dictate as soon as they’re in. To use the other speech recognizer instead, Cohere Transcribe 2 Nano, choose it under <em>Settings › Recognition model</em> before downloading.</p>
         <p>Tidying your words (taking out the ums, mending sentences) needs a post-processing model too, of about 2.7 to 2.9 GB. Download one from <em>Settings › Post-processing</em>; the recommended one is marked. Until you do, you get your words as heard, with punctuation and your voice commands.</p>
         <p>beardictate shows a small bear floating over your other windows, and another in your system tray. Its glow shows what it’s doing: red while it listens, green while it finishes the last sentence, amber when it needs you, violet while it loads, slate while it’s asleep. Drag the bear wherever suits you; turn it off under <em>Settings › General</em> if you’d rather have only the tray icon. (On Windows, new tray icons hide in the overflow menu, which is why the floating bear is there.)</p>
       </section>
@@ -150,6 +150,8 @@
 
       <section>
         <h2 id="settings">Settings worth knowing</h2>
+        <h3>Recognition model</h3>
+        <p>On <em>Settings › Recognition model</em>, which model turns your speech into words. <em>Nemotron Speech Streaming</em>, the default, puts words on the page as you speak. <em>Cohere Transcribe 2 Nano</em> is more accurate and uses much less of your processor, but a sentence’s words appear when you pause rather than as you speak. Download one to choose it; it loads when you do.</p>
         <h3>Tidy up and Dialog</h3>
         <p>On <em>Settings › Post-processing</em> (and in the bear’s menu). <em>Tidy up</em> takes out fillers, mends sentences and fixes punctuation and capitals; off, you get your words as heard. <em>Dialog</em>, for fiction, puts what your characters say in quotation marks and starts a new paragraph for a new speaker; it’s off unless you turn it on. The same page picks the model that does both: a bigger one is more reliable but needs a faster computer.</p>
         <h3>Paragraphs</h3>

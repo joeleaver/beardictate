@@ -310,6 +310,22 @@ correction under the verdict).
 What it takes to ship Nano as a recognizer choice. Nemotron stays the
 default.
 
+> **As built (2026-12-11).** The plan below shipped with these changes.
+> No `nano` cargo feature: `NanoAsr` builds everywhere, Windows CI
+> included. No `tokenizers`: `bd_asr` encodes special words with its own
+> SentencePiece BPE over `vocab.txt` (NFKC, then the lowest-id merge),
+> which matched `tokenizers` on all 20,021 words of a test list, Unicode
+> and emoji included, so the model ships no `tokenizer.json`. The tagger
+> comes as its two files from k2-fsa's Hugging Face repo at a pinned
+> commit, not the 111 MB archive. `load_streaming_asr` takes the
+> recognizer instead of a second `load_nano_asr`. Sentence ends (item 5)
+> use no `Hold` enum and never close early: `hold` returns
+> `Held { text, goes_on }`, and `goes_on` (p(end) below 0.5) makes the
+> listener wait the longer wait. `ort` gets the onnxruntime library's
+> path explicitly (beside the executable, or `ORT_DYLIB_PATH`), so
+> nothing is looked up on `PATH`. Nano's per-utterance log lines reach
+> telemetry under a budget of their own (`docs/telemetry.md`).
+
 1. **The setting.** `Settings` gains `recognizer: nemotron | nano`, shown
    in the settings window beside cleanup, and changing it reloads the
    engine as a cleanup change does. `engine/load.rs` picks the loader; the

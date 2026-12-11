@@ -4,6 +4,9 @@
 //! loaders' chatter [`MAX_CHATTER`] of its own, so a model load never uses
 //! up what's left for later warnings. llama.cpp's line per layer and per
 //! tensor is left out: the `load` event says how many layers went to the GPU.
+//! Nano's line per utterance (its gate's verdict, how long it decoded, how
+//! sure it was the sentence ended: numbers, never words) gets
+//! [`MAX_RECOGNIZER`], and every one counts: they differ only in numbers.
 
 use std::fmt::Write;
 use std::collections::HashMap;
@@ -17,9 +20,11 @@ use tracing_subscriber::layer::Context;
 
 const MAX_WARNINGS: u32 = 200;
 const MAX_CHATTER: u32 = 100;
+const MAX_RECOGNIZER: u32 = 400;
 
 static WARNINGS: AtomicU32 = AtomicU32::new(0);
 static CHATTER: AtomicU32 = AtomicU32::new(0);
+static RECOGNIZER: AtomicU32 = AtomicU32::new(0);
 
 /// The same message (numbers aside) is recorded this often, then only as it
 /// reaches 10, 100, 1000… times, with the count: wgpu's "Suboptimal present
@@ -54,6 +59,8 @@ fn power_of_ten(mut n: u32) -> bool {
 enum Budget {
     Warnings,
     Chatter,
+    /// What the recognizer did with each utterance.
+    Recognizer,
 }
 
 fn budget(level: &Level, target: &str, message: &str) -> Option<Budget> {
@@ -63,6 +70,9 @@ fn budget(level: &Level, target: &str, message: &str) -> Option<Budget> {
     }
     if *level <= Level::WARN {
         return Some(Budget::Warnings);
+    }
+    if target.starts_with("bd_asr::nano") && *level <= Level::INFO {
+        return Some(Budget::Recognizer);
     }
     let loader = target.starts_with("llama-cpp-2") || target.starts_with("bd_cleanup") || target.starts_with("beardictate::engine::load");
     (loader && !per_layer(message)).then_some(Budget::Chatter)
@@ -93,17 +103,21 @@ impl<S: Subscriber> tracing_subscriber::Layer<S> for Layer {
         let target = meta.target();
         let mut message = Message(String::new());
         event.record(&mut message);
-        let (count, max) = match budget(meta.level(), target, &message.0) {
+        let budget = budget(meta.level(), target, &message.0);
+        let (count, max) = match budget {
             Some(Budget::Warnings) => (&WARNINGS, MAX_WARNINGS),
             Some(Budget::Chatter) => (&CHATTER, MAX_CHATTER),
+            Some(Budget::Recognizer) => (&RECOGNIZER, MAX_RECOGNIZER),
             None => return,
         };
-        let n = times_seen(target, &message.0);
-        if !recorded(n) {
-            return;
-        }
-        if n > SAME_MESSAGE {
-            let _ = write!(message.0, " (seen {n} times)");
+        if budget != Some(Budget::Recognizer) {
+            let n = times_seen(target, &message.0);
+            if !recorded(n) {
+                return;
+            }
+            if n > SAME_MESSAGE {
+                let _ = write!(message.0, " (seen {n} times)");
+            }
         }
         if count.fetch_add(1, Ordering::Relaxed) >= max {
             return;
@@ -149,6 +163,10 @@ mod tests {
         assert_eq!(budget(&Level::INFO, "beardictate::engine::load", "speech: Nemotron"), Some(Budget::Chatter));
         assert_eq!(budget(&Level::INFO, "beardictate::update", "updates"), None);
         assert_eq!(budget(&Level::WARN, "beardictate::telemetry::upload", "x"), None);
+        assert_eq!(budget(&Level::INFO, "bd_asr::nano", "Nano decoded p_end=0.4"), Some(Budget::Recognizer));
+        assert_eq!(budget(&Level::WARN, "bd_asr::nano", "x"), Some(Budget::Warnings));
+        assert_eq!(budget(&Level::DEBUG, "bd_asr::nano", "x"), None);
+        assert_eq!(budget(&Level::INFO, "bd_asr::nemotron", "x"), None);
     }
 
     #[test]

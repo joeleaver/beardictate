@@ -78,9 +78,13 @@ beardictate includes, or links, these components:
 Models are not part of this program. The app downloads them from their
 publishers on request, each under its own license, shown in the app:
 
-- Parakeet Unified 0.6B English (NVIDIA), NVIDIA Open Model License:
-  licensed by NVIDIA Corporation under the NVIDIA Open Model License,
+- Nemotron Speech Streaming 0.6B English (NVIDIA), NVIDIA Open Model
+  License: licensed by NVIDIA Corporation under the NVIDIA Open Model
+  License,
   https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/
+- Cohere Transcribe 2 Nano (Cohere Labs), Apache License 2.0; the ONNX
+  export and int8 quantization are beardictate's, under the same license
+- Zipformer small AudioSet tagger (k2-fsa), Apache License 2.0
 - Silero VAD, MIT
 - Bear Gemma 4 E2B (beardictate's fine-tune of Google's Gemma 4 E2B),
   Apache License 2.0

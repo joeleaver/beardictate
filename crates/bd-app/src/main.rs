@@ -132,7 +132,8 @@ fn main() {
     telemetry::start(&paths);
     let updates = update::Updates::spawn(paths.updates.clone(), settings.auto_update, note);
     let shared = Shared::new(paths, settings, updates);
-    let first_run = shared.models.states.with(|s| !models::missing_speech(s).is_empty());
+    let recognizer = shared.settings.with(|s| s.recognizer);
+    let first_run = shared.models.states.with(|s| !models::missing_speech(recognizer, s).is_empty());
     // An alpha's first start (an update arrives silently, past the
     // installer's notice): the window opens on About, which says what's sent.
     let alpha_notice = telemetry::first_start(&shared.paths);

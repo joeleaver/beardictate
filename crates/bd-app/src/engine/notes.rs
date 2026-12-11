@@ -5,8 +5,9 @@ use serde_json::json;
 
 use crate::telemetry::{ms, record};
 
-/// Records what `event` says, before the engine acts on it.
-pub(super) fn note(event: &Event) {
+/// Records what `event` says, before the engine acts on it; `recognizer`
+/// is the one the pipeline was loaded with.
+pub(super) fn note(event: &Event, recognizer: bd_pipeline::setup::SpeechRecognizer) {
     let heard = matches!(event, Event::Transcribed { .. } | Event::Partial { .. } | Event::Commanded { .. });
     if heard && !crate::telemetry::dictating() {
         return;
@@ -22,7 +23,7 @@ pub(super) fn note(event: &Event) {
                 "gain": gain,
                 "pause_ms": pause.map(ms),
                 "asr_ms": ms(*elapsed),
-                "recognizer": "nemotron",
+                "recognizer": recognizer.key(),
                 "audio": cfg!(feature = "alpha") && !far,
             })
         }),

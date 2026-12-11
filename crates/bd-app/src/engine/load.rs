@@ -40,14 +40,14 @@ pub(super) fn load(settings: &Settings, gain: f32) -> Result<Loaded> {
         "" => Store::from_env()?,
         dir => Store::at(dir),
     };
-    if crate::models::speech().iter().any(|m| !bd_pipeline::setup::installed(&store, m)) {
+    if crate::models::speech(settings.recognizer).iter().any(|m| !bd_pipeline::setup::installed(&store, m)) {
         anyhow::bail!(NOT_DOWNLOADED);
     }
     let config = pipeline_config(settings, gain);
     let segmenter = setup::load_segmenter(&store)?;
     let hotwords = config.vocabulary.hotwords();
-    let asr = Recognizer::Live(Box::new(setup::load_streaming_asr(&store, &hotwords, settings.hotword_boost)?));
-    tracing::info!(destination = ?settings.destination, tidy = settings.tidy, "speech: Nemotron, streaming");
+    let asr = Recognizer::Live(setup::load_streaming_asr(&store, settings.recognizer, &hotwords, settings.hotword_boost)?);
+    tracing::info!(destination = ?settings.destination, tidy = settings.tidy, recognizer = settings.recognizer.key(), "speech loaded");
     let source = if settings.tidy { CleanupSource::parse(&settings.cleanup) } else { CleanupSource::Off };
     let cleanup = setup::load_cleanup(&source, &cleanup_options(settings), &store)?;
     let name = cleanup.as_ref().map_or_else(|| "off".to_string(), |c| c.name.clone());
@@ -63,7 +63,7 @@ pub(super) fn load(settings: &Settings, gain: f32) -> Result<Loaded> {
         focus: Some(focus_probe()),
     };
     let pipeline = Pipeline::spawn(parts, config).map_err(|e| anyhow::anyhow!(e))?;
-    Ok(Loaded { pipeline, cleanup: name, template, info })
+    Ok(Loaded { pipeline, recognizer: settings.recognizer, cleanup: name, template, info })
 }
 
 /// The `load` telemetry event: what loaded and how, or why it didn't.
@@ -77,7 +77,7 @@ fn note_load(settings: &Settings, loaded: &Result<Loaded>, started: Instant) {
         json!({
             "destination": settings.destination,
             "tidy": settings.tidy,
-            "asr": "nemotron",
+            "asr": settings.recognizer.key(),
             "cleanup": cleanup,
             "template": template,
             "gpu_layers": info.map(|i| i.gpu_layers),
@@ -232,6 +232,7 @@ impl<U: Ui> Worker<U> {
             Ok(l) => {
                 tracing::info!(cleanup = %l.cleanup, "models loaded");
                 self.cleanup_name = format!("Post-processing: {}", l.cleanup);
+                self.recognizer = l.recognizer;
                 // Settings changed while loading reach it now.
                 l.pipeline.reconfigure(self.live_config());
                 if self.testing {

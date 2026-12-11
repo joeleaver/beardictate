@@ -5,6 +5,7 @@ use std::time::Duration;
 use bd_commands::{CommandConfig, NumberStyle};
 use bd_core::{PunctuationPlacement, QuoteStyle, Spelling, Style};
 use bd_pipeline::sentence_wait;
+use bd_pipeline::setup::SpeechRecognizer;
 use serde::{Deserialize, Serialize};
 
 mod paths;
@@ -99,6 +100,9 @@ pub struct Settings {
     /// two keys (DESIGN.md "Hotkey"). On Wayland the desktop asks to approve
     /// it and may change it.
     pub hotkey: String,
+    /// The speech recognizer: Nemotron (words stream live) or Nano (more
+    /// accurate and lighter; words appear at a pause).
+    pub recognizer: SpeechRecognizer,
     /// `auto` (the recommended model if downloaded, else the largest), `off`,
     /// a catalog id, or a .gguf path.
     pub cleanup: String,
@@ -231,6 +235,7 @@ impl Default for Settings {
             tidy: true,
             dialog: false,
             tidy_device: TidyDevice::Auto,
+            recognizer: SpeechRecognizer::Nemotron,
             show_bear: true,
             list_mode: false,
             case_mode: bd_pipeline::CaseMode::Normal,
@@ -253,6 +258,7 @@ impl Default for Settings {
 /// [`Settings::live`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelSettings {
+    recognizer: SpeechRecognizer,
     cleanup: String,
     models_dir: String,
     tidy: bool,
@@ -359,6 +365,7 @@ impl Settings {
 
     pub fn models(&self) -> ModelSettings {
         ModelSettings {
+            recognizer: self.recognizer,
             cleanup: self.cleanup.clone(),
             models_dir: self.models_dir.clone(),
             tidy: self.tidy,
