@@ -4,7 +4,25 @@ Last updated: 2026-12-01 (0.1.25 published for Windows, site v28). Read this, th
 [DESIGN.md](DESIGN.md), which is canonical for *what* we're building. This
 file is *where things stand*.
 
-## Start here (2026-12-01: 0.1.25 published for Windows, site v28)
+## Start here (2026-12-11: 0.1.26 published for Windows, site v29)
+
+**0.1.26 is published for Windows** (2026-12-11, site v29, from main `3ffec09`;
+0.1.25 Windows pruned, Linux stays at 0.1.23). Its news is Cohere Transcribe 2
+Nano as a second recognizer, chosen on Settings › Recognition model (#27);
+Nemotron stays the default. WHATS_NEW says what each is good at and how to
+switch. Packed and smoke-tested on NICO-TOP from the installed build: Nemotron
+with Bear on `paused.wav --realtime` gave the full text (with Dialog off;
+`bd file` defaults to Dialog on, where Bear quotes plain sentences, the
+RETRAIN item); Nano downloaded through `bd models download` (the app's
+downloader) into a fresh store `D:\beardictate\nano-store-0.1.26` in 474 s,
+verified, and `bd file --asr nano` heard it all, with and without Bear,
+though it split "a pause. In the middle of it" at the file's long pause.
+Uninstalled cleanly. The update's signature checks against the app's release
+key. PR #28 also fixed Linux CI: Nano's tests open onnxruntime by path, so a
+cached build needs `ORT_DYLIB_PATH` (set in ci.yml).
+
+### 0.1.25 (2026-12-01, site v28)
+
 
 **0.1.25 is published for Windows** (2026-12-01, site v28, from main `6ce8202`;
 0.1.23 and 0.1.24 Windows pruned). Packed and smoke-tested on NICO-TOP (its
