@@ -9,6 +9,8 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
+use ort::environment::Environment;
+
 use crate::AsrError;
 
 /// The library's file name.
@@ -20,15 +22,24 @@ const LIBRARY: &str = if cfg!(windows) {
     "libonnxruntime.so"
 };
 
-/// Loads ONNX Runtime once for the process; later calls say how that went.
-pub(crate) fn init() -> Result<(), AsrError> {
-    static DONE: OnceLock<Result<(), String>> = OnceLock::new();
-    DONE.get_or_init(|| {
+/// ONNX Runtime's environment for Nano's sessions, made once for the
+/// process; later calls share it, or say why it couldn't be made. It's
+/// kept here for good: `ort` allows one environment per process and holds
+/// only a weak reference to it.
+///
+/// `ort` from 2.0.0-rc.15 on: earlier ones deadlocked here, instead of
+/// returning the error, when the library couldn't be loaded.
+pub(crate) fn environment() -> Result<Environment, AsrError> {
+    static ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
+    ENV.get_or_init(|| {
         let path = library()?;
-        let env = ort::init_from(&path).map_err(|e| format!("loading {}: {e}", path.display()))?;
-        env.with_name("beardictate-nano").commit();
+        let env = ort::init_from(&path)
+            .map_err(|e| format!("loading {}: {e}", path.display()))?
+            .with_name("beardictate-nano")
+            .build()
+            .map_err(|e| format!("starting ONNX Runtime from {}: {e}", path.display()))?;
         tracing::info!(library = %path.display(), "ONNX Runtime loaded for Nano");
-        Ok(())
+        Ok(env)
     })
     .clone()
     .map_err(AsrError::Onnx)
@@ -47,5 +58,5 @@ fn library() -> Result<PathBuf, String> {
         .take(5)
         .map(|dir| dir.join(LIBRARY))
         .find(|p| p.is_file())
-        .ok_or_else(|| format!("no {LIBRARY} beside {}", exe.display()))
+        .ok_or_else(|| format!("no {LIBRARY} beside {} or above it (ORT_DYLIB_PATH names one)", exe.display()))
 }

@@ -19,7 +19,7 @@ sherpa-onnx.workspace = true
 # Nano's own decoder, on the onnxruntime library sherpa-onnx ships, loaded
 # at run time (nano/runtime.rs). api-24: the newest API it needs, which the
 # shipped onnxruntime 1.28.2 has.
-ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "load-dynamic", "api-24"] }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
 unicode-normalization = "0.1"
 
 [dev-dependencies]

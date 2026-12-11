@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use ort::environment::Environment;
 use ort::session::Session;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::value::{DynValue, Tensor};
@@ -63,10 +64,10 @@ impl Cache {
     }
 }
 
-fn session(path: &Path, threads: usize) -> Result<Session, AsrError> {
+fn session(env: &Environment, path: &Path, threads: usize) -> Result<Session, AsrError> {
     let path = existing(path)?;
     let fail = |e: &dyn std::fmt::Display| AsrError::Onnx(format!("loading {path}: {e}"));
-    let mut builder = Session::builder().map_err(|e| fail(&e))?;
+    let mut builder = Session::builder(env).map_err(|e| fail(&e))?;
     builder = builder.with_optimization_level(GraphOptimizationLevel::Level3).map_err(|e| fail(&e))?;
     builder = builder.with_intra_threads(threads).map_err(|e| fail(&e))?;
     builder = builder.with_inter_threads(1).map_err(|e| fail(&e))?;
@@ -81,9 +82,9 @@ impl Model {
     /// Loads `encoder.int8.onnx` and `decoder.int8.onnx` from `dir`, each
     /// on `threads` threads; `vocab` is the vocabulary's size.
     pub(crate) fn load(dir: &Path, threads: usize, vocab: usize) -> Result<Self, AsrError> {
-        runtime::init()?;
-        let encoder = session(&dir.join("encoder.int8.onnx"), threads)?;
-        let decoder = session(&dir.join("decoder.int8.onnx"), threads)?;
+        let env = runtime::environment()?;
+        let encoder = session(&env, &dir.join("encoder.int8.onnx"), threads)?;
+        let decoder = session(&env, &dir.join("decoder.int8.onnx"), threads)?;
         Ok(Self { encoder, decoder, vocab })
     }
 
