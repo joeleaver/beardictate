@@ -63,14 +63,35 @@ makes a 1–3 s cleanup tolerable during narration.
   nothing to hold: each utterance is finished alone.
 
 ### 3. ASR
-- **The app runs only Nemotron Speech Streaming 0.6B English, 1120 ms**
-  (int8, `asr-nemotron-speech-streaming-en-0.6b-1120ms-int8`, required;
-  Joe, 2026-10-19; see "Where words go"). Live with beam search and
+- **Two recognizers, the user's choice** (the `recognizer` setting, on the
+  Recognition model page; changing it reloads the models as a cleanup
+  change does). Only the chosen one is downloaded, at first run or when
+  switching; the page downloads the other on request.
+- **Nemotron Speech Streaming 0.6B English, 1120 ms**, the default
+  (int8, `asr-nemotron-speech-streaming-en-0.6b-1120ms-int8`;
+  Joe, 2026-10-19; see "Where words go"). Words stream onto the page as
+  they're said. Live with beam search and
   hotwords on 8 CPU threads: 0.20 of real time on NICO-TOP's Ryzen 7 6800H,
   done 0.2 s after the speech, 12–13 of 22 special words (the 560 ms export
   of 0.1.8–0.1.9: 0.33 and 11; Parakeet Unified offline: 16). Native
   punctuation and capitalization, no silence hallucination (a transducer,
   not autoregressive like Whisper). English only.
+- **Cohere Transcribe 2 Nano** (`asr-cohere-transcribe-2-nano-int8`, our
+  int8 ONNX export, Apache 2.0; `bd_asr::NanoAsr`, run through `ort` on the
+  onnxruntime library sherpa-onnx ships, found beside the executable). On
+  testers' always-listening audio, 3.2% word errors against Nemotron's
+  5.1%, at about a fifth of its CPU time
+  (`docs/research/2026-12-nano-complete.md`). It's not streaming: it
+  decodes each VAD utterance once it ends, with the sentence so far as
+  audio context (a window that restarts past 12 s at a sentence end it's
+  sure of, and mid-sentence only past 20 s) and its words as a forced prefix,
+  so a sentence's words appear at each pause, not while speaking. Special
+  words go through a prefix-trie bias in its beam search (a bonus spread
+  over a word's SentencePiece tokens, `vocab.txt` read directly). Each
+  utterance first passes a non-speech gate, the zipformer-small AudioSet
+  tagger (`tagger-zipformer-small-audioset-int8`, downloaded with Nano):
+  below a speech probability of 0.086 it counts as a pause, since Nano
+  otherwise writes words for coughs and music.
 - History: **Parakeet Unified 0.6B English** (offline, a segment at a time)
   was the recognizer in 0.1.5–0.1.9; it replaced Parakeet TDT 0.6B v3 int8
   (0.1.0–0.1.4), whose int8 export lost whole sentences on real microphone
@@ -232,8 +253,8 @@ Only the chosen model downloads at first run. A small built-in benchmark
 model isn't needed, because step 3 runs after the shortlisted model downloads,
 and the app is already usable in ASR-only mode while that happens.
 
-ASR may get the same treatment later, with a smaller menu (Whisper for
-other languages); today Nemotron is the only one.
+ASR has a smaller menu, chosen by hand rather than by hardware: Nemotron
+or Nano (see "3. ASR").
 
 ### 6. Injector
 Per-platform `Injector` trait, two strategies each: **type** and **paste**.
@@ -478,6 +499,14 @@ behr); Piper's voices are heard as "There", "Rare", so test with your own.
   1.2–2.5 s came out right and 3 of 5 real sentence ends. The cost: a
   sentence's end, and so its tidying or a typed-once sentence, comes that
   much later.
+- **Nano at a pause** is held the same way: the stopped utterance waits
+  the sentence wait, and Nano's next decode, with the words so far as its
+  prefix, says how the sentence goes on. Nano also says how sure it is
+  that the sentence ended (`Held::goes_on`, its p(. ? !) below 0.5): then
+  the utterance waits the longer wait, as after "and". It never ends a
+  sentence sooner: closing at once when Nano was sure closed 172 of 462
+  real mid-sentence thinking pauses, where the fixed wait closes 24
+  (`docs/research/2026-12-sentence-end-cues.md`).
 - **The sentence wait is a setting** (Writing › Pauses, 1–3 s,
   `sentence_wait_secs`; `PipelineConfig::sentence_wait`,
   `sentence_wait.rs`), asked for by the Windows tester, who pauses to think
@@ -830,7 +859,8 @@ script). Until then, releases say how to get past SmartScreen and publish
 SHA-256 sums.
 
 **First run (cross-platform, implemented).** The installer ships no
-weights. When the speech models (Nemotron + Silero VAD, ~630 MB) are
+weights. When the speech models (the chosen recognizer + Silero VAD:
+~660 MB with Nemotron, ~540 MB with Nano and its tagger) are
 missing, the settings window opens by itself (instead of starting hidden in
 the tray) with a card above every page, "One more step: the speech models",
 and the engine reports "the speech models aren't downloaded yet" without a
@@ -904,7 +934,7 @@ beardictate/
   crates/
     bd-core/                 pipeline, Asr/Cleanup/Injector/Hotkey traits, config
     bd-audio/                cpal capture, resample, VAD
-    bd-asr/                  sherpa-onnx Nemotron, Silero VAD
+    bd-asr/                  sherpa-onnx Nemotron, Silero VAD; Nano (ort)
     bd-cleanup/              llama.cpp runner, prompt, word-diff guardrail
     bd-commands/             spoken command rules
     bd-platform/             text injector per OS (hotkeys come from rinch)

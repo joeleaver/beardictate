@@ -23,6 +23,19 @@ fn tidy_device_defaults_to_auto_and_changing_it_reloads() {
 }
 
 #[test]
+fn the_recognizer_defaults_to_nemotron_and_changing_it_reloads() {
+    let s: Settings = toml::from_str("").unwrap();
+    assert_eq!(s.recognizer, SpeechRecognizer::Nemotron);
+    let nano: Settings = toml::from_str("recognizer = \"nano\"\n").unwrap();
+    assert_eq!(nano.recognizer, SpeechRecognizer::Nano);
+    assert_ne!(s.models(), nano.models());
+    assert!(toml::to_string(&nano).unwrap().contains("recognizer = \"nano\""));
+    // One this version doesn't know (from a later one) is the default.
+    let later: Settings = toml::from_str("recognizer = \"whisper\"\n").unwrap();
+    assert_eq!(later.recognizer, SpeechRecognizer::Nemotron);
+}
+
+#[test]
 fn post_processing_off_becomes_tidy_up_off() {
     let mut s: Settings = toml::from_str("cleanup = \"off\"\n").unwrap();
     assert!(s.upgrade());

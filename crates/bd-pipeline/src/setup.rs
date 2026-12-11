@@ -4,17 +4,70 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
-use bd_asr::{NemotronAsr, NemotronConfig, Segmenter, SegmenterConfig};
+use bd_asr::{NanoAsr, NanoConfig, NemotronAsr, NemotronConfig, Segmenter, SegmenterConfig};
 use bd_cleanup::prompt::DEFAULT_TEMPLATE;
 use bd_cleanup::{
     CleanupError, CleanupOutcome, GpuLayers, HttpChat, HttpCleanup, HttpConfig, LlamaChat, LlamaCleanup, LlamaConfig,
 };
-use bd_core::{BoxError, Cleanup, CleanupRequest};
+use bd_core::{BoxError, Cleanup, CleanupRequest, StreamingAsr};
 use bd_models::{Manifest, ModelEntry, ModelKind, ModelStatus, Store};
 
-/// The speech recognizer.
-pub const STREAMING_ASR_MODEL: &str = "asr-nemotron-speech-streaming-en-0.6b-1120ms-int8";
+/// Nemotron Speech Streaming, the default recognizer.
+pub const NEMOTRON_MODEL: &str = "asr-nemotron-speech-streaming-en-0.6b-1120ms-int8";
+/// Cohere Transcribe 2 Nano, the other recognizer.
+pub const NANO_MODEL: &str = "asr-cohere-transcribe-2-nano-int8";
+/// The AudioSet tagger Nano asks whether a sound is speech at all.
+pub const TAGGER_MODEL: &str = "tagger-zipformer-small-audioset-int8";
 pub const VAD_MODEL: &str = "vad-silero";
+
+/// The speech recognizer the user chose (the `recognizer` setting).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
+#[serde(from = "String", into = "String")]
+pub enum SpeechRecognizer {
+    /// Words stream onto the page as they're said. Also what a setting
+    /// this version doesn't know becomes.
+    #[default]
+    Nemotron,
+    /// More accurate and much lighter on the processor; a sentence's words
+    /// appear when the speaker pauses.
+    Nano,
+}
+
+impl From<String> for SpeechRecognizer {
+    fn from(s: String) -> Self {
+        Self::parse(&s).unwrap_or_default()
+    }
+}
+
+impl From<SpeechRecognizer> for String {
+    fn from(r: SpeechRecognizer) -> Self {
+        r.key().to_string()
+    }
+}
+
+impl SpeechRecognizer {
+    pub const ALL: [SpeechRecognizer; 2] = [SpeechRecognizer::Nemotron, SpeechRecognizer::Nano];
+
+    /// Its name in settings, telemetry and the CLI's `--asr`.
+    pub fn key(self) -> &'static str {
+        match self {
+            SpeechRecognizer::Nemotron => "nemotron",
+            SpeechRecognizer::Nano => "nano",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<SpeechRecognizer> {
+        Self::ALL.into_iter().find(|r| r.key() == s.trim())
+    }
+
+    /// The models it can't run without, besides the VAD.
+    pub fn models(self) -> &'static [&'static str] {
+        match self {
+            SpeechRecognizer::Nemotron => &[NEMOTRON_MODEL],
+            SpeechRecognizer::Nano => &[NANO_MODEL, TAGGER_MODEL],
+        }
+    }
+}
 
 /// Which cleanup model to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -216,13 +269,28 @@ fn required(store: &Store, id: &str) -> Result<&'static ModelEntry> {
 /// changing ordinary words, and took Nemotron from 8 to 13.
 pub const DEFAULT_HOTWORD_BOOST: f32 = 2.0;
 
-/// The streaming recognizer, listening for `hotwords` where the build can.
-pub fn load_streaming_asr(store: &Store, hotwords: &[String], boost: f32) -> Result<NemotronAsr> {
-    use bd_core::StreamingAsr;
-    required(store, STREAMING_ASR_MODEL)?;
-    let dir = store.model_dir(STREAMING_ASR_MODEL);
-    let config = NemotronConfig { hotword_boost: Some(DEFAULT_HOTWORD_BOOST), ..NemotronConfig::default() };
-    let mut asr = NemotronAsr::new(&dir, &config).with_context(|| format!("loading ASR from {}", dir.display()))?;
+/// The recognizer `recognizer` names, listening for `hotwords` where the
+/// build can.
+pub fn load_streaming_asr(
+    store: &Store,
+    recognizer: SpeechRecognizer,
+    hotwords: &[String],
+    boost: f32,
+) -> Result<Box<dyn StreamingAsr>> {
+    for id in recognizer.models() {
+        required(store, id)?;
+    }
+    let mut asr: Box<dyn StreamingAsr> = match recognizer {
+        SpeechRecognizer::Nemotron => {
+            let dir = store.model_dir(NEMOTRON_MODEL);
+            let config = NemotronConfig { hotword_boost: Some(DEFAULT_HOTWORD_BOOST), ..NemotronConfig::default() };
+            Box::new(NemotronAsr::new(&dir, &config).with_context(|| format!("loading ASR from {}", dir.display()))?)
+        }
+        SpeechRecognizer::Nano => {
+            let (dir, tagger) = (store.model_dir(NANO_MODEL), store.model_dir(TAGGER_MODEL));
+            Box::new(NanoAsr::new(&dir, &tagger, &NanoConfig::default()).with_context(|| format!("loading ASR from {}", dir.display()))?)
+        }
+    };
     asr.set_hotwords(hotwords, boost).map_err(|e| anyhow!("{e}"))?;
     Ok(asr)
 }
@@ -246,5 +314,19 @@ mod tests {
         assert_eq!(CleanupSource::parse("auto"), CleanupSource::Auto);
         assert_eq!(CleanupSource::parse("/m/x.gguf"), CleanupSource::File("/m/x.gguf".into()));
         assert_eq!(CleanupSource::parse("cleanup-qwen3-4b-q4_k_m"), CleanupSource::Catalog("cleanup-qwen3-4b-q4_k_m".into()));
+    }
+
+    #[test]
+    fn each_recognizer_has_a_name_and_its_models_in_the_catalog() {
+        for r in SpeechRecognizer::ALL {
+            assert_eq!(SpeechRecognizer::parse(r.key()), Some(r));
+            for id in r.models() {
+                let m = Manifest::builtin().get(id).unwrap_or_else(|| panic!("{id}"));
+                assert!(m.available && !m.retired && !m.required, "{id}");
+            }
+        }
+        assert_eq!(SpeechRecognizer::parse(" nano "), Some(SpeechRecognizer::Nano));
+        assert_eq!(SpeechRecognizer::parse("whisper"), None);
+        assert_eq!(SpeechRecognizer::default(), SpeechRecognizer::Nemotron);
     }
 }

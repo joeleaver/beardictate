@@ -99,7 +99,11 @@ All of it is outside the repo, in `/mnt/data/cohere-eval/full/`: `rs/`
   audio, and a decode took 2.9 s on NICO-TOP. Past 12 s, the words so far
   are now kept as text and the next utterance starts a fresh window. That
   brought NICO-TOP's p90 decode from 2.5 s to 0.8 s. The text was the same
-  on testers' units (word error rate 3.2% either way).
+  on testers' units (word error rate 3.2% either way). As built, the
+  window restarts there only at a sentence end Nano is sure of (p(end) ≥
+  0.5): a restart freezes the text, so one at a thinking pause kept the
+  full stop Nano put there. Mid-sentence the window grows to 20 s, then
+  keeps the words without that mark. The figures above are the 12 s rule's.
 - **Replays.** `scripts/build_sessions.py` rebuilds continuous streams from
   telemetry. Each unit is a run of 10–20 consecutive segments of one
   session, with the gaps between them filled with room tone at the
@@ -309,6 +313,27 @@ correction under the verdict).
 
 What it takes to ship Nano as a recognizer choice. Nemotron stays the
 default.
+
+> **As built (2026-12-11).** The plan below shipped with these changes.
+> No `nano` cargo feature: `NanoAsr` builds everywhere, Windows CI
+> included. No `tokenizers`: `bd_asr` encodes special words with its own
+> SentencePiece BPE over `vocab.txt` (NFKC, then the lowest-id merge),
+> which matched `tokenizers` on all 20,021 words of a test list, Unicode
+> and emoji included, so the model ships no `tokenizer.json`. The tagger
+> comes as its two files from k2-fsa's Hugging Face repo at a pinned
+> commit, not the 111 MB archive. `load_streaming_asr` takes the
+> recognizer instead of a second `load_nano_asr`. Sentence ends (item 5)
+> use no `Hold` enum and never close early: `hold` returns
+> `Held { text, goes_on }`, and `goes_on` (p(end) below 0.5) makes the
+> listener wait the longer wait. `ort` gets the onnxruntime library's
+> path explicitly (beside the executable, or `ORT_DYLIB_PATH`), so
+> nothing is looked up on `PATH`. Nano's per-utterance log lines reach
+> telemetry under a budget of their own (`docs/telemetry.md`). `ort` is
+> 2.0.0-rc.15: rc.12 deadlocked, instead of returning an error, when the
+> library couldn't be loaded. The settings window's Recognition model
+> page:
+>
+> ![The Recognition model page, with Nano in use](2026-12-nano-recognition-page.png)
 
 1. **The setting.** `Settings` gains `recognizer: nemotron | nano`, shown
    in the settings window beside cleanup, and changing it reloads the

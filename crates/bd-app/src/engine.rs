@@ -168,6 +168,8 @@ impl Drop for Engine {
 /// A pipeline ready to go.
 struct Loaded {
     pipeline: Pipeline,
+    /// The speech recognizer it runs, for telemetry.
+    recognizer: bd_pipeline::setup::SpeechRecognizer,
     cleanup: String,
     /// The cleanup model's prompt template and how it runs, for the `load`
     /// telemetry event (`None` with cleanup off; `info` too for a server).
@@ -183,6 +185,8 @@ struct Worker<U> {
     notifier: Notifier,
     pipeline: Option<Pipeline>,
     cleanup_name: String,
+    /// The recognizer the running pipeline was loaded with.
+    recognizer: bd_pipeline::setup::SpeechRecognizer,
     loading: Option<load::Loading>,
     /// What loads them.
     loader: load::Loader,
@@ -289,6 +293,7 @@ impl<U: Ui> Worker<U> {
             commands,
             pipeline: None,
             cleanup_name: String::new(),
+            recognizer: bd_pipeline::setup::SpeechRecognizer::default(),
             loading: None,
             loader: std::sync::Arc::new(load::load),
             unfreed: None,

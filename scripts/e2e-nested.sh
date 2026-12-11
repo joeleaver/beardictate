@@ -12,6 +12,8 @@
 #
 #   scripts/e2e-nested.sh <dictation.wav> [seconds-to-listen] [voice]
 #
+# BD_RECOGNIZER=nano runs Cohere Transcribe 2 Nano instead of Nemotron.
+#
 # Needs: kwin_wayland, Xwayland, xterm, xdotool, dbus-run-session, a release
 # build of bd-app, and models (BD_MODELS_DIR, default the dev store).
 set -euo pipefail
@@ -25,7 +27,8 @@ work="$(mktemp -d)"
 mkdir -p "$work/config/beardictate" "$work/run"
 chmod 700 "$work/run"
 voice_wake=false; [ "$voice" = voice ] && voice_wake=true
-printf 'models_dir = "%s"\nhotkey = "Ctrl+Alt+Space"\nnotifications = false\nvoice_wake = %s\n' "$models" "$voice_wake" \
+printf 'models_dir = "%s"\nhotkey = "Ctrl+Alt+Space"\nnotifications = false\nvoice_wake = %s\nrecognizer = "%s"\n' \
+    "$models" "$voice_wake" "${BD_RECOGNIZER:-nemotron}" \
     > "$work/config/beardictate/settings.toml"
 
 cat > "$work/inner.sh" <<INNER
@@ -66,4 +69,4 @@ timeout $((listen + 200)) dbus-run-session -- kwin_wayland --virtual --xwayland 
 echo "== typed ($work/typed.txt):"
 cat "$work/typed.txt"; echo
 echo "== app log: $work/app.log"
-grep -E "hotkey|toggle|typing|voice|listening|repaired|rejected|WARN|ERROR" "$work/app.log" | grep -v control-looking || true
+grep -E "hotkey|toggle|typing|voice|listening|repaired|rejected|speech loaded|Nano|WARN|ERROR" "$work/app.log" | grep -v control-looking || true

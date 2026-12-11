@@ -7,7 +7,7 @@ version = "0.1.25"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/joeleaver/beardictate"
-rust-version = "1.90"
+rust-version = "1.92"
 
 [workspace.dependencies]
 bd-core = { path = "crates/bd-core" }

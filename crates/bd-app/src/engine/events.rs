@@ -11,7 +11,7 @@ use crate::clock;
 impl<U: Ui> Worker<U> {
     pub(super) fn on_pipeline(&mut self, event: Event) {
         let live_typing = !self.settings.pad();
-        super::notes::note(&event);
+        super::notes::note(&event, self.recognizer);
         match event {
             Event::Tested { id, text } => {
                 tracing::info!(segment = id, chars = text.chars().count(), "microphone test: not typed");

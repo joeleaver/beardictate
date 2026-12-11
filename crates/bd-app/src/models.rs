@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use bd_pipeline::setup::SpeechRecognizer;
 use bd_models::{Downloader, Error, Event, Manifest, ModelEntry, ModelKind, ModelStatus, Store};
 use rinch::prelude::*;
 
@@ -36,9 +37,17 @@ pub fn catalog() -> Vec<&'static ModelEntry> {
     Manifest::builtin().of_kind(ModelKind::Cleanup).filter(|m| m.available).collect()
 }
 
-/// The models dictation can't start without (Nemotron, the VAD).
-pub fn speech() -> Vec<&'static ModelEntry> {
-    Manifest::builtin().models.iter().filter(|m| m.required && m.available).collect()
+/// The models dictation can't start without: the VAD and `recognizer`'s.
+pub fn speech(recognizer: SpeechRecognizer) -> Vec<&'static ModelEntry> {
+    let manifest = Manifest::builtin();
+    let chosen = recognizer.models().iter().filter_map(|id| manifest.get(id));
+    manifest.models.iter().filter(|m| m.required && m.available).chain(chosen).collect()
+}
+
+/// Every recognizer's models, whichever is chosen.
+fn recognizers() -> impl Iterator<Item = &'static ModelEntry> {
+    let manifest = Manifest::builtin();
+    SpeechRecognizer::ALL.into_iter().flat_map(|r| r.models()).filter_map(|id| manifest.get(id))
 }
 
 /// Models earlier versions downloaded that nothing uses now (see
@@ -47,15 +56,16 @@ pub fn retired() -> Vec<&'static ModelEntry> {
     Manifest::builtin().models.iter().filter(|m| m.retired).collect()
 }
 
-/// Every model the manager tracks: the speech models, the catalog, and the
-/// retired ones, to offer deleting.
+/// Every model the manager tracks: every recognizer's and the VAD, the
+/// catalog, and the retired ones, to offer deleting.
 fn tracked() -> impl Iterator<Item = &'static ModelEntry> {
-    speech().into_iter().chain(catalog()).chain(retired())
+    let required = Manifest::builtin().models.iter().filter(|m| m.required && m.available);
+    required.chain(recognizers()).chain(catalog()).chain(retired())
 }
 
-/// The speech models not yet downloaded and verified.
-pub fn missing_speech(states: &HashMap<String, ModelState>) -> Vec<&'static ModelEntry> {
-    speech().into_iter().filter(|m| states.get(&m.id) != Some(&ModelState::Installed)).collect()
+/// The speech models `recognizer` needs not yet downloaded and verified.
+pub fn missing_speech(recognizer: SpeechRecognizer, states: &HashMap<String, ModelState>) -> Vec<&'static ModelEntry> {
+    speech(recognizer).into_iter().filter(|m| states.get(&m.id) != Some(&ModelState::Installed)).collect()
 }
 
 /// The model store `models_dir` names, or the default one.
@@ -197,6 +207,41 @@ impl Models {
     }
 }
 
+/// `recognizer`'s own models, without the VAD every recognizer shares.
+pub fn recognizer_models(recognizer: SpeechRecognizer) -> Vec<&'static ModelEntry> {
+    let manifest = Manifest::builtin();
+    recognizer.models().iter().filter_map(|id| manifest.get(id)).collect()
+}
+
+/// One state for several models handled together (a recognizer and the
+/// tagger it needs): busy if any is, installed only when all are, and the
+/// bytes summed, counting an installed model whole.
+pub fn combined(models: &[&ModelEntry], states: &HashMap<String, ModelState>) -> ModelState {
+    let state = |m: &ModelEntry| states.get(&m.id).cloned().unwrap_or(ModelState::Missing);
+    let all: Vec<ModelState> = models.iter().map(|m| state(m)).collect();
+    if all.contains(&ModelState::Deleting) {
+        return ModelState::Deleting;
+    }
+    let had = |m: &ModelEntry, s: &ModelState| match s {
+        ModelState::Installed => m.total_size(),
+        ModelState::Partial(bytes) => *bytes,
+        ModelState::Downloading { done, .. } => *done,
+        _ => 0,
+    };
+    let done: u64 = models.iter().zip(&all).map(|(m, s)| had(m, s)).sum();
+    if all.iter().any(|s| matches!(s, ModelState::Downloading { .. })) {
+        let total = models.iter().map(|m| m.total_size()).sum();
+        return ModelState::Downloading { done, total };
+    }
+    if let Some(ModelState::Failed(why)) = all.iter().find(|s| matches!(s, ModelState::Failed(_))) {
+        return ModelState::Failed(why.clone());
+    }
+    if all.iter().all(|s| *s == ModelState::Installed) {
+        return ModelState::Installed;
+    }
+    if done > 0 { ModelState::Partial(done) } else { ModelState::Missing }
+}
+
 /// "2.3 GB", "610 MB".
 pub fn size(bytes: u64) -> String {
     let mb = bytes as f64 / 1e6;
@@ -228,16 +273,44 @@ mod tests {
 
     #[test]
     fn speech_models_are_tracked_and_missing_until_installed() {
-        let speech = speech();
-        let kinds: Vec<ModelKind> = speech.iter().map(|m| m.kind).collect();
-        assert!(kinds.contains(&ModelKind::Asr) && kinds.contains(&ModelKind::Vad));
         let models = Models::new(None);
-        let mut states = models.states.get();
-        assert!(speech.iter().all(|m| states.contains_key(&m.id)));
-        assert_eq!(missing_speech(&states).len(), speech.len());
-        for m in &speech {
-            states.insert(m.id.clone(), ModelState::Installed);
+        for recognizer in SpeechRecognizer::ALL {
+            let speech = speech(recognizer);
+            let kinds: Vec<ModelKind> = speech.iter().map(|m| m.kind).collect();
+            assert!(kinds.contains(&ModelKind::Asr) && kinds.contains(&ModelKind::Vad), "{recognizer:?}");
+            let mut states = models.states.get();
+            assert!(speech.iter().all(|m| states.contains_key(&m.id)));
+            assert_eq!(missing_speech(recognizer, &states).len(), speech.len());
+            for m in &speech {
+                states.insert(m.id.clone(), ModelState::Installed);
+            }
+            assert!(missing_speech(recognizer, &states).is_empty());
         }
-        assert!(missing_speech(&states).is_empty());
+        // Each recognizer needs only its own models.
+        let ids = |r| speech(r).into_iter().map(|m| m.id.as_str()).collect::<Vec<_>>();
+        let (nemotron, nano) = (ids(SpeechRecognizer::Nemotron), ids(SpeechRecognizer::Nano));
+        assert!(nano.contains(&"tagger-zipformer-small-audioset-int8") && !nemotron.contains(&"tagger-zipformer-small-audioset-int8"));
+        assert!(!nano.iter().any(|id| id.contains("nemotron")));
+    }
+
+    #[test]
+    fn a_recognizer_and_its_tagger_download_as_one() {
+        let models = recognizer_models(SpeechRecognizer::Nano);
+        let [nano, tagger] = models[..] else { panic!("{models:?}") };
+        let (n, t) = (nano.total_size(), tagger.total_size());
+        let with = |a: ModelState, b: ModelState| {
+            let states = HashMap::from([(nano.id.clone(), a), (tagger.id.clone(), b)]);
+            combined(&models, &states)
+        };
+        use ModelState::*;
+        assert_eq!(with(Missing, Missing), Missing);
+        assert_eq!(with(Installed, Installed), Installed);
+        // Half there: resumable, the installed one counted whole.
+        assert_eq!(with(Missing, Installed), Partial(t));
+        assert_eq!(with(Partial(5), Installed), Partial(5 + t));
+        assert_eq!(with(Downloading { done: 7, total: n }, Missing), Downloading { done: 7, total: n + t });
+        assert_eq!(with(Installed, Failed("x".into())), Failed("x".into()));
+        assert_eq!(with(Downloading { done: 7, total: n }, Failed("x".into())), Downloading { done: 7, total: n + t });
+        assert_eq!(with(Deleting, Installed), Deleting);
     }
 }

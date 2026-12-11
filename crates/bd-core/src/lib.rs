@@ -77,7 +77,7 @@ pub trait StreamingAsr: Send {
     /// ([`resume`](Self::resume)) and the recognizer punctuates the pause
     /// knowing what came after it. Returns the whole stream's text so far,
     /// or `None` when this recognizer can't (the caller then finishes).
-    fn hold(&mut self) -> Result<Option<String>, BoxError> {
+    fn hold(&mut self) -> Result<Option<Held>, BoxError> {
         Ok(None)
     }
 
@@ -91,6 +91,27 @@ pub trait StreamingAsr: Send {
     /// As [`Asr::set_hotwords`], from the next utterance.
     fn set_hotwords(&mut self, _words: &[String], _boost: f32) -> Result<(), BoxError> {
         Ok(())
+    }
+}
+
+/// A held stream's text ([`StreamingAsr::hold`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Held {
+    /// The whole stream's text so far, without a mark ending its last
+    /// sentence: the caller adds one if nobody goes on.
+    pub text: String,
+    /// The recognizer doubts its sentence ends at this pause: the caller
+    /// waits longer for the speaker to go on, as after "and" or "the". It
+    /// never ends the sentence sooner on the recognizer's word (an early
+    /// close was wrong at 172 of 462 thinking pauses:
+    /// docs/research/2026-12-sentence-end-cues.md).
+    pub goes_on: bool,
+}
+
+impl Held {
+    /// Text with nothing said about how the sentence goes on.
+    pub fn text(text: impl Into<String>) -> Self {
+        Self { text: text.into(), goes_on: false }
     }
 }
 

@@ -25,6 +25,8 @@ pub enum ModelKind {
     Vad,
     /// Prose cleanup LLM (llama.cpp GGUF).
     Cleanup,
+    /// Audio event tagger (sherpa-onnx): tells speech from other sounds.
+    Tagger,
 }
 
 /// One file of a model, as it sits in the model's store directory.
@@ -100,7 +102,8 @@ pub struct ModelEntry {
     pub attribution: Option<String>,
     #[serde(default)]
     pub homepage: Option<String>,
-    /// The app can't dictate without it (ASR, VAD).
+    /// The app can't dictate without it, whatever the settings (the VAD).
+    /// A recognizer isn't: the user chooses one, and it's downloaded then.
     #[serde(default)]
     pub required: bool,
     /// False for catalog placeholders whose weights don't exist yet.
@@ -361,17 +364,19 @@ mod tests {
     #[test]
     fn builtin_has_required_models_of_each_kind() {
         let m = Manifest::builtin();
-        for kind in [ModelKind::Asr, ModelKind::Vad] {
-            assert!(m.of_kind(kind).any(|e| e.required && e.available), "{kind:?}");
-        }
+        assert!(m.of_kind(ModelKind::Vad).any(|e| e.required && e.available));
         let cleanup: Vec<_> = m.of_kind(ModelKind::Cleanup).collect();
         assert!(cleanup.iter().any(|e| e.available && e.cleanup.is_some()));
         let asr = m.get("asr-nemotron-speech-streaming-en-0.6b-1120ms-int8").unwrap();
-        assert!(asr.required && asr.archive.is_some());
+        assert!(asr.available && asr.archive.is_some());
         assert_eq!(asr.files.len(), 4);
         assert!(asr.file("tokens.txt").is_some());
-        // The one speech recognizer: nothing else is downloaded at first run.
-        assert_eq!(m.of_kind(ModelKind::Asr).filter(|e| e.required).count(), 1);
+        let nano = m.get("asr-cohere-transcribe-2-nano-int8").unwrap();
+        assert!(nano.available && nano.file("vocab.txt").is_some());
+        let tagger = m.get("tagger-zipformer-small-audioset-int8").unwrap();
+        assert!(tagger.kind == ModelKind::Tagger && tagger.file("class_labels_indices.csv").is_some());
+        // A recognizer is the user's choice: none is downloaded unasked.
+        assert_eq!(m.models.iter().filter(|e| e.required).map(|e| e.kind).collect::<Vec<_>>(), [ModelKind::Vad]);
         // What earlier versions downloaded is known, to offer deleting.
         let retired: Vec<&str> = m.models.iter().filter(|e| e.retired).map(|e| e.id.as_str()).collect();
         assert_eq!(retired, ["asr-parakeet-unified-en-0.6b-int8", "asr-parakeet-tdt-0.6b-v3-int8", "asr-nemotron-speech-streaming-en-0.6b-560ms-int8"]);

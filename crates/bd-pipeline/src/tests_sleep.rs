@@ -90,10 +90,10 @@ impl StreamingAsr for Stream {
     fn finish(&mut self) -> Result<String, BoxError> {
         Ok(self.text.to_string())
     }
-    fn hold(&mut self) -> Result<Option<String>, BoxError> {
+    fn hold(&mut self) -> Result<Option<bd_core::Held>, BoxError> {
         self.fed = 0;
         self.text = self.lines[self.line].last().unwrap();
-        Ok(Some(self.text.to_string()))
+        Ok(Some(bd_core::Held::text(self.text)))
     }
     fn resume(&mut self, _gap: Duration) -> Result<(), BoxError> {
         Ok(())

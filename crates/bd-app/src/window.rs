@@ -17,6 +17,7 @@ mod mic_page;
 mod modes;
 mod news;
 mod old_models;
+pub mod recognition;
 mod sentence_wait;
 mod setup;
 mod spelling;
@@ -26,6 +27,7 @@ mod writing;
 #[cfg(test)]
 mod hide_tests;
 use cleanup::cleanup_page;
+use recognition::recognition_page;
 use mic_page::microphone;
 use modes::modes;
 use old_models::old_models;
@@ -82,9 +84,10 @@ pub fn on_close(has_tray: bool) -> Option<rinch::core::element::CloseRequestCall
 
 /// The window's content.
 pub fn view(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
-    let [n1, n2, n3, n4, n5, n6] = [
+    let [n1, n2, n3, n4, n5, n6, n7] = [
         (Section::General, "General"),
         (Section::Microphone, "Microphone"),
+        (Section::Recognition, "Recognition model"),
         (Section::Cleanup, "Post-processing"),
         (Section::Writing, "Writing"),
         (Section::Words, "Special words"),
@@ -93,8 +96,15 @@ pub fn view(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     .map(|(section, label)| nav(__scope, s, section, label));
     let section = s.section;
     let (listening, label, button) = (s.clone(), s.clone(), s.clone());
-    let (general, mic, cleanup, writing, words, about) =
-        (general(__scope, s), microphone(__scope, s), cleanup_page(__scope, s), writing(__scope, s), words(__scope, s), about(__scope, s));
+    let (general, mic, recognition, cleanup, writing, words, about) = (
+        general(__scope, s),
+        microphone(__scope, s),
+        recognition_page(__scope, s),
+        cleanup_page(__scope, s),
+        writing(__scope, s),
+        words(__scope, s),
+        about(__scope, s),
+    );
     let setup = setup_card(__scope, s);
     let news = news::news(__scope, s);
     rsx! {
@@ -106,7 +116,7 @@ pub fn view(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                         "bear" span { style: "color: #2459B8;", "dictate" }
                     }
                 }
-                {n1} {n2} {n3} {n4} {n5} {n6}
+                {n1} {n2} {n3} {n4} {n5} {n6} {n7}
                 div { style: "flex: 1;" }
                 Button {
                     variant: {move || if ui::is_listening(&listening) { "filled" } else { "light" }},
@@ -124,6 +134,7 @@ pub fn view(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                 {setup}
                 div { style: {move || shown(section.get() == Section::General)}, {general} }
                 div { style: {move || shown(section.get() == Section::Microphone)}, {mic} }
+                div { style: {move || shown(section.get() == Section::Recognition)}, {recognition} }
                 div { style: {move || shown(section.get() == Section::Cleanup)}, {cleanup} }
                 div { style: {move || shown(section.get() == Section::Writing)}, {writing} }
                 div { style: {move || shown(section.get() == Section::Words)}, {words} }

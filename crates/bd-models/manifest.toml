@@ -111,7 +111,6 @@ name = "Nemotron Speech Streaming 0.6B English (int8)"
 license = "LicenseRef-NVIDIA-Open-Model-License"
 attribution = "nemotron-speech-streaming-en-0.6b by NVIDIA. Licensed by NVIDIA Corporation under the NVIDIA Open Model License (https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/). ONNX export by k2-fsa/sherpa-onnx."
 homepage = "https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b"
-required = true
 sources = [
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/",
 ]
@@ -126,6 +125,51 @@ path = "sherpa-onnx-nemotron-speech-streaming-en-0.6b-1120ms-int8-2026-04-25.tar
 size = 463945058
 sha256 = "840c48deed02d4a5975716e7b12dc0a8b1ba620776c6366f7e5677d8907edd73"
 strip = "sherpa-onnx-nemotron-speech-streaming-en-0.6b-1120ms-int8-2026-04-25/"
+
+# Cohere Transcribe 2 Nano (CohereLabs/cohere-transcribe-2.0-nano), the other
+# recognizer the user can choose (the `recognizer` setting): exported to ONNX
+# and quantized to int8 by beardictate (scripts/nano-export/), run through
+# onnxruntime by bd_asr::NanoAsr. On the December 2026 listening kit it made
+# about half Nemotron's word errors at a fifth of its processor time
+# (docs/research/2026-12-nano-complete.md). Hosted on Joe's Hugging Face
+# account; hashes computed locally from the uploaded files.
+[[model]]
+id = "asr-cohere-transcribe-2-nano-int8"
+kind = "asr"
+name = "Cohere Transcribe 2 Nano (int8)"
+license = "Apache-2.0"
+attribution = "Cohere Transcribe 2 Nano by Cohere Labs, licensed under the Apache License 2.0. ONNX export and int8 quantization by beardictate."
+homepage = "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano"
+sources = [
+    "https://huggingface.co/joeleaver/cohere-transcribe-2-nano-onnx/resolve/89c36385adcf0d5e420acf8d5579579b2bcf6272/",
+]
+files = [
+    { path = "encoder.int8.onnx", size = 371901682, sha256 = "f14a04cc1243bcaff076371161db4e05e57b7d767759265e482df7bb718c57f8" },
+    { path = "decoder.int8.onnx", size = 142853795, sha256 = "b9854d81d400fa33cbf7ceebfd56854a3cd6193503fa39e14519fd611348e77b" },
+    { path = "vocab.txt", size = 207432, sha256 = "f0b710a6856b224c816a99d24d10b88824f6e9ce751aee58e31ab2d223e14362" },
+]
+
+# k2-fsa's zipformer-small AudioSet tagger (int8), which Nano asks whether a
+# sound is speech at all before transcribing it: Nano writes words for
+# coughs and music otherwise. Downloaded with Nano, never alone. Pinned
+# commit c24f9d0fdf7d0b8c0c4f9733aa0cac51fda10c95; model.int8.onnx's hash
+# from the HF tree API `lfs.oid`, the CSV hashed locally (git blob
+# 3a2767e8). Chosen over sherpa-onnx's 111 MB release archive, which has no
+# published digest.
+[[model]]
+id = "tagger-zipformer-small-audioset-int8"
+kind = "tagger"
+name = "Zipformer small AudioSet tagger (int8)"
+license = "Apache-2.0"
+attribution = "Zipformer audio tagging model by k2-fsa (Next-gen Kaldi), licensed under the Apache License 2.0."
+homepage = "https://huggingface.co/k2-fsa/sherpa-onnx-zipformer-small-audio-tagging-2024-04-15"
+sources = [
+    "https://huggingface.co/k2-fsa/sherpa-onnx-zipformer-small-audio-tagging-2024-04-15/resolve/c24f9d0fdf7d0b8c0c4f9733aa0cac51fda10c95/",
+]
+files = [
+    { path = "model.int8.onnx", size = 27038066, sha256 = "69304b8a1b96bbe6b7d16c24079f0732c65faf3568a14cb82a8238c709afe76c" },
+    { path = "class_labels_indices.csv", size = 14675, sha256 = "cdd1049833c4b86127c2773ac0d14a2754b6a6d0d1798002ed5c66e699708429" },
+]
 
 # NVIDIA Nemotron Speech Streaming 0.6B English, 560 ms chunks, k2-fsa's
 # sherpa-onnx int8 export: the streaming recognizer in 0.1.8-0.1.9, replaced
