@@ -228,12 +228,14 @@ jobs:
 
       # The binaries find its libraries through LD_LIBRARY_PATH: its build
       # script copies them next to them only when it runs, not on a cached
-      # build.
+      # build. Nano opens onnxruntime itself, by path (bd_asr::nano::runtime),
+      # so it's told where with ORT_DYLIB_PATH.
       - name: Build sherpa-onnx
         run: |
           lib="$(scripts/build-sherpa-onnx.sh linux)"
           echo "SHERPA_ONNX_LIB_DIR=$lib" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=$lib" >> "$GITHUB_ENV"
+          echo "ORT_DYLIB_PATH=$lib/libonnxruntime.so" >> "$GITHUB_ENV"
 
       - name: Speech models (cached by manifest)
         uses: actions/cache@v4
