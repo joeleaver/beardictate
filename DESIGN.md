@@ -83,7 +83,8 @@ makes a 1–3 s cleanup tolerable during narration.
   5.1%, at about a fifth of its CPU time
   (`docs/research/2026-12-nano-complete.md`). It's not streaming: it
   decodes each VAD utterance once it ends, with the sentence so far as
-  audio context (a window of up to 12 s) and its words as a forced prefix,
+  audio context (a window that restarts past 12 s at a sentence end it's
+  sure of, and mid-sentence only past 20 s) and its words as a forced prefix,
   so a sentence's words appear at each pause, not while speaking. Special
   words go through a prefix-trie bias in its beam search (a bonus spread
   over a word's SentencePiece tokens, `vocab.txt` read directly). Each

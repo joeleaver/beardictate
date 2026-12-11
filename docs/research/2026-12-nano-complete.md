@@ -99,7 +99,11 @@ All of it is outside the repo, in `/mnt/data/cohere-eval/full/`: `rs/`
   audio, and a decode took 2.9 s on NICO-TOP. Past 12 s, the words so far
   are now kept as text and the next utterance starts a fresh window. That
   brought NICO-TOP's p90 decode from 2.5 s to 0.8 s. The text was the same
-  on testers' units (word error rate 3.2% either way).
+  on testers' units (word error rate 3.2% either way). As built, the
+  window restarts there only at a sentence end Nano is sure of (p(end) ≥
+  0.5): a restart freezes the text, so one at a thinking pause kept the
+  full stop Nano put there. Mid-sentence the window grows to 20 s, then
+  keeps the words without that mark. The figures above are the 12 s rule's.
 - **Replays.** `scripts/build_sessions.py` rebuilds continuous streams from
   telemetry. Each unit is a run of 10–20 consecutive segments of one
   session, with the gaps between them filled with room tone at the

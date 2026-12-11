@@ -45,7 +45,7 @@ fn nano(replies: Vec<(&'static str, f32)>) -> (NanoAsr, Calls) {
     let vocab = Vocab::parse(&PIECES.iter().enumerate().map(|(i, p)| format!("{i}\t{p}\n")).collect::<String>()).unwrap();
     let calls = Calls::default();
     let engine = Script { replies, calls: calls.clone() };
-    let config = NanoConfig { max_gap: Duration::from_secs(1), max_window: Duration::from_secs(12), ..NanoConfig::default() };
+    let config = NanoConfig { max_gap: Duration::from_secs(1), max_window: Duration::from_secs(12), longest_window: Duration::from_secs(20), ..NanoConfig::default() };
     (NanoAsr::with_engine(Box::new(engine), vocab, &config).unwrap(), calls)
 }
 
@@ -125,17 +125,43 @@ fn noise_alone_types_nothing() {
 }
 
 #[test]
-fn a_long_stream_goes_on_in_a_new_window() {
-    let (mut asr, calls) = nano(vec![("we went to the river", 0.2), ("to the river .", 0.99)]);
+fn a_long_stream_goes_on_in_a_new_window_at_a_sure_sentence_end() {
+    let (mut asr, calls) = nano(vec![("we went to the river .", 0.9), ("to the river .", 0.99)]);
     asr.start().unwrap();
     asr.feed(&speech(13.0)).unwrap();
     asr.hold().unwrap();
     asr.resume(Duration::from_millis(500)).unwrap();
     asr.feed(&speech(2.0)).unwrap();
-    assert_eq!(asr.hold().unwrap().unwrap().text, "we went to the river to the river");
+    assert_eq!(asr.hold().unwrap().unwrap().text, "we went to the river. to the river");
     // Only the new utterance, with nothing forced.
     assert_eq!(calls.lock().unwrap()[1], (2 * SEC, vec![]));
-    assert_eq!(asr.finish().unwrap(), "we went to the river to the river.");
+    assert_eq!(asr.finish().unwrap(), "we went to the river. to the river.");
+}
+
+#[test]
+fn a_doubtful_end_keeps_the_window_and_its_mark_open() {
+    // Nano put a full stop at the thinking pause, but doubted it.
+    let (mut asr, calls) = nano(vec![("we went .", 0.2), ("we went to the river .", 0.99)]);
+    asr.start().unwrap();
+    asr.feed(&speech(13.0)).unwrap();
+    asr.hold().unwrap();
+    asr.resume(Duration::from_millis(500)).unwrap();
+    asr.feed(&speech(2.0)).unwrap();
+    assert_eq!(asr.finish().unwrap(), "we went to the river.");
+    // The same window, the words held forced and their mark chosen anew.
+    assert_eq!(calls.lock().unwrap()[1], (13 * SEC + SEC / 2 + 2 * SEC, words("we went")));
+}
+
+#[test]
+fn past_the_longest_window_the_words_are_kept_without_their_mark() {
+    let (mut asr, calls) = nano(vec![("we went .", 0.2), ("to the river .", 0.99)]);
+    asr.start().unwrap();
+    asr.feed(&speech(21.0)).unwrap();
+    asr.hold().unwrap();
+    asr.resume(Duration::from_millis(500)).unwrap();
+    asr.feed(&speech(2.0)).unwrap();
+    assert_eq!(asr.finish().unwrap(), "we went to the river.");
+    assert_eq!(calls.lock().unwrap()[1], (2 * SEC, vec![]));
 }
 
 #[test]

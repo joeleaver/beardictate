@@ -21,9 +21,13 @@
 //!   for the longer wait. Closing sooner on a high p(end) was wrong at 172 of
 //!   462 thinking pauses (docs/research/2026-12-sentence-end-cues.md).
 //! - **A bounded window.** Each utterance decodes the stream's audio again.
-//!   Past [`NanoConfig::max_window`] of it, the words so far are kept as
-//!   text and the next utterance starts a new window: unbounded, a long
-//!   passage reached 66 s of audio and 2.9 s per decode on a laptop.
+//!   Past [`NanoConfig::max_window`] of it, at a sentence end Nano was sure
+//!   of, the text so far is kept as it is and the next utterance starts a
+//!   new window: unbounded, a long passage reached 66 s of audio and 2.9 s
+//!   per decode on a laptop. Mid-sentence the window grows on, since a new
+//!   one would freeze the full stop Nano put at the pause, until
+//!   [`NanoConfig::longest_window`]: there the words are kept without that
+//!   mark, and the next window may begin with a capital.
 //! - **Special words** bias the beam search through a prefix trie
 //!   ([`bias`]), tokenized with Nano's own vocabulary ([`vocab`]).
 
@@ -64,8 +68,11 @@ pub struct NanoConfig {
     pub doubt_below: f32,
     /// The most of a pause put into a held stream.
     pub max_gap: Duration,
-    /// The most audio decoded again with each utterance.
+    /// Past this much audio, a held stream starts a new window at its next
+    /// sure sentence end.
     pub max_window: Duration,
+    /// Past this much, it starts one even mid-sentence.
+    pub longest_window: Duration,
 }
 
 impl Default for NanoConfig {
@@ -79,6 +86,7 @@ impl Default for NanoConfig {
             doubt_below: 0.5,
             max_gap: Duration::from_secs(1),
             max_window: Duration::from_secs(12),
+            longest_window: Duration::from_secs(20),
         }
     }
 }
@@ -278,10 +286,14 @@ impl StreamingAsr for NanoAsr {
     }
 
     fn resume(&mut self, gap: Duration) -> Result<(), BoxError> {
-        if self.audio.len() > samples_in(self.config.max_window) {
-            // A new window: what's held so far stays as it was decoded.
-            tracing::info!(audio_s = self.audio.len() as f32 / SAMPLE_RATE as f32, "Nano starts a new window");
-            self.committed = self.text.clone();
+        let len = self.audio.len();
+        let ended = self.p_end >= self.config.doubt_below && self.text.ends_with(['.', '?', '!']);
+        let new_window = (ended && len > samples_in(self.config.max_window)) || len > samples_in(self.config.longest_window);
+        if new_window {
+            // What's held so far stays as it was decoded; mid-sentence,
+            // without the mark Nano put at the pause.
+            tracing::info!(audio_s = len as f32 / SAMPLE_RATE as f32, ended, "Nano starts a new window");
+            self.committed = if ended { self.text.clone() } else { join(&self.committed, &self.vocab.text(&self.prefix)) };
             self.audio.clear();
             self.silence = 0;
             self.prefix.clear();

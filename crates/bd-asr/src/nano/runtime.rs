@@ -38,7 +38,9 @@ pub(crate) fn environment() -> Result<Environment, AsrError> {
             .with_name("beardictate-nano")
             .build()
             .map_err(|e| format!("starting ONNX Runtime from {}: {e}", path.display()))?;
-        tracing::info!(library = %path.display(), "ONNX Runtime loaded for Nano");
+        // Only the file's name: the line is sent with telemetry, and the
+        // path holds the user's home folder.
+        tracing::info!(library = %path.file_name().unwrap_or_default().to_string_lossy(), "ONNX Runtime loaded for Nano");
         Ok(env)
     })
     .clone()
