@@ -1,6 +1,6 @@
 [package]
 name = "bd-asr"
-description = "beardictate: speech recognition (Parakeet via sherpa-onnx) and Silero VAD segmentation"
+description = "beardictate: speech recognition (Nemotron through sherpa-onnx, Cohere Transcribe 2 Nano through ONNX Runtime) and Silero VAD segmentation"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,6 +16,11 @@ bd-core.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 sherpa-onnx.workspace = true
+# Nano's own decoder, on the onnxruntime library sherpa-onnx ships, loaded
+# at run time (nano/runtime.rs). api-24: the newest API it needs, which the
+# shipped onnxruntime 1.28.2 has.
+ort = { version = "=2.0.0-rc.12", default-features = false, features = ["std", "load-dynamic", "api-24"] }
+unicode-normalization = "0.1"
 
 [dev-dependencies]
 hound.workspace = true

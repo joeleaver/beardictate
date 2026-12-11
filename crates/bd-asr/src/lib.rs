@@ -4,6 +4,9 @@
 //!   ONNX) behind [`bd_core::StreamingAsr`]. Transcribes as the speaker
 //!   talks, with the model's own casing and punctuation, optionally
 //!   listening harder for a list of names and invented words (hotwords).
+//! - [`NanoAsr`]: Cohere Transcribe 2 Nano (our int8 ONNX export) behind
+//!   the same trait, through ONNX Runtime: more accurate and far lighter on
+//!   the CPU, but its words come when the speaker pauses, not as they talk.
 //! - [`Segmenter`]: Silero VAD that cuts a stream of 16 kHz chunks into
 //!   utterance-sized [`bd_core::AudioSegment`]s.
 //!
@@ -11,9 +14,11 @@
 //! models were downloaded.
 
 mod hotwords;
+mod nano;
 mod nemotron;
 mod segmenter;
 
+pub use nano::{NanoAsr, NanoConfig};
 pub use nemotron::{NemotronAsr, NemotronConfig};
 pub use segmenter::{Segmenter, SegmenterConfig};
 
@@ -34,6 +39,9 @@ pub enum AsrError {
     NoResult,
     #[error("invalid configuration: {0}")]
     InvalidConfig(String),
+    /// ONNX Runtime failed (Nano): loading it or a model, or running one.
+    #[error("ONNX Runtime: {0}")]
+    Onnx(String),
     #[error("{context}: {source}")]
     Io {
         context: String,

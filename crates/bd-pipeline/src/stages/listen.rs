@@ -10,13 +10,14 @@
 //! on); when nobody speaks again soon, with a full stop or question mark of
 //! ours ([`end_sentence`]). How soon is the user's setting
 //! ([`crate::PipelineConfig::sentence_wait`]), longer after a word a sentence
-//! doesn't end on; each pause the speaker went on from in time, mid-sentence,
-//! is reported ([`Event::Paused`]) to suggest it from.
+//! doesn't end on, or when the recognizer doubts the sentence ends there
+//! ([`Held::goes_on`]); each pause the speaker went on from in time,
+//! mid-sentence, is reported ([`Event::Paused`]) to suggest it from.
 
 use std::time::{Duration, Instant};
 
 use bd_commands::{CommandConfig, is_spoken_mark};
-use bd_core::{AudioSegment, BoxError, LiveAudio, SAMPLE_RATE, StreamingAsr};
+use bd_core::{AudioSegment, BoxError, Held, LiveAudio, SAMPLE_RATE, StreamingAsr};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 
 use super::list_join::Ending;
@@ -50,7 +51,8 @@ struct Stopped {
     end: usize,
     /// When it stopped (the VAD said so), which its wait counts from.
     at: Instant,
-    /// It ended on a word a sentence doesn't end on: the longer wait.
+    /// It ended on a word a sentence doesn't end on, or the recognizer
+    /// doubted its sentence ends there: the longer wait.
     unfinished: bool,
 }
 
@@ -270,8 +272,8 @@ impl Listener {
     fn end(&mut self, id: u64, seg: AudioSegment, used: Raised) {
         let started = self.speaking.take().map_or_else(Instant::now, |(_, t)| t);
         let held = if self.fed > MAX_HELD { Ok(None) } else { self.asr.hold() };
-        let text = match held {
-            Ok(Some(text)) => text,
+        let Held { text, goes_on } = match held {
+            Ok(Some(held)) => held,
             Ok(None) => {
                 // Can't wait for more: finished alone, as it was heard.
                 self.stopped = Some(Stopped { id, seg, used, started, end: 0, at: Instant::now(), unfinished: false });
@@ -291,7 +293,7 @@ impl Listener {
         // No new words, but the waiting utterance's last word may read
         // differently now ("river" → "river,"), and with it, how long it waits.
         if let Some(end) = self.stopped.as_ref().map(|s| s.end).filter(|&end| n <= end) {
-            let unfinished = self.ends_unfinished(end);
+            let unfinished = self.ends_unfinished(end) || (goes_on && n == end);
             self.stopped.as_mut().expect("checked").unfinished = unfinished;
         }
         if self.stopped.as_ref().is_some_and(|s| n > s.end) && self.only_a_mark(n) {
@@ -316,7 +318,8 @@ impl Listener {
         let text = words(&self.text, self.done, n);
         // Someone else's voice: nothing to show while it waits.
         let far = self.report.voice.is_far(noise::rms(&seg.samples) / used.by, wake::heard(&text).is_some());
-        let unfinished = self.ends_unfinished(n);
+        // The recognizer doubting that its sentence ends here waits as long.
+        let unfinished = self.ends_unfinished(n) || goes_on;
         self.stopped = Some(Stopped { id, seg, used, started, end: n, at: Instant::now(), unfinished });
         if !far {
             let _ = self.out.send(Heard::Partial { id, text, settled: true });

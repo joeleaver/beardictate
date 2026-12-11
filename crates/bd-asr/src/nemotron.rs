@@ -20,7 +20,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use bd_core::{BoxError, SAMPLE_RATE, StreamingAsr};
+use bd_core::{BoxError, Held, SAMPLE_RATE, StreamingAsr};
 use sherpa_onnx::{OnlineRecognizer, OnlineRecognizerConfig, OnlineStream, OnlineTransducerModelConfig};
 
 use crate::{AsrError, existing, hotwords};
@@ -136,11 +136,11 @@ impl StreamingAsr for NemotronAsr {
         Ok(std::mem::take(&mut self.last))
     }
 
-    fn hold(&mut self) -> Result<Option<String>, BoxError> {
+    fn hold(&mut self) -> Result<Option<Held>, BoxError> {
         let Some(stream) = &self.stream else { return Ok(None) };
         stream.accept_waveform(SAMPLE_RATE as i32, &vec![0.0; HOLD_SAMPLES]);
         self.decode();
-        Ok(Some(self.last.clone()))
+        Ok(Some(Held::text(self.last.clone())))
     }
 
     fn resume(&mut self, gap: Duration) -> Result<(), BoxError> {

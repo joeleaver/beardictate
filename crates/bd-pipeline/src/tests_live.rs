@@ -437,6 +437,9 @@ mod crash;
 #[path = "tests_hold.rs"]
 mod hold;
 
+#[path = "tests_doubt.rs"]
+mod doubt;
+
 #[path = "tests_sleep.rs"]
 mod sleep;
 

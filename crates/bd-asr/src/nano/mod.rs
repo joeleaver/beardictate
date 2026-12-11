@@ -1,0 +1,303 @@
+//! Cohere Transcribe 2 Nano: an offline recognizer behind the app's
+//! [`StreamingAsr`], so the listener (`bd-pipeline`'s `stages/listen.rs`)
+//! runs it as it runs Nemotron, in either mode.
+//!
+//! Nano isn't streaming: an utterance is decoded when the VAD ends it
+//! ([`hold`](StreamingAsr::hold)), and nothing shows while it's spoken. A
+//! held stream goes on with the next utterance
+//! ([`resume`](StreamingAsr::resume)): its audio is the stream so far, with
+//! the pauses in it, decoded with the words already held forced as a
+//! prefix. So words never change once shown, but the last one's mark can
+//! ("river" becomes "river," once Nano hears the sentence go on).
+//!
+//! - **The gate.** Each utterance first goes through an AudioSet tagger
+//!   ([`gate`]); below [`NanoConfig::speech_threshold`] it's dropped, as
+//!   though nothing was said. There's no gate for other people's voices:
+//!   telling the user's voice from a room's isn't the recognizer's job.
+//! - **Sentence ends.** `hold` gives the text without the mark that ends
+//!   its last sentence, as Nemotron's does, so the listener's sentence wait
+//!   applies. Nano's p(`.` `?` `!`) after the last word only lengthens it:
+//!   below [`NanoConfig::doubt_below`], [`Held::goes_on`] asks the listener
+//!   for the longer wait. Closing sooner on a high p(end) was wrong at 172 of
+//!   462 thinking pauses (docs/research/2026-12-sentence-end-cues.md).
+//! - **A bounded window.** Each utterance decodes the stream's audio again.
+//!   Past [`NanoConfig::max_window`] of it, the words so far are kept as
+//!   text and the next utterance starts a new window: unbounded, a long
+//!   passage reached 66 s of audio and 2.9 s per decode on a laptop.
+//! - **Special words** bias the beam search through a prefix trie
+//!   ([`bias`]), tokenized with Nano's own vocabulary ([`vocab`]).
+
+mod bias;
+mod decode;
+mod gate;
+mod model;
+mod runtime;
+mod vocab;
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use bd_core::{BoxError, Held, SAMPLE_RATE, StreamingAsr};
+
+use crate::AsrError;
+use bias::Trie;
+use decode::{Decoded, Tokens};
+use vocab::Vocab;
+
+/// Runtime options for [`NanoAsr`].
+#[derive(Debug, Clone)]
+pub struct NanoConfig {
+    /// Threads for Nano's encoder and decoder (the tagger takes at most 2).
+    pub threads: usize,
+    /// Hypotheses kept by the beam search.
+    pub beam: usize,
+    /// A special word's bonus, in log-probability, per unit of the special
+    /// words slider: at its default of 2 that's 14, the decoder report's
+    /// best. How the slider's range maps onto Nano isn't measured.
+    pub bonus_per_boost: f32,
+    /// An utterance whose likeliest speech class is below this is dropped:
+    /// 0.086 lost 3 of 1,182 real-speech clips on the gate report's bench.
+    pub speech_threshold: f32,
+    /// Below this p(sentence end), the listener waits longer: on testers'
+    /// labelled pauses, 0.5 cut sentences wrongly ended at a thinking pause
+    /// from 24 to 17 of 462.
+    pub doubt_below: f32,
+    /// The most of a pause put into a held stream.
+    pub max_gap: Duration,
+    /// The most audio decoded again with each utterance.
+    pub max_window: Duration,
+}
+
+impl Default for NanoConfig {
+    fn default() -> Self {
+        let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+        Self {
+            threads: cores.clamp(1, 4),
+            beam: 4,
+            bonus_per_boost: 7.0,
+            speech_threshold: 0.086,
+            doubt_below: 0.5,
+            max_gap: Duration::from_secs(1),
+            max_window: Duration::from_secs(12),
+        }
+    }
+}
+
+/// What [`NanoAsr`] runs: the model and the gate, apart so the stream's
+/// logic can be tested without them.
+trait Engine: Send {
+    /// Decodes `audio` after `prefix`.
+    fn decode(&mut self, tokens: &Tokens, audio: &[f32], prefix: &[u32], trie: Option<&Trie>) -> Result<Decoded, AsrError>;
+
+    /// How likely `audio` is someone speaking.
+    fn speech(&mut self, audio: &[f32]) -> f32;
+}
+
+struct Onnx {
+    model: model::Model,
+    tagger: gate::Tagger,
+    beam: usize,
+}
+
+impl Engine for Onnx {
+    fn decode(&mut self, tokens: &Tokens, audio: &[f32], prefix: &[u32], trie: Option<&Trie>) -> Result<Decoded, AsrError> {
+        let heard = self.model.encode(audio)?;
+        decode::decode(&mut self.model.decoder(&heard), tokens, prefix, self.beam, trie)
+    }
+
+    fn speech(&mut self, audio: &[f32]) -> f32 {
+        self.tagger.speech(audio)
+    }
+}
+
+/// Nano as a [`StreamingAsr`].
+pub struct NanoAsr {
+    engine: Box<dyn Engine>,
+    vocab: Vocab,
+    tokens: Tokens,
+    config: NanoConfig,
+    trie: Option<Trie>,
+    /// The window's audio: utterances heard, and the pauses between them.
+    audio: Vec<f32>,
+    /// Silence at the end of `audio`, put in for pauses.
+    silence: usize,
+    /// The utterance being spoken.
+    utterance: Vec<f32>,
+    /// The text of the stream's earlier windows, no longer decoded.
+    committed: String,
+    /// The window's tokens as held: its words, without the marks after the
+    /// last, which the next decode chooses again.
+    prefix: Vec<u32>,
+    /// The stream's text at the last decode, marks included.
+    text: String,
+    /// p(sentence end) after the last word, at the last decode.
+    p_end: f32,
+}
+
+impl NanoAsr {
+    /// Loads Nano from `model_dir` (`encoder.int8.onnx`,
+    /// `decoder.int8.onnx`, `vocab.txt`) and the tagger from `tagger_dir`
+    /// (`model.int8.onnx`, `class_labels_indices.csv`), and decodes a second
+    /// of quiet so the first utterance doesn't pay for setting up.
+    pub fn new(model_dir: &Path, tagger_dir: &Path, config: &NanoConfig) -> Result<Self, AsrError> {
+        let vocab = Vocab::load(&model_dir.join("vocab.txt"))?;
+        let model = model::Model::load(model_dir, config.threads.max(1), vocab.len())?;
+        let tagger = gate::Tagger::load(tagger_dir, config.threads.clamp(1, 2))?;
+        let mut asr = Self::with_engine(Box::new(Onnx { model, tagger, beam: config.beam }), vocab, config)?;
+        asr.warm_up()?;
+        Ok(asr)
+    }
+
+    fn with_engine(engine: Box<dyn Engine>, vocab: Vocab, config: &NanoConfig) -> Result<Self, AsrError> {
+        let tokens = Tokens::new(&vocab)?;
+        Ok(Self {
+            engine,
+            vocab,
+            tokens,
+            config: config.clone(),
+            trie: None,
+            audio: Vec::new(),
+            silence: 0,
+            utterance: Vec::new(),
+            committed: String::new(),
+            prefix: Vec::new(),
+            text: String::new(),
+            p_end: 1.0,
+        })
+    }
+
+    fn warm_up(&mut self) -> Result<(), AsrError> {
+        let started = Instant::now();
+        let quiet: Vec<f32> = (0..SAMPLE_RATE).map(|k| 0.01 * (k as f32 * 0.05).sin()).collect();
+        self.engine.speech(&quiet);
+        self.engine.decode(&self.tokens, &quiet, &[], None)?;
+        tracing::info!(ms = started.elapsed().as_millis() as u64, "Nano warmed up");
+        Ok(())
+    }
+
+    fn reset(&mut self) {
+        self.audio.clear();
+        self.silence = 0;
+        self.utterance.clear();
+        self.committed.clear();
+        self.prefix.clear();
+        self.text.clear();
+        self.p_end = 1.0;
+    }
+
+    /// Puts up to `samples` of silence into the window, never more than
+    /// [`NanoConfig::max_gap`] in a row, and none before its first words.
+    fn pause(&mut self, samples: usize) {
+        let max = samples_in(self.config.max_gap);
+        let n = samples.min(max.saturating_sub(self.silence));
+        if !self.audio.is_empty() && n > 0 {
+            self.audio.resize(self.audio.len() + n, 0.0);
+            self.silence += n;
+        }
+    }
+
+    /// The utterance ended: gates it, and decodes the window with it.
+    /// Whether it was heard as speech.
+    fn take_utterance(&mut self) -> Result<bool, BoxError> {
+        if self.utterance.is_empty() {
+            return Ok(false);
+        }
+        let utterance = std::mem::take(&mut self.utterance);
+        let started = Instant::now();
+        let speech = self.engine.speech(&utterance);
+        let passed = speech >= self.config.speech_threshold;
+        tracing::info!(
+            speech,
+            passed,
+            audio_s = utterance.len() as f32 / SAMPLE_RATE as f32,
+            ms = started.elapsed().as_millis() as u64,
+            "Nano's gate"
+        );
+        if !passed {
+            // Heard as a pause.
+            self.pause(utterance.len());
+            return Ok(false);
+        }
+        let mut audio = self.audio.clone();
+        audio.extend_from_slice(&utterance);
+        let started = Instant::now();
+        let decoded = self.engine.decode(&self.tokens, &audio, &self.prefix, self.trie.as_ref())?;
+        tracing::info!(
+            audio_s = audio.len() as f32 / SAMPLE_RATE as f32,
+            prefix = self.prefix.len(),
+            p_end = decoded.p_end,
+            ms = started.elapsed().as_millis() as u64,
+            "Nano decoded"
+        );
+        (self.audio, self.silence) = (audio, 0);
+        let words = decoded.tokens.iter().rposition(|&t| !self.tokens.is_mark(t)).map_or(0, |j| j + 1);
+        self.prefix = decoded.tokens[..words].to_vec();
+        self.p_end = decoded.p_end;
+        self.text = join(&self.committed, &self.vocab.text(&decoded.tokens));
+        Ok(true)
+    }
+}
+
+/// `a` and then `b`, with a space between when both have words.
+fn join(a: &str, b: &str) -> String {
+    match (a.is_empty(), b.is_empty()) {
+        (true, _) => b.to_string(),
+        (_, true) => a.to_string(),
+        _ => format!("{a} {b}"),
+    }
+}
+
+fn samples_in(d: Duration) -> usize {
+    (d.as_secs_f64() * f64::from(SAMPLE_RATE)) as usize
+}
+
+impl StreamingAsr for NanoAsr {
+    fn start(&mut self) -> Result<(), BoxError> {
+        self.reset();
+        Ok(())
+    }
+
+    /// Nothing until the utterance ends: Nano decodes whole utterances.
+    fn feed(&mut self, samples: &[f32]) -> Result<Option<String>, BoxError> {
+        self.utterance.extend_from_slice(samples);
+        Ok(None)
+    }
+
+    fn finish(&mut self) -> Result<String, BoxError> {
+        self.take_utterance()?;
+        let text = std::mem::take(&mut self.text);
+        self.reset();
+        Ok(text)
+    }
+
+    fn hold(&mut self) -> Result<Option<Held>, BoxError> {
+        self.take_utterance()?;
+        let text = self.text.trim_end_matches(['.', '?', '!']).to_string();
+        let goes_on = !text.is_empty() && self.p_end < self.config.doubt_below;
+        Ok(Some(Held { text, goes_on }))
+    }
+
+    fn resume(&mut self, gap: Duration) -> Result<(), BoxError> {
+        if self.audio.len() > samples_in(self.config.max_window) {
+            // A new window: what's held so far stays as it was decoded.
+            tracing::info!(audio_s = self.audio.len() as f32 / SAMPLE_RATE as f32, "Nano starts a new window");
+            self.committed = self.text.clone();
+            self.audio.clear();
+            self.silence = 0;
+            self.prefix.clear();
+            return Ok(());
+        }
+        self.pause(samples_in(gap));
+        Ok(())
+    }
+
+    fn set_hotwords(&mut self, words: &[String], boost: f32) -> Result<(), BoxError> {
+        let words: Vec<Vec<u32>> = words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).map(|w| self.vocab.encode(w)).collect();
+        let bonus = boost * self.config.bonus_per_boost;
+        self.trie = (!words.is_empty() && bonus.is_finite() && bonus > 0.0).then(|| Trie::new(&words, bonus));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;
