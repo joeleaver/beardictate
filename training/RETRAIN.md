@@ -31,6 +31,10 @@ the generator makes cases like them.
    out quote marks it added (`keep_dictated_quotes`), but the lasting fix is a
    dialog on/off tag in the prompt, trained both ways. Narration-only and
    dictation-app asides ("Okay, where were we.") as dialog-off cases.
+   With dialog on (`bd file`'s default), the lone sentence "I finished the
+   quarterly report yesterday." came back quoted every time, and "I finish
+   the quarterly report yesterday." never (2026-12-11, synthesized speech);
+   after one quoted sentence, the next ones in the passage were quoted too.
 4. **Real-mishearing recall.** Special words fixed from real Parakeet
    mishearings fell from 29/37 (v3) to 23/37 (v4). The mishearing bank is
    Parakeet's; the recognizer is Nemotron now, so rebuild
