@@ -126,7 +126,7 @@ size = 463945058
 sha256 = "840c48deed02d4a5975716e7b12dc0a8b1ba620776c6366f7e5677d8907edd73"
 strip = "sherpa-onnx-nemotron-speech-streaming-en-0.6b-1120ms-int8-2026-04-25/"
 
-# Cohere Transcribe 2 Nano (CohereLabs/cohere-transcribe-2-nano), the other
+# Cohere Transcribe 2 Nano (CohereLabs/cohere-transcribe-2.0-nano), the other
 # recognizer the user can choose (the `recognizer` setting): exported to ONNX
 # and quantized to int8 by beardictate (scripts/nano-export/), run through
 # onnxruntime by bd_asr::NanoAsr. On the December 2026 listening kit it made
@@ -139,7 +139,7 @@ kind = "asr"
 name = "Cohere Transcribe 2 Nano (int8)"
 license = "Apache-2.0"
 attribution = "Cohere Transcribe 2 Nano by Cohere Labs, licensed under the Apache License 2.0. ONNX export and int8 quantization by beardictate."
-homepage = "https://huggingface.co/CohereLabs/cohere-transcribe-2-nano"
+homepage = "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano"
 sources = [
     "https://huggingface.co/joeleaver/cohere-transcribe-2-nano-onnx/resolve/PENDING-UPLOAD/",
 ]
