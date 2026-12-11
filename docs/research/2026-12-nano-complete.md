@@ -324,7 +324,12 @@ default.
 > listener wait the longer wait. `ort` gets the onnxruntime library's
 > path explicitly (beside the executable, or `ORT_DYLIB_PATH`), so
 > nothing is looked up on `PATH`. Nano's per-utterance log lines reach
-> telemetry under a budget of their own (`docs/telemetry.md`).
+> telemetry under a budget of their own (`docs/telemetry.md`). `ort` is
+> 2.0.0-rc.15: rc.12 deadlocked, instead of returning an error, when the
+> library couldn't be loaded. The settings window's Recognition model
+> page:
+>
+> ![The Recognition model page, with Nano in use](2026-12-nano-recognition-page.png)
 
 1. **The setting.** `Settings` gains `recognizer: nemotron | nano`, shown
    in the settings window beside cleanup, and changing it reloads the
