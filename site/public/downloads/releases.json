@@ -23,13 +23,13 @@
   "builds": [
     {
       "platform": "linux",
-      "version": "0.1.23",
+      "version": "0.1.26",
       "kind": "Archive",
-      "file": "beardictate-0.1.23-linux-x86_64.tar.gz",
-      "size": 43864871,
-      "sha256": "47eea63302ca2b4322b7e99651ff616188cdf424c35250a80b4f565f9442334a",
-      "date": "2026-11-10",
-      "signature": "6646af576f583ff74ec52f776b5109adf786baac29cba9c9df7ba0e024f1156646c171ac569c848cd4e9b3f2705f5394daf748532e4da153cbd94a2e6a07ea08"
+      "file": "beardictate-0.1.26-linux-x86_64.tar.gz",
+      "size": 44161472,
+      "sha256": "83a0a2e8ad467186b13b5b1651c8ccdbac0e835b8977bcdd94c4bfcc44704ef8",
+      "date": "2026-12-12",
+      "signature": "ec346ba41a2a06bd8f719f83e11032c8faa51ca46b2c797f9f2294e8deb35ac36b10636258070ee16007232d42580a66f20a62bdadd398b972cea2bb0c775604"
     },
     {
       "platform": "windows",

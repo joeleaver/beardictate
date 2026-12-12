@@ -4,10 +4,12 @@ Last updated: 2026-12-01 (0.1.25 published for Windows, site v28). Read this, th
 [DESIGN.md](DESIGN.md), which is canonical for *what* we're building. This
 file is *where things stand*.
 
-## Start here (2026-12-11: 0.1.26 published for Windows, site v29)
+## Start here (2026-12-12: 0.1.26 published for Windows and Linux, site v30)
 
 **0.1.26 is published for Windows** (2026-12-11, site v29, from main `3ffec09`;
-0.1.25 Windows pruned, Linux stays at 0.1.23). Its news is Cohere Transcribe 2
+0.1.25 Windows pruned). **Linux 0.1.26** followed on 2026-12-12 (site v30,
+from main `bd22dd1`, `scripts/package-linux.sh`; 0.1.23 Linux pruned): Linux
+had been left at 0.1.23 since 0.1.24, so Linux installs saw no update. Its news is Cohere Transcribe 2
 Nano as a second recognizer, chosen on Settings › Recognition model (#27);
 Nemotron stays the default. WHATS_NEW says what each is good at and how to
 switch. Packed and smoke-tested on NICO-TOP from the installed build: Nemotron
