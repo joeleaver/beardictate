@@ -521,6 +521,7 @@ version = "0.1.27"
 dependencies = [
  "bd-audio",
  "bd-core",
+ "bd-vocab",
  "hound",
  "ort",
  "sherpa-onnx",

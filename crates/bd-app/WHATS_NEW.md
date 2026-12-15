@@ -5,6 +5,12 @@ Shown once in the app, at the first start of a new version (see
 `- ` lines, newest first; write them for the people using the app, not for
 us. `site/publish.sh add` refuses a version with no section here.
 
+## 0.1.28
+
+- Nano now works with special words that are just punctuation, such as a dash. Before, a list with some of these could make Nano type nothing at all.
+- Special words that are only punctuation still turn into what you listed when you say their spoken form; the recognizer just isn't nudged towards them any more, with either Nano or Nemotron.
+- Nano no longer slips short, everyday special words like "OK" in between the words you said.
+
 ## 0.1.27
 
 - Nano no longer types rows of dots or dashes instead of your words, as it did on some computers.

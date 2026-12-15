@@ -76,6 +76,48 @@ fn a_special_word_is_listened_for() {
     assert!(transcribe_nano(&mut asr, &en).to_lowercase().contains(JFK));
 }
 
+/// Special words that are only marks, two of each pair sharing a token: in
+/// 0.1.26 and 0.1.27 every decode with them ran to its length limit on
+/// that token ("- - - -", ". . . ."), and one alone was typed between the
+/// words. Invented, as a tester's list might hold them.
+const MARKS: &str = "-: list fail\n------: rule line\n.: dot mark\n.com: dot com\n=====: double rule\n>>>: quote mark\n<<<: unquote mark\n!: bang mark\n";
+
+#[test]
+fn special_words_of_marks_alone_change_nothing_said() {
+    let Some(models) = models_dir() else { return };
+    let Some(mut asr) = nano(&models) else { return };
+    let en = read_wav_16k(&test_wav(&models));
+    let plain = transcribe_nano(&mut asr, &en);
+    assert!(plain.to_lowercase().contains(JFK), "{plain:?}");
+    // The app's path: the words, as a vocabulary, give the hotwords.
+    let vocabulary = bd_vocab::Vocabulary::parse(MARKS).unwrap();
+    let hotwords = vocabulary.hotwords();
+    assert_eq!(hotwords, [".com"], "marks alone aren't listened for");
+    // A raw list (the CLI's --hotwords file) is filtered the same way.
+    let raw = vocabulary.spellings();
+    for (words, boost) in [(&hotwords, 2.0), (&hotwords, 2.5), (&raw, 2.5), (&raw, 4.0)] {
+        asr.set_hotwords(words, boost).unwrap();
+        assert_eq!(transcribe_nano(&mut asr, &en), plain, "{words:?} at {boost}");
+    }
+}
+
+#[test]
+fn special_words_nano_writes_unaided_change_nothing_said() {
+    let Some(models) = models_dir() else { return };
+    let Some(mut asr) = nano(&models) else { return };
+    let en = read_wav_16k(&test_wav(&models));
+    let plain = transcribe_nano(&mut asr, &en);
+    // Each a token of Nano's own: biased, each was typed between the words
+    // said, or over them ("AISK not what"), at the slider's default or 2.5.
+    for list in [&["can"][..], &["the"], &["you"], &["OK"], &["AI"], &["ask", "ask not", "not"], &["country", "country can", "can"]] {
+        let words: Vec<String> = list.iter().map(|w| w.to_string()).collect();
+        for boost in [2.0, 2.5] {
+            asr.set_hotwords(&words, boost).unwrap();
+            assert_eq!(transcribe_nano(&mut asr, &en), plain, "{list:?} at {boost}");
+        }
+    }
+}
+
 fn transcribe_nano(asr: &mut bd_asr::NanoAsr, samples: &[f32]) -> String {
     asr.start().unwrap();
     asr.feed(samples).unwrap();

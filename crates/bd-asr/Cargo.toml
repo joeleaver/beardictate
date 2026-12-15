@@ -25,3 +25,6 @@ unicode-normalization = "0.1"
 [dev-dependencies]
 hound.workspace = true
 bd-audio.workspace = true
+# The app's special words, turned into hotwords as the app does, for the
+# real-model tests.
+bd-vocab.workspace = true

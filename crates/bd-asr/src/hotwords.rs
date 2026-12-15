@@ -73,11 +73,23 @@ fn vocab_from_tokens(tokens: &str) -> Result<String, AsrError> {
     Ok(out)
 }
 
+/// Whether a special word is worth biasing a recognizer towards: it has a
+/// letter or a digit in it, so it is something said. A spelling of marks
+/// alone ("-", "------", ">>>") is typed when its heard phrase is said
+/// ("list fail"), which the vocabulary pass replaces; the recognizer never
+/// hears "-" said, so a bonus for the token only puts it where it wasn't
+/// said. In Nano, two such words that share a token made every decode run
+/// away (2026-12, docs/research/2026-12-nano-dots.md), and one alone was
+/// typed between the words.
+pub(crate) fn worth_biasing(word: &str) -> bool {
+    word.chars().any(char::is_alphanumeric)
+}
+
 /// The per-stream hotword string: one entry per word or phrase, separated
 /// by `/`, each ending in ` :boost` (sherpa-onnx's per-hotword score, which
 /// overrides the recognizer's). Whitespace is collapsed, `/`, `:` and
-/// control characters become spaces, and empty or repeated entries are
-/// dropped. A boost of 0 or less means no hotwords.
+/// control characters become spaces, and empty or repeated entries, and
+/// those with no letter or digit ([`worth_biasing`]), are dropped. A boost of 0 or less means no hotwords.
 pub(crate) fn encode<S: AsRef<str>>(words: &[S], boost: f32) -> String {
     if !(boost.is_finite() && boost > 0.0) {
         return String::new();
@@ -96,7 +108,7 @@ pub(crate) fn encode<S: AsRef<str>>(words: &[S], boost: f32) -> String {
             })
             .collect();
         let word = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
-        if !word.is_empty() && !seen.contains(&word) {
+        if worth_biasing(&word) && !seen.contains(&word) {
             seen.push(word);
         }
     }
@@ -166,5 +178,7 @@ mod tests {
         );
         assert_eq!(encode::<&str>(&[], 2.0), "");
         assert_eq!(encode(&["Ysolde"], 0.0), "");
+        // Marks alone are never said: not biased. A word with marks is.
+        assert_eq!(encode(&["-", "------", "...", ">>>", ".com", "--KEPT"], 2.0), ".com :2.00/--KEPT :2.00");
     }
 }

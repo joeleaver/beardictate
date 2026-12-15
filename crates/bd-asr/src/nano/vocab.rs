@@ -68,6 +68,16 @@ impl Vocab {
         self.pieces.get(t as usize).is_some_and(|p| p.starts_with(SPACE))
     }
 
+    /// Whether every word of `text` (its marks at either end aside) is one
+    /// token of Nano's own: a word it writes unaided when it's said, such as
+    /// "can", "OK" or "America". "Ysolde" and "Port Varrow" aren't.
+    pub(crate) fn has_whole(&self, text: &str) -> bool {
+        text.split_whitespace()
+            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+            .filter(|w| !w.is_empty())
+            .all(|w| self.encode(w).len() == 1)
+    }
+
     /// The text of `tokens`: pieces joined, "▁" as spaces, byte pieces
     /// (`<0xE2>`) put back together as UTF-8, trimmed.
     pub(crate) fn text(&self, tokens: &[u32]) -> String {

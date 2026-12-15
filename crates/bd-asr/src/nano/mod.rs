@@ -346,8 +346,25 @@ impl StreamingAsr for NanoAsr {
         Ok(())
     }
 
+    /// Biases the decode towards the special words that need it: those
+    /// with a letter or digit ([`crate::hotwords::worth_biasing`]), and
+    /// not made only of words Nano has as tokens of their own
+    /// ([`Vocab::has_whole`]). A whole word's token is something the model
+    /// writes unaided when it's said, and the bonus, on that one token, is
+    /// enough to put it between the words said: "can", "the" or "-" all
+    /// through a sentence at the slider's default, and "OK" or "AI" at 2.5
+    /// (2026-12-15, the JFK clip). The words biased are names the model
+    /// can't spell, of several tokens, which none of 500 LibriSpeech clips
+    /// had put into them (decoder report).
     fn set_hotwords(&mut self, words: &[String], boost: f32) -> Result<(), BoxError> {
-        let words: Vec<Vec<u32>> = words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).map(|w| self.vocab.encode(w)).collect();
+        let listed = words.len();
+        let words: Vec<Vec<u32>> = words
+            .iter()
+            .map(|w| w.trim())
+            .filter(|w| crate::hotwords::worth_biasing(w) && !self.vocab.has_whole(w))
+            .map(|w| self.vocab.encode(w))
+            .collect();
+        tracing::info!(listed, biased = words.len(), "Nano's special words");
         let bonus = boost * self.config.bonus_per_boost;
         self.trie = (!words.is_empty() && bonus.is_finite() && bonus > 0.0).then(|| Trie::new(&words, bonus));
         Ok(())
@@ -356,3 +373,6 @@ impl StreamingAsr for NanoAsr {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod model_tests;

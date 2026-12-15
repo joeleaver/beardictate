@@ -5,11 +5,30 @@
 //! A token that goes on along a word's path earns a share of the word's
 //! bonus (the bonus over the tokens of the shortest word through it). A
 //! path left before its word is complete gives back what it earned; a word
-//! completed keeps it. A word just completed earns nothing if it starts
-//! again as the very next word, so a bonus can't make "Claude Claude
-//! Claude" out of one "Claude".
+//! completed keeps it.
+//!
+//! Two rules keep a bonus from sustaining a run of words that weren't said:
+//! - **The same word straight after itself earns nothing**, so a bonus
+//!   can't make "Claude Claude Claude" out of one "Claude".
+//! - **At most [`RUN`] special words in a row earn**, with no ordinary word
+//!   between them. Before, two words that share a token ("-" and "------",
+//!   "." and ".com") took turns: each, started straight after the other,
+//!   earned again, and every decode ran to its length limit on that token
+//!   (docs/research/2026-12-nano-dots.md). Any two words could do it
+//!   ("Ysolde Thrane Ysolde Thrane"). Two in a row still lets a first name
+//!   and a surname each earn.
+//!
+//! What goes into the trie is chosen before it ([`super::NanoAsr`]'s
+//! `set_hotwords`): no word that is only marks, and no word Nano already
+//! writes as one token of its own. A bonus on one cheap token is enough to
+//! put it between the words said ("- Ask - not - what"), and neither rule
+//! here can tell that from a word said.
 
 use std::collections::HashMap;
+
+/// The most special words in a row that earn, with no ordinary word between
+/// them.
+pub(crate) const RUN: u8 = 2;
 
 #[derive(Default)]
 struct Node {
@@ -35,6 +54,11 @@ pub(crate) struct State {
     earned: f32,
     /// The word just completed, which earns nothing again straight after.
     guard: Option<usize>,
+    /// How many special words have started back to back, with no ordinary
+    /// word between them, this one included.
+    run: u8,
+    /// The path being followed started past [`RUN`]: it earns nothing.
+    capped: bool,
 }
 
 impl Trie {
@@ -101,24 +125,37 @@ impl Trie {
             delta -= s.earned;
             from = 0;
         }
-        let earned = if from == s.node { s.earned } else { 0.0 };
         let Some(&next) = self.nodes[from].children.get(&token) else {
+            // An ordinary token. One that starts a word ends the run of
+            // special words; a mark or a word's next piece doesn't.
+            let run = if starts_word { 0 } else { s.run };
             if starts_word {
                 guard = None;
             }
-            return (delta, State { node: 0, earned: 0.0, guard });
+            return (delta, State { guard, run, ..State::default() });
+        };
+        let (earned, run, capped) = if from != 0 {
+            // Going on along the same path.
+            (s.earned, s.run, s.capped)
+        } else {
+            // A special word starts.
+            let run = s.run.saturating_add(1);
+            (0.0, run, run > RUN)
         };
         if from == 0 && guard.is_some_and(|g| self.nodes[next].reach.binary_search(&g).is_err()) {
             // Another word starts: the guard was only against its own.
             guard = None;
         }
-        let bonus = if self.earns(next, guard) { self.nodes[next].share } else { 0.0 };
+        let bonus = if !capped && self.earns(next, guard) { self.nodes[next].share } else { 0.0 };
         delta += bonus;
         let node = &self.nodes[next];
         match node.word {
             // Complete: it keeps its bonus, and goes on only if a longer word does.
-            Some(w) => (delta, State { node: if node.children.is_empty() { 0 } else { next }, earned: 0.0, guard: Some(w) }),
-            None => (delta, State { node: next, earned: earned + bonus, guard }),
+            Some(w) => {
+                let node = if node.children.is_empty() { 0 } else { next };
+                (delta, State { node, earned: 0.0, guard: Some(w), run, capped })
+            }
+            None => (delta, State { node: next, earned: earned + bonus, guard, run, capped }),
         }
     }
 
@@ -130,57 +167,5 @@ impl Trie {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Follows `tokens` from the root (every token starts a word unless
-    /// listed in `inside`), summing the score.
-    fn walk(trie: &Trie, tokens: &[u32], inside: &[u32]) -> (f32, State) {
-        tokens.iter().fold((0.0, State::default()), |(score, s), &t| {
-            let (d, next) = trie.advance(&s, t, !inside.contains(&t));
-            (score + d, next)
-        })
-    }
-
-    #[test]
-    fn a_word_earns_its_bonus_shared_over_its_tokens() {
-        let trie = Trie::new(&[vec![1, 2, 3]], 9.0);
-        let (score, s) = walk(&trie, &[1, 2, 3], &[2, 3]);
-        assert!((score - 9.0).abs() < 1e-5 && Trie::pending(&s) == 0.0);
-        let (score, s) = walk(&trie, &[1, 2], &[2]);
-        assert!((score - 6.0).abs() < 1e-5 && (Trie::pending(&s) - 6.0).abs() < 1e-5);
-        // Left before its end: all of it goes back.
-        let (score, _) = walk(&trie, &[1, 2, 7], &[2]);
-        assert!(score.abs() < 1e-5);
-    }
-
-    #[test]
-    fn the_word_just_said_earns_nothing_again() {
-        let trie = Trie::new(&[vec![5]], 4.0);
-        let (score, _) = walk(&trie, &[5, 5, 5], &[]);
-        assert!((score - 4.0).abs() < 1e-5, "{score}");
-        // After another word, it earns again.
-        let (score, _) = walk(&trie, &[5, 9, 5], &[]);
-        assert!((score - 8.0).abs() < 1e-5, "{score}");
-    }
-
-    #[test]
-    fn a_prefix_word_and_a_longer_one_both_earn() {
-        let trie = Trie::new(&[vec![1], vec![1, 2], vec![1]], 4.0);
-        // "1" completes the short word (4) and goes on into the long one,
-        // whose second token earns its half of 4.
-        let (score, s) = walk(&trie, &[1, 2], &[2]);
-        assert!((score - 6.0).abs() < 1e-5 && s.node == 0, "{score}");
-        assert_eq!(trie.candidates(&walk(&trie, &[1], &[]).1).len(), 2);
-    }
-
-    #[test]
-    fn many_words_fit() {
-        // More words than a 64-bit mask could hold.
-        let words: Vec<Vec<u32>> = (0..200).map(|w| vec![1000 + w, 7]).collect();
-        let trie = Trie::new(&words, 2.0);
-        let (score, _) = walk(&trie, &[1150, 7], &[7]);
-        assert!((score - 2.0).abs() < 1e-5);
-        assert_eq!(trie.candidates(&State::default()).len(), 200);
-    }
-}
+#[path = "bias_tests.rs"]
+mod tests;

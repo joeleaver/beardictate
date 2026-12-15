@@ -19,7 +19,9 @@
 //!
 //! Left of the colon is the spelling; right of it, comma-separated, what the
 //! ASR writes instead. A heard form that is an ordinary word ("train" for
-//! *Thrane*) is replaced everywhere, so list only real mishearings.
+//! *Thrane*) is replaced everywhere, so list only real mishearings. A
+//! spelling may be marks alone (`-: list fail`), as in the app's settings:
+//! it's typed for what's heard, and never listened for.
 //!
 //! A spelling may ask for breaks: `Best wishes,<new line>Ysolde` types two
 //! lines (`<paragraph>` for a new paragraph; `\n` and `\n\n` work too).
@@ -104,8 +106,10 @@ impl Vocabulary {
             }
             let (text, heard) = line.split_once(':').unwrap_or((line, ""));
             let text = text.trim();
-            if tokens(&breaks::plain(text)).next().is_none() {
-                return Err(ParseError { line: n + 1, message: format!("no word in {line:?}") });
+            // Any spelling the app's settings take: marks alone ("-: list
+            // fail") too, typed when what's heard is said.
+            if text.is_empty() {
+                return Err(ParseError { line: n + 1, message: format!("no spelling in {line:?}") });
             }
             let heard = heard.split(',').map(str::trim).filter(|h| !h.is_empty()).map(String::from).collect();
             words.push(Word { text: text.to_string(), heard });
@@ -127,9 +131,12 @@ impl Vocabulary {
     }
 
     /// The spellings, for the ASR's hotword list (breaks and spaces taken
-    /// out).
+    /// out): those with a word in them. A spelling of marks alone ("-",
+    /// "------") is never said, only typed for its heard phrase, so
+    /// biasing the recognizer towards it would only put it where it wasn't
+    /// said (in Nano, two that share a token made every decode run away).
     pub fn hotwords(&self) -> Vec<String> {
-        self.spellings()
+        self.spellings().into_iter().filter(|s| tokens(s).next().is_some()).collect()
     }
 
     /// `text`, about to be typed, with the spaces the spellings in it have
