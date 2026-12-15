@@ -7,7 +7,7 @@ file is *where things stand*.
 ## Start here (2026-12-15: 0.1.27, Nano's dots)
 
 **0.1.27 fixes Nano typing only ". . . ." or "- - - -"** for a Windows tester
-on a Ryzen 7800X3D (Zen 4, AVX-512 VNNI), where Nemotron works. The cause is
+on a Zen 4 PC (AVX-512 VNNI), where Nemotron works. The cause is
 not proven: the same `bd.exe` and `onnxruntime.dll` decode the tester's own
 recordings correctly under Wine on Zen 5, and nothing tried in Python made
 dots. The likeliest suspect is MLAS's u8s8 integer kernels, which only the

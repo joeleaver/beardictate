@@ -1,7 +1,7 @@
 # Nano typed only dots on one PC (December 2026)
 
 In 0.1.26, a tester who chose Nano got nothing but ". . . . " or
-"- - - - " for everything he said: every decode ran to its 256-token limit
+"- - - - " for everything said: every decode ran to its 256-token limit
 on one token and never ended. Nemotron worked on the same PC, through the
 same `onnxruntime.dll`. This note is what was found, and what 0.1.27 does
 about it. **The cause is not proven**: no machine at hand reproduces it.
@@ -10,7 +10,7 @@ about it. **The cause is not proven**: no machine at hand reproduces it.
 
 | Machine | CPU | Nano |
 |---|---|---|
-| The tester's PC, Windows 11 | Ryzen 7 7800X3D (Zen 4, AVX-512 with VNNI) | dots |
+| The tester's PC, Windows 11 | Zen 4, AVX-512 with VNNI | dots |
 | NICO-TOP, Windows (`bd file`) | Ryzen 7 6800H (Zen 3+, AVX2) | works |
 | Joe's dev box, Linux | Ryzen 9 9950X3D (Zen 5, AVX-512 with VNNI) | works |
 | Joe's dev box, the Windows `bd.exe` under Wine 12 | the same | works |
