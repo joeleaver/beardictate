@@ -68,12 +68,13 @@ impl Vocab {
         self.pieces.get(t as usize).is_some_and(|p| p.starts_with(SPACE))
     }
 
-    /// Whether token `t` starts a word with a letter or digit in it: a word
-    /// said, which ends a run of special words. A mark that starts a word
-    /// ("▁-"), or a bare "▁", doesn't, or a cheap one between two special
-    /// words would let them take turns again.
-    pub(crate) fn starts_said_word(&self, t: u32) -> bool {
-        self.starts_word(t) && self.pieces[t as usize].chars().any(char::is_alphanumeric)
+    /// Whether token `t` is text with a letter or digit in it: "▁the",
+    /// "aude"; not "▁-", a bare "▁", a control token or a byte piece (a
+    /// byte alone can't say whether it's part of a letter).
+    pub(crate) fn has_letter(&self, t: u32) -> bool {
+        self.pieces.get(t as usize).is_some_and(|p| {
+            !self.is_control(t) && byte_piece(p).is_none() && p.chars().any(char::is_alphanumeric)
+        })
     }
 
     /// Whether every word of `text` (its marks at either end aside) is one
@@ -187,11 +188,11 @@ mod tests {
     }
 
     #[test]
-    fn a_word_said_starts_with_a_letter_or_digit() {
+    fn letters_are_in_text_pieces_only() {
         let v = vocab();
-        assert!(v.starts_said_word(v.id("▁the").unwrap()));
-        assert!(!v.starts_said_word(v.id("he").unwrap()));
-        assert!(!v.starts_said_word(v.id("▁").unwrap()));
+        assert!(v.has_letter(v.id("▁the").unwrap()) && v.has_letter(v.id("he").unwrap()));
+        assert!(!v.has_letter(v.id("▁").unwrap()));
+        assert!(!v.has_letter(v.id("<0xC3>").unwrap()) && !v.has_letter(v.id("<|endoftext|>").unwrap()));
     }
 
     #[test]

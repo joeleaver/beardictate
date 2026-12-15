@@ -11,10 +11,12 @@
 //! - **The same word straight after itself earns nothing**, so a bonus
 //!   can't make "Claude Claude Claude" out of one "Claude".
 //! - **At most [`RUN`] special words in a row earn**, with no other word
-//!   said between them (a word said starts with a letter or digit, so a
-//!   mark between two special words doesn't end the run). Before, two words that share a token ("-" and "------",
-//!   "." and ".com") took turns: each, started straight after the other,
-//!   earned again, and every decode ran to its length limit on that token
+//!   said between them. A word said is one with a letter or digit, so a
+//!   mark between two special words, or a bare "▁", doesn't end the run;
+//!   the first letter of a word that starts "▁" "K" … does. Before, two
+//!   words that share a token ("-" and "------", "." and ".com") took
+//!   turns: each, started straight after the other, earned again, and
+//!   every decode ran to its length limit on that token
 //!   (docs/research/2026-12-nano-dots.md). Any two words could do it
 //!   ("Ysolde Thrane Ysolde Thrane"). Two in a row still lets a first name
 //!   and a surname each earn.
@@ -60,6 +62,21 @@ pub(crate) struct State {
     run: u8,
     /// The path being followed started past [`RUN`]: it earns nothing.
     capped: bool,
+    /// The guard and run from before the path being followed started (or
+    /// from its last word completed), for a path left with nothing said.
+    before: (Option<usize>, u8),
+    /// The word being written, from the last token that started one, has a
+    /// letter or digit.
+    letters: bool,
+}
+
+/// What a token is, for telling a word said from a mark between words.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Piece {
+    /// It starts a word: "▁the", "▁-", a bare "▁".
+    pub(crate) starts_word: bool,
+    /// It has a letter or digit: "▁the", "aude"; not "▁-", "▁" or ".".
+    pub(crate) letters: bool,
 }
 
 impl Trie {
@@ -115,34 +132,43 @@ impl Trie {
         v
     }
 
-    /// The score change, and the state after, when `token` follows `s`;
-    /// `starts_word` says whether `token` begins a word said, one with a
-    /// letter or digit ([`super::vocab::Vocab::starts_said_word`]).
-    pub(crate) fn advance(&self, s: &State, token: u32, starts_word: bool) -> (f32, State) {
+    /// The score change, and the state after, when `token` (a `piece` of
+    /// that kind) follows `s`.
+    pub(crate) fn advance(&self, s: &State, token: u32, piece: Piece) -> (f32, State) {
+        // Whether the word being written has a letter or digit with this token.
+        let letters = piece.letters || (!piece.starts_word && s.letters);
         let mut delta = 0.0;
-        let mut guard = s.guard;
+        let (mut guard, mut run) = (s.guard, s.run);
         let mut from = s.node;
         if from != 0 && !self.nodes[from].children.contains_key(&token) {
             // The path is left unfinished: what it earned goes back.
             delta -= s.earned;
+            if self.nodes[from].word.is_none() && !s.letters {
+                // Nothing said on it ("▁" then "-"): as if it never started.
+                // One left with letters still counts in the run: the bonus
+                // put it there, so it mustn't end the run.
+                (guard, run) = s.before;
+            }
             from = 0;
         }
         let Some(&next) = self.nodes[from].children.get(&token) else {
-            // An ordinary token. One that starts a word said ends the run
-            // of special words; a mark or a word's next piece doesn't.
-            let run = if starts_word { 0 } else { s.run };
-            if starts_word {
-                guard = None;
+            // An ordinary token. The one that gives a word its first letter
+            // or digit ends the run of special words; a mark, a bare "▁" or
+            // a word's later pieces don't.
+            let had = !piece.starts_word && s.letters;
+            if letters && !had {
+                (guard, run) = (None, 0);
             }
-            return (delta, State { guard, run, ..State::default() });
+            return (delta, State { guard, run, letters, ..State::default() });
         };
-        let (earned, run, capped) = if from != 0 {
+        let (earned, before, capped) = if from != 0 {
             // Going on along the same path.
-            (s.earned, s.run, s.capped)
+            (s.earned, s.before, s.capped)
         } else {
             // A special word starts.
-            let run = s.run.saturating_add(1);
-            (0.0, run, run > RUN)
+            let before = (guard, run);
+            run = run.saturating_add(1);
+            (0.0, before, run > RUN)
         };
         if from == 0 && guard.is_some_and(|g| self.nodes[next].reach.binary_search(&g).is_err()) {
             // Another word starts: the guard was only against its own.
@@ -151,13 +177,15 @@ impl Trie {
         let bonus = if !capped && self.earns(next, guard) { self.nodes[next].share } else { 0.0 };
         delta += bonus;
         let node = &self.nodes[next];
+        let s = State { node: next, earned: earned + bonus, guard, run, capped, before, letters };
         match node.word {
-            // Complete: it keeps its bonus, and goes on only if a longer word does.
+            // Complete: it keeps its bonus, and goes on only if a longer
+            // word does; leaving that longer one leaves this one said.
             Some(w) => {
                 let node = if node.children.is_empty() { 0 } else { next };
-                (delta, State { node, earned: 0.0, guard: Some(w), run, capped })
+                (delta, State { node, earned: 0.0, guard: Some(w), before: (Some(w), run), ..s })
             }
-            None => (delta, State { node: next, earned: earned + bonus, guard, run, capped }),
+            None => (delta, s),
         }
     }
 
