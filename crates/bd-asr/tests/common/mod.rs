@@ -4,7 +4,7 @@
 //! `asr-nemotron-speech-streaming-en-0.6b-1120ms-int8/`,
 //! `vad-silero/silero_vad.onnx`, and `test_wavs/en.wav` (a JFK line that
 //! ships in sherpa-onnx's Parakeet v3 release; CI fetches it). Without it
-//! they skip. Nano's tests also need `asr-cohere-transcribe-2-nano-int8/`
+//! they skip. Nano's tests also need `asr-cohere-transcribe-2-nano-uint8/`
 //! and `tagger-zipformer-small-audioset-int8/`, and skip without them.
 
 #![allow(dead_code)]
@@ -31,7 +31,7 @@ pub fn nemotron_dir(models: &Path) -> PathBuf {
 
 /// Nano and its tagger, or `None` (after saying why) to skip the test.
 pub fn nano(models: &Path) -> Option<bd_asr::NanoAsr> {
-    let (dir, tagger) = (models.join("asr-cohere-transcribe-2-nano-int8"), models.join("tagger-zipformer-small-audioset-int8"));
+    let (dir, tagger) = (models.join("asr-cohere-transcribe-2-nano-uint8"), models.join("tagger-zipformer-small-audioset-int8"));
     if !dir.is_dir() || !tagger.is_dir() {
         eprintln!("skipping: Nano or its tagger isn't in {}", models.display());
         return None;

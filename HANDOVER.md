@@ -1,8 +1,36 @@
 # beardictate — handover
 
-Last updated: 2026-12-01 (0.1.25 published for Windows, site v28). Read this, then
+Last updated: 2026-12-15 (0.1.27 in progress). Read this, then
 [DESIGN.md](DESIGN.md), which is canonical for *what* we're building. This
 file is *where things stand*.
+
+## Start here (2026-12-15: 0.1.27, Nano's dots)
+
+**0.1.27 fixes Nano typing only ". . . ." or "- - - -"** for a Windows tester
+on a Zen 4 PC (AVX-512 VNNI), where Nemotron works. The cause is
+not proven: the same `bd.exe` and `onnxruntime.dll` decode the tester's own
+recordings correctly under Wine on Zen 5, and nothing tried in Python made
+dots. The likeliest suspect is MLAS's u8s8 integer kernels, which only the
+first Nano export used (signed int8 weights); Nemotron's unsigned weights run
+u8u8 kernels. Evidence, what was ruled out and the reasoning:
+[docs/research/2026-12-nano-dots.md](docs/research/2026-12-nano-dots.md).
+
+- **Model:** Nano re-exported with unsigned int8 weights (`export.py`,
+  `QuantType.QUInt8`; Hugging Face commit `ba0b7503`), id
+  `asr-cohere-transcribe-2-nano-uint8`. The signed one stays in the manifest,
+  retired, so Settings › General offers to delete it. WER is unchanged within
+  0.05 points (model card).
+- **Guard:** a decode that reaches its 256-token limit is a `CutOff`; if its
+  last 64 tokens repeat with a period of 8 or less, nothing is typed and
+  `Nano's decode ran away, so nothing is typed` is logged as a warning, with
+  the period and token. A long decode that doesn't repeat is kept and logged.
+- **Fingerprint:** `Nano warmed up` now logs what the encoder heard of the
+  warm-up audio and the first token decoded, so a broken PC shows in the
+  session's telemetry before anyone speaks (docs/telemetry.md has the values
+  a healthy PC gives).
+- **To check after release:** the tester's sessions on 0.1.27: their
+  `Nano warmed up` line against the values in docs/telemetry.md, and any
+  runaway warnings.
 
 ## Start here (2026-12-12: 0.1.26 published for Windows and Linux, site v30)
 

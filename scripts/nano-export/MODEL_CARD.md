@@ -41,18 +41,29 @@ hides it. To transcribe English with punctuation, feed the prompt
 
 beardictate's Rust decoder (MIT) is example code for all of it: greedy
 and beam decoding, the tokenizer over `vocab.txt`, and a bias towards
-special words. It is in `crates/bd-asr/src/nano/` in
-[joeleaver/beardictate](https://github.com/joeleaver/beardictate).
+special words: [`crates/bd-asr/src/nano/`](https://github.com/joeleaver/beardictate/tree/main/crates/bd-asr/src/nano)
+in [joeleaver/beardictate](https://github.com/joeleaver/beardictate).
 
 ## How it was made
 
 `torch.onnx.export` (opset 17) of the model re-expressed as these two
 modules, reusing the transformers weights; the encoder's pointwise
 convolutions become linear layers so quantization covers them. Then
-`onnxruntime.quantization.quantize_dynamic` on the MatMul weights, QInt8,
-one scale per tensor. The scripts are in beardictate's repository, in
-`scripts/nano-export/`.
+`onnxruntime.quantization.quantize_dynamic` on the MatMul weights, QUInt8
+(unsigned), one scale per tensor. The scripts are in beardictate's
+repository, in
+[`scripts/nano-export/`](https://github.com/joeleaver/beardictate/tree/main/scripts/nano-export).
 
-Against the original in transformers (fp32), on LibriSpeech: 1.49% word
-error on clean speech for both, 2.30% against 2.18% with fan noise at
-+5 dB, and 2.04% for both on far-field audio.
+The first upload (revision `89c36385adcf0d5e420acf8d5579579b2bcf6272`) had
+signed weights (QInt8). On one Windows PC with an AMD Ryzen 7 7800X3D it
+decoded nothing but ". . . ." while sherpa-onnx's own int8 models, which
+have unsigned weights, worked there; unsigned weights put this export on
+the same onnxruntime kernels as those.
+
+Against the original in transformers (fp32), on LibriSpeech, the signed
+export scored 1.49% word error on clean speech for both, 2.30% against
+2.18% with fan noise at +5 dB, and 2.04% for both on far-field audio. The
+unsigned export, decoded greedily against the signed one on 500 of those
+clips, differs by at most 2 words in about 4,200: 0.24% against 0.19% on
+clean speech, 0.58% against 0.53% with fan noise, and 0.23% for both on
+far-field audio.

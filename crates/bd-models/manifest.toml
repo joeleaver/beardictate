@@ -131,15 +131,37 @@ strip = "sherpa-onnx-nemotron-speech-streaming-en-0.6b-1120ms-int8-2026-04-25/"
 # and quantized to int8 by beardictate (scripts/nano-export/), run through
 # onnxruntime by bd_asr::NanoAsr. On the December 2026 listening kit it made
 # about half Nemotron's word errors at a fifth of its processor time
-# (docs/research/2026-12-nano-complete.md). Hosted on Joe's Hugging Face
-# account; hashes computed locally from the uploaded files.
+# (docs/research/2026-12-nano-complete.md). Unsigned int8 weights (QUInt8)
+# from 0.1.27: with signed ones (the retired entry below) a tester's PC typed
+# only ". . . ." (docs/research/2026-12-nano-dots.md). Hosted on Joe's Hugging
+# Face account, commit ba0b7503; hashes computed locally and matched to the
+# HF tree API's `lfs.oid`.
 [[model]]
-id = "asr-cohere-transcribe-2-nano-int8"
+id = "asr-cohere-transcribe-2-nano-uint8"
 kind = "asr"
-name = "Cohere Transcribe 2 Nano (int8)"
+name = "Cohere Transcribe 2 Nano (int8, unsigned weights)"
 license = "Apache-2.0"
 attribution = "Cohere Transcribe 2 Nano by Cohere Labs, licensed under the Apache License 2.0. ONNX export and int8 quantization by beardictate."
 homepage = "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano"
+sources = [
+    "https://huggingface.co/joeleaver/cohere-transcribe-2-nano-onnx/resolve/ba0b7503db39af2e3583c89851acc724979fa528/",
+]
+files = [
+    { path = "encoder.int8.onnx", size = 371901828, sha256 = "a7bf5e6085f3f5632df21be88cccf7a3f92925bfa94bbed58c885e35c49c23c3" },
+    { path = "decoder.int8.onnx", size = 142853817, sha256 = "013ebab689270a6469244993c0340cab2bf4458bcfb35ffa6fb1e50c46e8a2bb" },
+    { path = "vocab.txt", size = 207432, sha256 = "f0b710a6856b224c816a99d24d10b88824f6e9ce751aee58e31ab2d223e14362" },
+]
+
+# Nano with signed int8 weights (QInt8), 0.1.26's: retired, the app offers
+# to delete it.
+[[model]]
+id = "asr-cohere-transcribe-2-nano-int8"
+kind = "asr"
+name = "Cohere Transcribe 2 Nano (int8, signed weights)"
+license = "Apache-2.0"
+attribution = "Cohere Transcribe 2 Nano by Cohere Labs, licensed under the Apache License 2.0. ONNX export and int8 quantization by beardictate."
+homepage = "https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano"
+retired = true
 sources = [
     "https://huggingface.co/joeleaver/cohere-transcribe-2-nano-onnx/resolve/89c36385adcf0d5e420acf8d5579579b2bcf6272/",
 ]

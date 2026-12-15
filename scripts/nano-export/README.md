@@ -1,8 +1,8 @@
 # Exporting Cohere Transcribe 2 Nano
 
-How `asr-cohere-transcribe-2-nano-int8` (`crates/bd-models/manifest.toml`)
+How `asr-cohere-transcribe-2-nano-uint8` (`crates/bd-models/manifest.toml`)
 was made: an ONNX export of [Cohere Transcribe 2 Nano](https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano)
-(Apache 2.0) with int8 weights, run by `bd_asr::NanoAsr`
+(Apache 2.0) with unsigned int8 weights, run by `bd_asr::NanoAsr`
 (`crates/bd-asr/src/nano/`). The research behind it is in
 `docs/research/2026-12-nano-decoder.md`.
 
@@ -21,7 +21,9 @@ was made: an ONNX export of [Cohere Transcribe 2 Nano](https://huggingface.co/Co
    with `cohere_asr_v2`), onnx 1.23, onnxruntime 1.32 and soundfile, run
    `python export.py <model dir> <out dir>` from this folder. It takes
    about 2 minutes and 8 GB of memory. With those versions it gives
-   exactly the hosted files (same sha256), checked 2026-12-11.
+   exactly the hosted files (same sha256), checked 2026-12-15 against
+   Hugging Face commit `ba0b7503` (unsigned weights; the signed ones of
+   commit `89c36385`, 0.1.26's, came from `QuantType.QInt8`).
 3. Optionally `python check.py <model dir> some.wav` on a few clips.
 4. The model's files are `encoder.int8.onnx`, `decoder.int8.onnx` and
    `vocab.txt`. Hosted on Hugging Face as

@@ -1,5 +1,6 @@
 //! The General page's offer to delete the speech models earlier versions
-//! downloaded, which nothing uses now (Parakeet, Nemotron's 560 ms export).
+//! downloaded, which nothing uses now (Parakeet, Nemotron's 560 ms export,
+//! Nano's first export with signed weights).
 
 use rinch::prelude::*;
 

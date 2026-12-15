@@ -99,6 +99,10 @@ trait Engine: Send {
 
     /// How likely `audio` is someone speaking.
     fn speech(&mut self, audio: &[f32]) -> f32;
+
+    /// The mean magnitude of the encoder's cross-attention keys and values
+    /// for `audio`: a fingerprint of how this machine runs the encoder.
+    fn heard(&mut self, audio: &[f32]) -> Result<(f32, f32), AsrError>;
 }
 
 struct Onnx {
@@ -115,6 +119,10 @@ impl Engine for Onnx {
 
     fn speech(&mut self, audio: &[f32]) -> f32 {
         self.tagger.speech(audio)
+    }
+
+    fn heard(&mut self, audio: &[f32]) -> Result<(f32, f32), AsrError> {
+        self.model.encode(audio)?.mean_abs()
     }
 }
 
@@ -174,12 +182,27 @@ impl NanoAsr {
         })
     }
 
+    /// Decodes a second of a quiet tone. Every machine that runs Nano right
+    /// decodes it to the same one token, and hears it nearly the same (the
+    /// runtime's build shifts the magnitudes a little), so the numbers it
+    /// logs tell one that doesn't (docs/telemetry.md, `Nano warmed up`).
+    /// `heard` runs the encoder once more than the decode needs: a second of
+    /// audio, once per load, for a fingerprint taken before anyone speaks.
     fn warm_up(&mut self) -> Result<(), AsrError> {
         let started = Instant::now();
         let quiet: Vec<f32> = (0..SAMPLE_RATE).map(|k| 0.01 * (k as f32 * 0.05).sin()).collect();
-        self.engine.speech(&quiet);
-        self.engine.decode(&self.tokens, &quiet, &[], None)?;
-        tracing::info!(ms = started.elapsed().as_millis() as u64, "Nano warmed up");
+        let speech = self.engine.speech(&quiet);
+        let heard = self.engine.heard(&quiet)?;
+        let decoded = self.engine.decode(&self.tokens, &quiet, &[], None)?;
+        tracing::info!(
+            ms = started.elapsed().as_millis() as u64,
+            speech,
+            heard_k = heard.0,
+            heard_v = heard.1,
+            tokens = decoded.tokens.len(),
+            first = decoded.tokens.first().copied(),
+            "Nano warmed up"
+        );
         Ok(())
     }
 
@@ -237,6 +260,26 @@ impl NanoAsr {
             ms = started.elapsed().as_millis() as u64,
             "Nano decoded"
         );
+        if let Some(cut) = decoded.cut_off {
+            // Numbers only: the token's id, never its text (telemetry).
+            let new = decoded.tokens.len() - self.prefix.len();
+            if cut.degenerate() {
+                // The same few tokens to the length limit (". . . ." on a
+                // tester's PC in 0.1.26): no transcript, so nothing is
+                // typed, and the stream goes on as though it was a pause.
+                tracing::warn!(
+                    audio_s = audio.len() as f32 / SAMPLE_RATE as f32,
+                    prefix = self.prefix.len(),
+                    new,
+                    period = cut.period,
+                    token = cut.last,
+                    "Nano's decode ran away, so nothing is typed"
+                );
+                self.pause(utterance.len());
+                return Ok(false);
+            }
+            tracing::warn!(audio_s = audio.len() as f32 / SAMPLE_RATE as f32, prefix = self.prefix.len(), new, "Nano's decode reached its length limit");
+        }
         (self.audio, self.silence) = (audio, 0);
         let words = decoded.tokens.iter().rposition(|&t| !self.tokens.is_mark(t)).map_or(0, |j| j + 1);
         self.prefix = decoded.tokens[..words].to_vec();

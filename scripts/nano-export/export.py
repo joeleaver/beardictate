@@ -50,11 +50,15 @@ def export(model: Path, out: Path) -> None:
 def quantize(out: Path) -> None:
     # Dynamic int8 on the MatMuls, one scale per tensor: per-channel on both
     # files scored the same word error on LibriSpeech
-    # (docs/research/2026-12-nano-decoder.md).
+    # (docs/research/2026-12-nano-decoder.md). Unsigned weights (QUInt8), as
+    # sherpa-onnx's int8 exports have: onnxruntime then multiplies with its
+    # u8u8 kernels, Nemotron's, not the u8s8 ones. With signed weights, one
+    # tester's Ryzen 7 7800X3D on Windows (AVX-512 VNNI) typed only ". . ."
+    # while Nemotron worked (docs/research/2026-12-nano-dots.md).
     for name in ("encoder", "decoder"):
         quantize_dynamic(
             out / f"{name}.onnx", out / f"{name}.int8.onnx",
-            op_types_to_quantize=["MatMul"], weight_type=QuantType.QInt8,
+            op_types_to_quantize=["MatMul"], weight_type=QuantType.QUInt8,
             per_channel=False, use_external_data_format=False,
         )
         print(name, "quantized")

@@ -371,7 +371,7 @@ mod tests {
         assert!(asr.available && asr.archive.is_some());
         assert_eq!(asr.files.len(), 4);
         assert!(asr.file("tokens.txt").is_some());
-        let nano = m.get("asr-cohere-transcribe-2-nano-int8").unwrap();
+        let nano = m.get("asr-cohere-transcribe-2-nano-uint8").unwrap();
         assert!(nano.available && nano.file("vocab.txt").is_some());
         let tagger = m.get("tagger-zipformer-small-audioset-int8").unwrap();
         assert!(tagger.kind == ModelKind::Tagger && tagger.file("class_labels_indices.csv").is_some());
@@ -379,7 +379,15 @@ mod tests {
         assert_eq!(m.models.iter().filter(|e| e.required).map(|e| e.kind).collect::<Vec<_>>(), [ModelKind::Vad]);
         // What earlier versions downloaded is known, to offer deleting.
         let retired: Vec<&str> = m.models.iter().filter(|e| e.retired).map(|e| e.id.as_str()).collect();
-        assert_eq!(retired, ["asr-parakeet-unified-en-0.6b-int8", "asr-parakeet-tdt-0.6b-v3-int8", "asr-nemotron-speech-streaming-en-0.6b-560ms-int8"]);
+        assert_eq!(
+            retired,
+            [
+                "asr-parakeet-unified-en-0.6b-int8",
+                "asr-parakeet-tdt-0.6b-v3-int8",
+                "asr-cohere-transcribe-2-nano-int8",
+                "asr-nemotron-speech-streaming-en-0.6b-560ms-int8"
+            ]
+        );
     }
 
     const GOOD: &str = r#"

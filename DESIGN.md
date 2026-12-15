@@ -76,8 +76,8 @@ makes a 1–3 s cleanup tolerable during narration.
   of 0.1.8–0.1.9: 0.33 and 11; Parakeet Unified offline: 16). Native
   punctuation and capitalization, no silence hallucination (a transducer,
   not autoregressive like Whisper). English only.
-- **Cohere Transcribe 2 Nano** (`asr-cohere-transcribe-2-nano-int8`, our
-  int8 ONNX export, Apache 2.0; `bd_asr::NanoAsr`, run through `ort` on the
+- **Cohere Transcribe 2 Nano** (`asr-cohere-transcribe-2-nano-uint8`, our
+  int8 ONNX export with unsigned weights, Apache 2.0; `bd_asr::NanoAsr`, run through `ort` on the
   onnxruntime library sherpa-onnx ships, found beside the executable). On
   testers' always-listening audio, 3.2% word errors against Nemotron's
   5.1%, at about a fifth of its CPU time
