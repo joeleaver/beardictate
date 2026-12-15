@@ -182,9 +182,10 @@ impl NanoAsr {
         })
     }
 
-    /// Decodes a second of a quiet tone. What it gives is the same on every
-    /// machine that runs Nano right, give or take rounding, so the numbers
-    /// it logs tell one that doesn't (docs/telemetry.md, `Nano warmed up`).
+    /// Decodes a second of a quiet tone. Every machine that runs Nano right
+    /// decodes it to the same one token, and hears it nearly the same (the
+    /// runtime's build shifts the magnitudes a little), so the numbers it
+    /// logs tell one that doesn't (docs/telemetry.md, `Nano warmed up`).
     /// `heard` runs the encoder once more than the decode needs: a second of
     /// audio, once per load, for a fingerprint taken before anyone speaks.
     fn warm_up(&mut self) -> Result<(), AsrError> {

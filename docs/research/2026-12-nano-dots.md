@@ -64,8 +64,10 @@ could be tested here.
 - **A fingerprint at warm-up.** `Nano warmed up` logs the mean magnitude of
   the encoder's keys and values for the warm-up tone (`heard_k`,
   `heard_v`), the tagger's speech score, and how many tokens the decode
-  gave. On a machine that runs Nano right they match the values in
-  `docs/telemetry.md`, give or take rounding; a machine that computes
+  gave, and the first token. On a machine that runs Nano right the decode
+  is one token, id 13764, and the magnitudes are near the values in
+  `docs/telemetry.md` (the Windows build's `heard_v` is 1.1955 against
+  Linux's 1.1759, so compare like with like); a machine that computes
   wrongly shows it before anything is said.
 
 ## If it comes back
