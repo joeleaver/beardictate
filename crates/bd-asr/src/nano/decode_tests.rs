@@ -96,3 +96,32 @@ fn a_special_word_wins_over_a_likelier_lookalike() {
     let trie = Trie::new(&words, 4.0);
     assert_eq!(v.text(&decode(&mut m, &tokens, &[], 4, Some(&trie)).unwrap().tokens), "Claude");
 }
+
+#[test]
+fn a_decode_that_never_ends_is_cut_off() {
+    let v = vocab();
+    let tokens = Tokens::new(&v).unwrap();
+    // "." after "." for ever: ". . . ." on a tester's PC.
+    let mut m = model();
+    m.table.retain(|(t, _)| *t != id("."));
+    m.table.push((id("."), vec![(id("."), 0.99), (id("<|endoftext|>"), 0.01)]));
+    m.table[0].1 = vec![(id("."), 1.0)];
+    for beam in [1, 4] {
+        let d = decode(&mut m, &tokens, &[], beam, None).unwrap();
+        assert_eq!(d.tokens.len(), MAX_NEW, "beam {beam}");
+        let cut = d.cut_off.expect("cut off");
+        assert!(cut.degenerate() && cut.period == Some(1) && cut.last == id("."), "{cut:?}");
+    }
+    // One that ends isn't.
+    assert_eq!(decode(&mut model(), &tokens, &[], 4, None).unwrap().cut_off, None);
+}
+
+#[test]
+fn a_loop_is_a_short_period_over_the_last_tokens() {
+    let (a, b, c) = (id("\u{2581}hello"), id("\u{2581}world"), id("."));
+    let looped: Vec<u32> = [a, b, c].iter().copied().cycle().take(MAX_NEW).collect();
+    assert_eq!(CutOff::of(&looped).period, Some(3));
+    // Varied text cut off at the limit isn't a loop.
+    let varied: Vec<u32> = (0..MAX_NEW as u32).map(|i| 7 + (i * i) % 11).collect();
+    assert!(!CutOff::of(&varied).degenerate());
+}

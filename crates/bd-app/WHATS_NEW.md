@@ -5,6 +5,13 @@ Shown once in the app, at the first start of a new version (see
 `- ` lines, newest first; write them for the people using the app, not for
 us. `site/publish.sh add` refuses a version with no section here.
 
+## 0.1.27
+
+- Nano no longer types rows of dots or dashes instead of your words, as it did on some computers.
+- If you use Nano, beardictate asks you to download its updated model once when it starts (about 515 MB). Nemotron users have nothing to download.
+- If Nano ever gets stuck repeating one thing, it now types nothing for that sentence instead of a row of it.
+- Once the new Nano is in, Settings › General offers to delete the old one to free the space.
+
 ## 0.1.26
 
 - A second speech recognizer to choose from: Cohere Transcribe 2 Nano. It gets more of your words right than Nemotron and uses much less of your processor, but a sentence’s words appear when you pause rather than as you speak.

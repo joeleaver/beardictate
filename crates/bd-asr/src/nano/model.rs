@@ -104,6 +104,17 @@ impl Model {
     }
 }
 
+impl Heard {
+    /// The mean magnitude of the keys and of the values.
+    pub(crate) fn mean_abs(&self) -> Result<(f32, f32), AsrError> {
+        let mean = |v: &DynValue| -> Result<f32, AsrError> {
+            let (_, x) = v.try_extract_tensor::<f32>().map_err(onnx)?;
+            Ok(x.iter().map(|x| x.abs()).sum::<f32>() / x.len().max(1) as f32)
+        };
+        Ok((mean(&self.k)?, mean(&self.v)?))
+    }
+}
+
 /// The decoder over one stream's audio.
 pub(crate) struct Run<'a> {
     decoder: &'a mut Session,

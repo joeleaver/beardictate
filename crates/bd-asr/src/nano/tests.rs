@@ -17,6 +17,9 @@ fn words(text: &str) -> Vec<u32> {
     text.split(' ').map(|w| if [".", ",", "?", "!"].contains(&w) { id(w) } else { id(&format!("\u{2581}{w}")) }).collect()
 }
 
+/// A reply that's a degenerate decode: the same token to the length limit.
+const RUNAWAY: &str = "<runaway>";
+
 /// What the engine was asked to decode: the audio's length and the prefix.
 type Calls = Arc<Mutex<Vec<(usize, Vec<u32>)>>>;
 
@@ -31,13 +34,23 @@ impl Engine for Script {
     fn decode(&mut self, _tokens: &Tokens, audio: &[f32], prefix: &[u32], _trie: Option<&Trie>) -> Result<Decoded, AsrError> {
         self.calls.lock().unwrap().push((audio.len(), prefix.to_vec()));
         let (text, p_end) = self.replies.remove(0);
+        if text == RUNAWAY {
+            // ". . . ." to the length limit, after the prefix.
+            let new = vec![id("."); decode::MAX_NEW];
+            let cut_off = Some(decode::CutOff::of(&new));
+            return Ok(Decoded { tokens: [prefix, &new].concat(), p_end, cut_off });
+        }
         let tokens = words(text);
         assert!(tokens.starts_with(prefix), "{text:?} goes on from the prefix");
-        Ok(Decoded { tokens, p_end })
+        Ok(Decoded { tokens, p_end, cut_off: None })
     }
 
     fn speech(&mut self, audio: &[f32]) -> f32 {
         if audio[0] == 0.9 { 0.95 } else { 0.01 }
+    }
+
+    fn heard(&mut self, _audio: &[f32]) -> Result<(f32, f32), AsrError> {
+        Ok((0.0, 0.0))
     }
 }
 
@@ -174,6 +187,24 @@ fn start_drops_what_was_held() {
     asr.feed(&speech(1.0)).unwrap();
     assert_eq!(asr.hold().unwrap().unwrap().text, "the river");
     assert_eq!(calls.lock().unwrap()[1], (SEC, vec![]));
+}
+
+#[test]
+fn a_runaway_decode_types_nothing_and_the_stream_goes_on() {
+    let (mut asr, calls) = nano(vec![("we went", 0.2), (RUNAWAY, 0.0), ("we went to the river", 0.99)]);
+    asr.start().unwrap();
+    asr.feed(&speech(1.0)).unwrap();
+    asr.hold().unwrap();
+    asr.resume(Duration::from_millis(300)).unwrap();
+    asr.feed(&speech(2.0)).unwrap();
+    // Nothing of it typed: the same text as before, still in doubt.
+    assert_eq!(asr.hold().unwrap().unwrap(), Held { text: "we went".into(), goes_on: true });
+    asr.resume(Duration::from_millis(300)).unwrap();
+    asr.feed(&speech(1.0)).unwrap();
+    assert_eq!(asr.finish().unwrap(), "we went to the river");
+    // Heard as a pause: 0.3 s, the 2 s, 0.3 s, capped at 1 s; and the
+    // runaway's tokens were never forced as a prefix.
+    assert_eq!(calls.lock().unwrap()[2], (SEC + SEC + SEC, words("we went")));
 }
 
 #[test]

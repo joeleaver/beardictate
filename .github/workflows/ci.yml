@@ -129,7 +129,7 @@ jobs:
       - name: Download the models (and the test wav the ASR tests read)
         shell: pwsh
         run: |
-          C:\t\release\bd.exe models download asr-nemotron-speech-streaming-en-0.6b-1120ms-int8 asr-cohere-transcribe-2-nano-int8 tagger-zipformer-small-audioset-int8 vad-silero cleanup-gemma-4-e2b-q4_0
+          C:\t\release\bd.exe models download asr-nemotron-speech-streaming-en-0.6b-1120ms-int8 asr-cohere-transcribe-2-nano-uint8 tagger-zipformer-small-audioset-int8 vad-silero cleanup-gemma-4-e2b-q4_0
           if ($LASTEXITCODE) { exit 1 }
           $wavs = "$env:BD_MODELS_DIR\test_wavs"
           New-Item -ItemType Directory -Force $wavs | Out-Null
@@ -254,7 +254,7 @@ jobs:
 
       - name: Download the models (and the test wav the ASR tests read)
         run: |
-          target/release/bd models download asr-nemotron-speech-streaming-en-0.6b-1120ms-int8 asr-cohere-transcribe-2-nano-int8 tagger-zipformer-small-audioset-int8 vad-silero
+          target/release/bd models download asr-nemotron-speech-streaming-en-0.6b-1120ms-int8 asr-cohere-transcribe-2-nano-uint8 tagger-zipformer-small-audioset-int8 vad-silero
           mkdir -p "$BD_MODELS_DIR/test_wavs"
           [ -f "$BD_MODELS_DIR/test_wavs/en.wav" ] || curl -sSfL -o "$BD_MODELS_DIR/test_wavs/en.wav" \
             "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8/resolve/2bda32ec70b097a55adaa07d9a7173915b43cc78/test_wavs/en.wav"

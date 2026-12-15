@@ -9,7 +9,12 @@ use super::vocab::Vocab;
 use crate::AsrError;
 
 /// The most tokens one decode adds.
-const MAX_NEW: usize = 256;
+pub(crate) const MAX_NEW: usize = 256;
+
+/// A decode that reached [`MAX_NEW`] is a runaway when its last
+/// `LOOP_SPAN` tokens repeat with a period of at most `LOOP_PERIOD`.
+const LOOP_SPAN: usize = 64;
+const LOOP_PERIOD: usize = 8;
 
 /// Runs the decoder: what [`decode`] needs of the model.
 pub(crate) trait Decoder {
@@ -76,6 +81,34 @@ pub(crate) struct Decoded {
     /// p(`.` `?` `!`) right after the last word (before any mark):
     /// Nano's belief that the sentence ends there.
     pub p_end: f32,
+    /// Set when the decode never ended: it reached the most tokens a
+    /// decode adds.
+    pub cut_off: Option<CutOff>,
+}
+
+/// A decode that never ended: how its last tokens look.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct CutOff {
+    /// The shortest period, in tokens, its last [`LOOP_SPAN`] tokens repeat
+    /// with, if it's at most [`LOOP_PERIOD`]: a degenerate decode, such as
+    /// one token said over and over.
+    pub period: Option<usize>,
+    /// Its last token.
+    pub last: u32,
+}
+
+impl CutOff {
+    /// `new`, a decode's tokens, ended by the length limit.
+    pub(crate) fn of(new: &[u32]) -> Self {
+        let tail = &new[new.len().saturating_sub(LOOP_SPAN)..];
+        let period = (1..=LOOP_PERIOD).find(|&p| tail.len() >= LOOP_SPAN && tail.iter().skip(p).zip(tail).all(|(a, b)| a == b));
+        Self { period, last: new.last().copied().unwrap_or(0) }
+    }
+
+    /// The decode went round in a loop: what it gives is no transcript.
+    pub(crate) fn degenerate(&self) -> bool {
+        self.period.is_some()
+    }
 }
 
 #[derive(Clone)]
@@ -186,14 +219,15 @@ pub(crate) fn decode<D: Decoder>(dec: &mut D, tokens: &Tokens, prefix: &[u32], b
         live = next;
     }
     let Some(best) = finished.into_iter().next() else {
-        return Ok(Decoded { tokens: prefix.to_vec(), p_end: 0.0 });
+        return Ok(Decoded { tokens: prefix.to_vec(), p_end: 0.0, cut_off: None });
     };
     // p_end[i] came before new token i; the sentence's end would follow the
     // last word, before any trailing marks.
     let new = &best.tokens[prefix.len()..];
     let after_words = new.iter().rposition(|&t| !tokens.is_mark(t)).map_or(0, |j| j + 1);
     let p_end = best.p_end.get(after_words).or(best.p_end.last()).copied().unwrap_or(0.0);
-    Ok(Decoded { tokens: best.tokens, p_end })
+    let cut_off = (new.len() >= MAX_NEW).then(|| CutOff::of(new));
+    Ok(Decoded { tokens: best.tokens, p_end, cut_off })
 }
 
 #[cfg(test)]

@@ -15,7 +15,7 @@ use bd_models::{Manifest, ModelEntry, ModelKind, ModelStatus, Store};
 /// Nemotron Speech Streaming, the default recognizer.
 pub const NEMOTRON_MODEL: &str = "asr-nemotron-speech-streaming-en-0.6b-1120ms-int8";
 /// Cohere Transcribe 2 Nano, the other recognizer.
-pub const NANO_MODEL: &str = "asr-cohere-transcribe-2-nano-int8";
+pub const NANO_MODEL: &str = "asr-cohere-transcribe-2-nano-uint8";
 /// The AudioSet tagger Nano asks whether a sound is speech at all.
 pub const TAGGER_MODEL: &str = "tagger-zipformer-small-audioset-int8";
 pub const VAD_MODEL: &str = "vad-silero";
