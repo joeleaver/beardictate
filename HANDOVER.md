@@ -1,10 +1,21 @@
 # beardictate — handover
 
-Last updated: 2026-12-15 (0.1.27 in progress). Read this, then
+Last updated: 2026-12-15 (0.1.27 published for Windows and Linux, site v31). Read this, then
 [DESIGN.md](DESIGN.md), which is canonical for *what* we're building. This
 file is *where things stand*.
 
-## Start here (2026-12-15: 0.1.27, Nano's dots)
+## Start here (2026-12-15: 0.1.27 published for Windows and Linux, site v31)
+
+**0.1.27 is published** (2026-12-15, site v31, from main `baf3c6a`, PR #29;
+0.1.26 pruned on both). Windows packed and smoke-tested on NICO-TOP from the
+installed build: Nemotron with Bear on `paused.wav --realtime --no-dialog`
+gave the full text; the new Nano downloaded through `bd models download`
+into a fresh store `D:\beardictate\nano-store-0.1.27` in 15 s, verified, and
+`bd file --asr nano` heard it all, with and without Bear (the raw stream
+types "numbers by Friday…" and takes it back, as 0.1.26 does; what's typed is
+right). Its warm-up there (Zen 3+, no AVX-512): `heard_k` 1.2845, `heard_v`
+1.1955, `speech` 0.0304, 1 token, 13764. Uninstalled cleanly. Linux built
+with `scripts/package-linux.sh` (needs GLIBC 2.43); not run as the app here.
 
 **0.1.27 fixes Nano typing only ". . . ." or "- - - -"** for a Windows tester
 on a Zen 4 PC (AVX-512 VNNI), where Nemotron works. The cause is
