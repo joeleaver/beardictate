@@ -5,11 +5,39 @@
 //! A token that goes on along a word's path earns a share of the word's
 //! bonus (the bonus over the tokens of the shortest word through it). A
 //! path left before its word is complete gives back what it earned; a word
-//! completed keeps it. A word just completed earns nothing if it starts
-//! again as the very next word, so a bonus can't make "Claude Claude
-//! Claude" out of one "Claude".
+//! completed keeps it.
+//!
+//! Two rules keep a bonus from sustaining a run of words that weren't said:
+//! - **The same word straight after itself earns nothing**, so a bonus
+//!   can't make "Claude Claude Claude" out of one "Claude". That holds
+//!   through a longer word: with "Port Varrow" listed, a second "Port"
+//!   earns only as Varrow's start, at its share of "Port Varrow", given
+//!   back unless "Varrow" follows; and ".com" again after ".com" earns only
+//!   for the "." on its way.
+//! - **At most [`RUN`] special words in a row earn**, with no other word
+//!   said between them. A word said is one with a letter or digit, so a
+//!   mark between two special words, or a bare "▁", doesn't end the run;
+//!   the first letter of a word that starts "▁" "K" … does, but not a
+//!   piece joined on to a special word (a word of byte pieces, "▁" "<0xE9>"
+//!   "<0x91>" "<0xAB>", then "s"). Before, two
+//!   words that share a token ("-" and "------", "." and ".com") took
+//!   turns: each, started straight after the other, earned again, and
+//!   every decode ran to its length limit on that token
+//!   (docs/research/2026-12-nano-dots.md). Any two words could do it
+//!   ("Ysolde Thrane Ysolde Thrane"). Two in a row still lets a first name
+//!   and a surname each earn.
+//!
+//! What goes into the trie is chosen before it ([`super::NanoAsr`]'s
+//! `set_hotwords`): no word that is only marks, and no word Nano already
+//! writes as one token of its own. A bonus on one cheap token is enough to
+//! put it between the words said ("- Ask - not - what"), and neither rule
+//! here can tell that from a word said.
 
 use std::collections::HashMap;
+
+/// The most special words in a row that earn, with no other word said between
+/// them.
+pub(crate) const RUN: u8 = 2;
 
 #[derive(Default)]
 struct Node {
@@ -18,8 +46,14 @@ struct Node {
     word: Option<usize>,
     /// The words whose path passes through here or ends here, ascending.
     reach: Vec<usize>,
-    /// Bonus for the token that reaches this node.
+    /// Bonus for the token that reaches this node: the bonus over the
+    /// tokens of the shortest word through it.
     share: f32,
+    /// That shortest word.
+    shortest: usize,
+    /// The share with that word guarded: over the next shortest word's
+    /// tokens, or nothing if no other word goes through.
+    share_without: f32,
 }
 
 /// The special words' tokens, merged into one trie.
@@ -34,7 +68,33 @@ pub(crate) struct State {
     /// What the path being followed has earned, given back if it's left.
     earned: f32,
     /// The word just completed, which earns nothing again straight after.
+    last: Option<usize>,
+    /// The word the path being followed is guarded against: the one
+    /// completed just before it started, if the path goes through it. A
+    /// shorter word completed on the way ("." on the way to ".com") doesn't
+    /// change it, so ".com .com" can't earn twice.
     guard: Option<usize>,
+    /// How many special words have started back to back, with no other
+    /// word between them, this one included.
+    run: u8,
+    /// The path being followed started past [`RUN`]: it earns nothing.
+    capped: bool,
+    /// The last word and run from before the path being followed started
+    /// (or from its last word completed), for a path left with nothing
+    /// said.
+    before: (Option<usize>, u8),
+    /// The word being written, from the last token that started one, has a
+    /// letter or digit, or is a special word completed.
+    letters: bool,
+}
+
+/// What a token is, for telling a word said from a mark between words.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Piece {
+    /// It starts a word: "▁the", "▁-", a bare "▁".
+    pub(crate) starts_word: bool,
+    /// It has a letter or digit: "▁the", "aude"; not "▁-", "▁" or ".".
+    pub(crate) letters: bool,
 }
 
 impl Trie {
@@ -48,7 +108,6 @@ impl Trie {
             }
         }
         let mut nodes = vec![Node::default()];
-        let mut shortest = vec![usize::MAX];
         for (w, tokens) in unique.iter().enumerate() {
             let mut n = 0;
             nodes[0].reach.push(w);
@@ -57,27 +116,31 @@ impl Trie {
                     Some(&c) => c,
                     None => {
                         nodes.push(Node::default());
-                        shortest.push(usize::MAX);
                         let c = nodes.len() - 1;
                         nodes[n].children.insert(t, c);
                         c
                     }
                 };
                 nodes[n].reach.push(w);
-                shortest[n] = shortest[n].min(tokens.len());
             }
             nodes[n].word = Some(w);
         }
-        for (node, shortest) in nodes.iter_mut().zip(shortest) {
-            node.share = if shortest == usize::MAX { 0.0 } else { bonus / shortest as f32 };
+        let share = |len: Option<usize>| len.map_or(0.0, |l| bonus / l as f32);
+        for node in nodes.iter_mut().skip(1) {
+            let len = |w: &usize| unique[*w].len();
+            let shortest = *node.reach.iter().min_by_key(|w| len(w)).expect("a node has a word through it");
+            let next = node.reach.iter().filter(|&&w| w != shortest).map(len).min();
+            (node.share, node.shortest, node.share_without) = (share(Some(len(&shortest))), shortest, share(next));
         }
         Self { nodes }
     }
 
-    /// Whether reaching `node` earns: some word other than the guarded one
-    /// goes through it.
-    fn earns(&self, node: usize, guard: Option<usize>) -> bool {
-        self.nodes[node].reach.iter().any(|&w| Some(w) != guard)
+    /// What reaching `node` earns with `guard` guarded: the share of the
+    /// shortest other word through it ("." guarded, ".com"'s "." earns as
+    /// one of ".com"'s two tokens), or nothing if there's none.
+    fn share(&self, node: usize, guard: Option<usize>) -> f32 {
+        let n = &self.nodes[node];
+        if guard == Some(n.shortest) { n.share_without } else { n.share }
     }
 
     /// Tokens worth scoring besides the model's own best: each that goes on
@@ -90,35 +153,69 @@ impl Trie {
         v
     }
 
-    /// The score change, and the state after, when `token` follows `s`;
-    /// `starts_word` says whether `token` begins a new word.
-    pub(crate) fn advance(&self, s: &State, token: u32, starts_word: bool) -> (f32, State) {
+    /// The score change, and the state after, when `token` (a `piece` of
+    /// that kind) follows `s`.
+    pub(crate) fn advance(&self, s: &State, token: u32, piece: Piece) -> (f32, State) {
+        // Whether the word being written has a letter or digit with this token.
+        let letters = piece.letters || (!piece.starts_word && s.letters);
         let mut delta = 0.0;
-        let mut guard = s.guard;
+        let (mut last, mut run) = (s.last, s.run);
         let mut from = s.node;
         if from != 0 && !self.nodes[from].children.contains_key(&token) {
             // The path is left unfinished: what it earned goes back.
             delta -= s.earned;
+            if self.nodes[from].word.is_none() && !s.letters {
+                // Nothing said on it ("▁" then "-"): as if it never started.
+                // One left with letters still counts in the run: the bonus
+                // put it there, so it mustn't end the run.
+                (last, run) = s.before;
+            }
             from = 0;
         }
-        let earned = if from == s.node { s.earned } else { 0.0 };
         let Some(&next) = self.nodes[from].children.get(&token) else {
-            if starts_word {
-                guard = None;
+            // An ordinary token. The one that gives a word its first letter
+            // or digit ends the run of special words; a mark, a bare "▁" or
+            // a word's later pieces don't.
+            let had = !piece.starts_word && s.letters;
+            if letters && !had {
+                (last, run) = (None, 0);
             }
-            return (delta, State { node: 0, earned: 0.0, guard });
+            return (delta, State { last, run, letters, ..State::default() });
         };
-        if from == 0 && guard.is_some_and(|g| self.nodes[next].reach.binary_search(&g).is_err()) {
-            // Another word starts: the guard was only against its own.
-            guard = None;
-        }
-        let bonus = if self.earns(next, guard) { self.nodes[next].share } else { 0.0 };
+        let (earned, before, capped, guard) = if from != 0 {
+            // Going on along the same path.
+            (s.earned, s.before, s.capped, s.guard)
+        } else {
+            // A special word starts, guarded against the last one only if
+            // it could be that one again.
+            let before = (last, run);
+            run = run.saturating_add(1);
+            let guard = last.filter(|g| self.nodes[next].reach.binary_search(g).is_ok());
+            (0.0, before, run > RUN, guard)
+        };
+        let bonus = if capped { 0.0 } else { self.share(next, guard) };
         delta += bonus;
         let node = &self.nodes[next];
+        let s = State { node: next, earned: earned + bonus, last, guard, run, capped, before, letters };
         match node.word {
-            // Complete: it keeps its bonus, and goes on only if a longer word does.
-            Some(w) => (delta, State { node: if node.children.is_empty() { 0 } else { next }, earned: 0.0, guard: Some(w) }),
-            None => (delta, State { node: next, earned: earned + bonus, guard }),
+            // The guarded word again, with a longer word going on from it
+            // ("Port" after "Port", with "Port Varrow" listed): what it
+            // earned is the longer word's, given back unless that's said.
+            Some(w) if guard == Some(w) && !node.children.is_empty() => (delta, s),
+            // Complete: it keeps its bonus (unless it's the guarded word,
+            // which earned only on others' behalf), and goes on only if a
+            // longer word does; leaving that longer one leaves this one
+            // said. The word being written is a special word said, so
+            // nothing joined on to it ("▁" "<0xE9>" … then "s") is another
+            // word, even if it's the first letter.
+            Some(w) => {
+                if guard == Some(w) {
+                    delta -= s.earned;
+                }
+                let node = if node.children.is_empty() { 0 } else { next };
+                (delta, State { node, earned: 0.0, last: Some(w), before: (Some(w), run), letters: true, ..s })
+            }
+            None => (delta, s),
         }
     }
 
@@ -130,57 +227,5 @@ impl Trie {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Follows `tokens` from the root (every token starts a word unless
-    /// listed in `inside`), summing the score.
-    fn walk(trie: &Trie, tokens: &[u32], inside: &[u32]) -> (f32, State) {
-        tokens.iter().fold((0.0, State::default()), |(score, s), &t| {
-            let (d, next) = trie.advance(&s, t, !inside.contains(&t));
-            (score + d, next)
-        })
-    }
-
-    #[test]
-    fn a_word_earns_its_bonus_shared_over_its_tokens() {
-        let trie = Trie::new(&[vec![1, 2, 3]], 9.0);
-        let (score, s) = walk(&trie, &[1, 2, 3], &[2, 3]);
-        assert!((score - 9.0).abs() < 1e-5 && Trie::pending(&s) == 0.0);
-        let (score, s) = walk(&trie, &[1, 2], &[2]);
-        assert!((score - 6.0).abs() < 1e-5 && (Trie::pending(&s) - 6.0).abs() < 1e-5);
-        // Left before its end: all of it goes back.
-        let (score, _) = walk(&trie, &[1, 2, 7], &[2]);
-        assert!(score.abs() < 1e-5);
-    }
-
-    #[test]
-    fn the_word_just_said_earns_nothing_again() {
-        let trie = Trie::new(&[vec![5]], 4.0);
-        let (score, _) = walk(&trie, &[5, 5, 5], &[]);
-        assert!((score - 4.0).abs() < 1e-5, "{score}");
-        // After another word, it earns again.
-        let (score, _) = walk(&trie, &[5, 9, 5], &[]);
-        assert!((score - 8.0).abs() < 1e-5, "{score}");
-    }
-
-    #[test]
-    fn a_prefix_word_and_a_longer_one_both_earn() {
-        let trie = Trie::new(&[vec![1], vec![1, 2], vec![1]], 4.0);
-        // "1" completes the short word (4) and goes on into the long one,
-        // whose second token earns its half of 4.
-        let (score, s) = walk(&trie, &[1, 2], &[2]);
-        assert!((score - 6.0).abs() < 1e-5 && s.node == 0, "{score}");
-        assert_eq!(trie.candidates(&walk(&trie, &[1], &[]).1).len(), 2);
-    }
-
-    #[test]
-    fn many_words_fit() {
-        // More words than a 64-bit mask could hold.
-        let words: Vec<Vec<u32>> = (0..200).map(|w| vec![1000 + w, 7]).collect();
-        let trie = Trie::new(&words, 2.0);
-        let (score, _) = walk(&trie, &[1150, 7], &[7]);
-        assert!((score - 2.0).abs() < 1e-5);
-        assert_eq!(trie.candidates(&State::default()).len(), 200);
-    }
-}
+#[path = "bias_tests.rs"]
+mod tests;

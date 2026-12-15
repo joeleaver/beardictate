@@ -42,6 +42,12 @@ fn the_list_format() {
     assert_eq!(v.words()[1], Word { text: "Kaelith".into(), heard: vec![] });
     assert_eq!(v.hotwords(), ["Ysolde", "Kaelith"]);
     assert_eq!(Vocabulary::parse("ok\n: nothing").unwrap_err().line, 2);
+    // Marks alone are a spelling, as the app's settings take them; they're
+    // typed for what's heard, and not listened for.
+    let v = vocab("-: list fail\n------: rule line\n.com: dot com\nKaelith");
+    assert_eq!(v.apply("first list fail second"), "first - second");
+    assert_eq!(v.apply("rule line"), "------");
+    assert_eq!(v.hotwords(), [".com", "Kaelith"]);
     assert!(Vocabulary::default().is_empty());
     assert_eq!(Vocabulary::default().apply("Same text."), "Same text.");
 }

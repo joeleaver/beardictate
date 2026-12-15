@@ -68,6 +68,25 @@ impl Vocab {
         self.pieces.get(t as usize).is_some_and(|p| p.starts_with(SPACE))
     }
 
+    /// Whether token `t` is text with a letter or digit in it: "▁the",
+    /// "aude"; not "▁-", a bare "▁", a control token or a byte piece (a
+    /// byte alone can't say whether it's part of a letter).
+    pub(crate) fn has_letter(&self, t: u32) -> bool {
+        self.pieces.get(t as usize).is_some_and(|p| {
+            !self.is_control(t) && byte_piece(p).is_none() && p.chars().any(char::is_alphanumeric)
+        })
+    }
+
+    /// Whether every word of `text` (its marks at either end aside) is one
+    /// token of Nano's own: a word it writes unaided when it's said, such as
+    /// "can", "OK" or "America". "Ysolde" and "Port Varrow" aren't.
+    pub(crate) fn has_whole(&self, text: &str) -> bool {
+        text.split_whitespace()
+            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+            .filter(|w| !w.is_empty())
+            .all(|w| self.encode(w).len() == 1)
+    }
+
     /// The text of `tokens`: pieces joined, "▁" as spaces, byte pieces
     /// (`<0xE2>`) put back together as UTF-8, trimmed.
     pub(crate) fn text(&self, tokens: &[u32]) -> String {
@@ -166,6 +185,26 @@ mod tests {
         ids.extend(v.encode("the cat ñ"));
         assert_eq!(v.text(&ids), "the cat ñ");
         assert!(v.starts_word(v.id("▁the").unwrap()) && !v.starts_word(v.id("he").unwrap()));
+    }
+
+    #[test]
+    fn letters_are_in_text_pieces_only() {
+        let v = vocab();
+        assert!(v.has_letter(v.id("▁the").unwrap()) && v.has_letter(v.id("he").unwrap()));
+        assert!(!v.has_letter(v.id("▁").unwrap()));
+        assert!(!v.has_letter(v.id("<0xC3>").unwrap()) && !v.has_letter(v.id("<|endoftext|>").unwrap()));
+    }
+
+    #[test]
+    fn whole_words_are_one_token_each() {
+        let v = vocab();
+        assert!(v.has_whole("the"));
+        assert!(v.has_whole("the cat"));
+        // Marks at a word's ends aside.
+        assert!(v.has_whole("(the) cat!"));
+        // "hat" is three tokens: "▁", "h", "at".
+        assert!(!v.has_whole("hat"));
+        assert!(!v.has_whole("the hat"));
     }
 
     #[test]

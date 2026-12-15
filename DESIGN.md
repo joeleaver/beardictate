@@ -87,7 +87,17 @@ makes a 1–3 s cleanup tolerable during narration.
   sure of, and mid-sentence only past 20 s) and its words as a forced prefix,
   so a sentence's words appear at each pause, not while speaking. Special
   words go through a prefix-trie bias in its beam search (a bonus spread
-  over a word's SentencePiece tokens, `vocab.txt` read directly). Each
+  over a word's SentencePiece tokens, `vocab.txt` read directly). Only
+  words that need it are biased: none that is only marks ("-", "------",
+  typed for its heard phrase), and none made only of words Nano has as one
+  token of its own ("can", "OK"), which it writes unaided and which the
+  bonus, all on one token, put between the words said. In the trie, the
+  same word straight after itself earns nothing, and at most two special
+  words in a row earn unless a word with a letter or digit is said
+  between them (a mark doesn't count), so no list can keep a decode going.
+  A third name said straight after two others gets no help (0.1.26–0.1.27
+  ran away on two mark-only words that share a token:
+  `docs/research/2026-12-nano-dots.md`). Each
   utterance first passes a non-speech gate, the zipformer-small AudioSet
   tagger (`tagger-zipformer-small-audioset-int8`, downloaded with Nano):
   below a speech probability of 0.086 it counts as a pause, since Nano

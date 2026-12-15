@@ -1,5 +1,52 @@
 # Nano typed only dots on one PC (December 2026)
 
+> **Correction, 2026-12-15: the cause was the special words, not the int8
+> kernels.** The tester's list had special words that are only marks
+> (made-up examples: "-", "------", ".", ".com"), as the app's settings
+> allow, each typed for a heard phrase. Nano biased its decode towards
+> them too. When two of them share a token ("-" and "------", "." and
+> ".com"), the trie's guard, which stopped only the word just completed
+> from earning again, was beaten: after one was complete, the other
+> started with the same token and earned its bonus, and so on to the
+> 256-token limit: ". . . ." or "- - - -". One alone ("-") was put between
+> the words said ("- I - try - it"). 0.1.27's warm-up fingerprint on the
+> tester's PC matched the reference exactly, and every utterance logged
+> the runaway warning, which is what pointed away from the PC.
+>
+> **Reproduced on Linux** with any speech recording, through `bd file
+> --asr nano --cleanup off --hotword-boost 2.5 --hotwords <file>`: lines
+> `.` and `.com` gave ". . . ." to the limit, `-` and `------` gave "- - - -".
+> Two things hid it here: `bd file --words` refused a spelling with no
+> letter or digit, so the CLI never fed Nano such words (the "not the
+> special words" check below used the default list), and Nemotron, whose
+> sherpa-onnx hotwords work differently, was fine with the same list.
+>
+> **Fixed in 0.1.28** (`bd_asr::nano`, `bias.rs` and `set_hotwords`):
+> - Nano (and Nemotron) bias only special words with a letter or digit in
+>   them. A spelling of marks alone is never said, only typed for its heard
+>   phrase, so a bonus for its token only put it where it wasn't said.
+> - Nano doesn't bias a word made only of words its vocabulary has as
+>   single tokens ("can", "OK", "AI"). It writes those unaided when they're
+>   said, and the whole bonus on one cheap token put them between the words
+>   said too: "can", "the" and "-" all through the JFK clip at the
+>   slider's default, and "OK" and "AI" at 2.5 ("AISK not what…"). Names of
+>   several tokens, what the bias is for, did nothing of the sort.
+> - In the trie, at most two special words in a row earn their bonus, with
+>   no other word said between them (a word said has a letter or digit, so
+>   a mark like "-" between two special words doesn't end the run). So no
+>   two words can take turns for ever, whatever the list is, and a first
+>   name and a surname still both earn; a third name straight after them
+>   gets no help.
+> - `bd file --words` takes the same spellings as the app's settings,
+>   marks alone included.
+>
+> **What 0.1.27 added stays**, as it's still useful: the unsigned (uint8)
+> export, which is as accurate and runs on the same integer kernels as
+> Nemotron; the guard that types nothing for a decode that ran away and
+> never forces one into the next decode; and the warm-up fingerprint, which
+> here showed the PC computing Nano exactly as it should. The rest of this
+> note is what was believed before the correction, kept as it was.
+
 In 0.1.26, a tester who chose Nano got nothing but ". . . . " or
 "- - - - " for everything said: every decode ran to its 256-token limit
 on one token and never ended. Nemotron worked on the same PC, through the

@@ -125,3 +125,14 @@ fn a_loop_is_a_short_period_over_the_last_tokens() {
     let varied: Vec<u32> = (0..MAX_NEW as u32).map(|i| 7 + (i * i) % 11).collect();
     assert!(!CutOff::of(&varied).degenerate());
 }
+
+#[test]
+fn the_trie_is_told_which_tokens_are_words_said() {
+    let tokens = Tokens::new(&vocab()).unwrap();
+    let piece = |p: &str| tokens.pieces[id(p) as usize];
+    assert_eq!(piece("\u{2581}hello"), Piece { starts_word: true, letters: true });
+    assert_eq!(piece("aude"), Piece { starts_word: false, letters: true });
+    // A bare "▁" and a mark are no word said.
+    assert_eq!(piece("\u{2581}"), Piece { starts_word: true, letters: false });
+    assert_eq!(piece("."), Piece { starts_word: false, letters: false });
+}

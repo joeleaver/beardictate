@@ -17,14 +17,15 @@ right). Its warm-up there (Zen 3+, no AVX-512): `heard_k` 1.2845, `heard_v`
 1.1955, `speech` 0.0304, 1 token, 13764. Uninstalled cleanly. Linux built
 with `scripts/package-linux.sh` (needs GLIBC 2.43); not run as the app here.
 
-**0.1.27 fixes Nano typing only ". . . ." or "- - - -"** for a Windows tester
-on a Zen 4 PC (AVX-512 VNNI), where Nemotron works. The cause is
-not proven: the same `bd.exe` and `onnxruntime.dll` decode the tester's own
-recordings correctly under Wine on Zen 5, and nothing tried in Python made
-dots. The likeliest suspect is MLAS's u8s8 integer kernels, which only the
-first Nano export used (signed int8 weights); Nemotron's unsigned weights run
-u8u8 kernels. Evidence, what was ruled out and the reasoning:
+**0.1.27 aimed to fix Nano typing only ". . . ." or "- - - -"** for a Windows
+tester, blaming MLAS's u8s8 integer kernels. **That theory was wrong**
+(corrected 2026-12-15, 0.1.28): the cause was the tester's punctuation-only
+special words. Words that share a token ("-" and "------") took turns earning
+the special-words bonus, so the decode ran to its 256-token limit on any PC.
+0.1.27's guard then typed nothing. 0.1.28 fixes the bias itself; the
+correction and the evidence are at the top of
 [docs/research/2026-12-nano-dots.md](docs/research/2026-12-nano-dots.md).
+What 0.1.27 shipped, all kept:
 
 - **Model:** Nano re-exported with unsigned int8 weights (`export.py`,
   `QuantType.QUInt8`; Hugging Face commit `ba0b7503`), id

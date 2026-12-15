@@ -4,7 +4,7 @@
 //! Also Nano's own belief that the sentence ends after the last word: the
 //! probability of `.`, `?` or `!` there.
 
-use super::bias::{State, Trie};
+use super::bias::{Piece, State, Trie};
 use super::vocab::Vocab;
 use crate::AsrError;
 
@@ -41,8 +41,8 @@ pub(crate) struct Tokens {
     /// `.`, `?`, `!`: a sentence's end.
     ends: [u32; 3],
     comma: u32,
-    /// Per token: it starts a word.
-    word_start: Vec<bool>,
+    /// Per token: whether it starts a word, and has a letter or digit.
+    pieces: Vec<Piece>,
     vocab: usize,
 }
 
@@ -57,7 +57,7 @@ impl Tokens {
             end_of_text: vocab.id("<|endoftext|>")?,
             ends: [vocab.id(".")?, vocab.id("?")?, vocab.id("!")?],
             comma: vocab.id(",")?,
-            word_start: (0..vocab.len() as u32).map(|t| vocab.starts_word(t)).collect(),
+            pieces: (0..vocab.len() as u32).map(|t| Piece { starts_word: vocab.starts_word(t), letters: vocab.has_letter(t) }).collect(),
             vocab: vocab.len(),
         })
     }
@@ -170,7 +170,7 @@ pub(crate) fn decode<D: Decoder>(dec: &mut D, tokens: &Tokens, prefix: &[u32], b
                 let (bonus, bias) = match trie {
                     // Ending gives back what an unfinished word earned.
                     Some(_) if t == tokens.end_of_text => (-Trie::pending(&hyp.bias), State::default()),
-                    Some(trie) => trie.advance(&hyp.bias, t, tokens.word_start[t as usize]),
+                    Some(trie) => trie.advance(&hyp.bias, t, tokens.pieces[t as usize]),
                     None => (0.0, hyp.bias),
                 };
                 candidates.push((hyp.score + lp[t as usize] + bonus, h, t, bias));

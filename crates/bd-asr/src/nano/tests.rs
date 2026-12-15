@@ -216,4 +216,7 @@ fn special_words_need_words_and_a_boost() {
     assert!(asr.trie.is_none());
     asr.set_hotwords(&[" ".into()], 2.0).unwrap();
     assert!(asr.trie.is_none());
+    // Marks alone are reached through the fix-up list, never biased.
+    asr.set_hotwords(&["-".into(), "------".into(), "...".into()], 2.0).unwrap();
+    assert!(asr.trie.is_none());
 }
