@@ -1,8 +1,35 @@
 # beardictate — handover
 
-Last updated: 2026-12-15 (0.1.27 published for Windows and Linux, site v31). Read this, then
+Last updated: 2026-12-15 (0.1.28 published for Windows and Linux, site v32). Read this, then
 [DESIGN.md](DESIGN.md), which is canonical for *what* we're building. This
 file is *where things stand*.
+
+## Start here (2026-12-15: 0.1.28 published for Windows and Linux, site v32)
+
+**0.1.28 is published** (2026-12-15, site v32, from main `cea48fe`, PR #30;
+0.1.27 pruned on both). It fixes the real cause of Nano's rows of dots or
+dashes: punctuation-only special words that share a token took turns
+earning the special-words bonus, so the decode ran to its limit (on any PC)
+and 0.1.27's guard typed nothing. Now only words with a letter or digit are
+biased (both recognizers; marks still come through the fix-up list), Nano
+skips words it has as single tokens (they were being inserted), and the trie
+lets at most two special words in a row earn until a word with a letter is
+said. Details and measurements: the correction at the top of
+[docs/research/2026-12-nano-dots.md](docs/research/2026-12-nano-dots.md).
+Name recall on the vocab bench is unchanged (69/88).
+
+- **Smoke test** on NICO-TOP from the installed build: Nemotron with Bear on
+  `paused.wav --realtime --no-dialog` gave the full text; Nano (store
+  `D:\beardictate\nano-store-0.1.27`, model unchanged) heard `paused.wav`
+  with and without Bear; with a made-up punctuation-heavy word list
+  (`kit-0.1.28\marks.words`) Nano at boost 2.0 and 2.5 and Nemotron typed
+  the JFK clip whole, and the log said `Nano's special words listed=2
+  biased=1`. Warm-up fingerprint as for 0.1.27. Uninstalled cleanly.
+  Linux built with `scripts/package-linux.sh`; not run as the app here.
+- **To check after release:** the tester's sessions on 0.1.28: Nano typing
+  their words with their list, and the `Nano's special words` line.
+- **Open:** #31, two cases where a real word doesn't end a run of special
+  words (a name gets less help; neither can loop).
 
 ## Start here (2026-12-15: 0.1.27 published for Windows and Linux, site v31)
 
