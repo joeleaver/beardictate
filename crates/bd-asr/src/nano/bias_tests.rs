@@ -85,10 +85,10 @@ fn words_that_share_a_token_cant_take_turns() {
     // other), "." and ".com": before the run cap, each started straight
     // after the other earned again, without end.
     let trie = Trie::new(&[vec![5], vec![5, 6]], 4.0);
-    // Said: "5" earns, the next "5" earns as the other word's start, and
-    // that's two words.
+    // Said: "5" earns, and the next "5" is that word again, which earns
+    // only as the other's start, given back when its "6" doesn't come.
     let (score, _) = walk(&trie, &[5, 5, 5, 5, 5, 5], &[]);
-    assert!((score - 8.0).abs() < 1e-5, "{score}");
+    assert!((score - 4.0).abs() < 1e-5, "{score}");
     holds(&trie, 6.0, 2);
     holds(&Trie::new(&[vec![5], vec![5, 5, 5, 5, 5, 5]], 4.0), 4.0 + 5.0 * 4.0 / 6.0, 6);
 }
@@ -180,4 +180,50 @@ fn many_words_fit() {
     let (score, _) = walk(&trie, &[1150, 7], &[7]);
     assert!((score - 2.0).abs() < 1e-5);
     assert_eq!(trie.candidates(&State::default()).len(), 200);
+}
+
+#[test]
+fn a_word_of_byte_pieces_said_isnt_ended_by_what_joins_it() {
+    // "鑫" is "▁" and three byte pieces, none of them a letter. "s" joined
+    // on to it is still that word, not another said: "鑫s鑫s…" earns once.
+    let (b1, b2, b3, s) = (40, 41, 42, 9);
+    let trie = Trie::new(&[vec![BARE, b1, b2, b3]], 6.0);
+    let piece = |t: u32| Piece { starts_word: t == BARE, letters: t == s };
+    let said: Vec<u32> = [BARE, b1, b2, b3, s].iter().copied().cycle().take(40).collect();
+    let score = said.iter().fold((0.0, State::default()), |(score, st), &t| {
+        let (d, next) = trie.advance(&st, t, piece(t));
+        (score + d, next)
+    });
+    assert!((score.0 - 6.0).abs() < 1e-5, "{}", score.0);
+    // A word said after it ends the run as ever.
+    let (score, _) = walk(&trie, &[BARE, b1, b2, b3, 9, BARE, b1, b2, b3], &[b1, b2, b3]);
+    assert!((score - 12.0).abs() < 1e-5, "{score}");
+}
+
+#[test]
+fn the_word_just_said_earns_nothing_again_through_a_longer_one() {
+    // "Port" and "Port Varrow": "Port Port" earns once; the second "Port"
+    // earns only if "Varrow" follows it.
+    let trie = Trie::new(&[vec![1], vec![1, 2, 3]], 6.0);
+    let (score, s) = walk(&trie, &[1, 1], &[]);
+    assert!((score - 8.0).abs() < 1e-5 && (s.earned - 2.0).abs() < 1e-5, "{score}");
+    let (score, _) = walk(&trie, &[1, 1, 9], &[]);
+    assert!((score - 6.0).abs() < 1e-5, "{score}");
+    // Said, "Port Varrow" earns its bonus over its three tokens.
+    let (score, _) = walk(&trie, &[1, 1, 2, 3], &[3]);
+    assert!((score - 12.0).abs() < 1e-5, "{score}");
+    holds(&trie, 10.0, 3);
+    // ".com" is "." then "com". ".com .com": the second passes through
+    // ".", a different word, which earns, but its "com" doesn't.
+    let trie = Trie::new(&[vec![1], vec![1, 2]], 6.0);
+    let (score, _) = walk(&trie, &[1, 2, 1, 2], &[2]);
+    assert!((score - 15.0).abs() < 1e-5, "{score}");
+    let (score, _) = walk(&trie, &[1, 2, 1, 2, 1, 2], &[2]);
+    assert!((score - 15.0).abs() < 1e-5, "{score}");
+    // The same where the shorter word is two tokens and the longer one
+    // parts from it before its end: "5 6" then "5 6" banks nothing.
+    let trie = Trie::new(&[vec![5, 6], vec![5, 7]], 6.0);
+    let (score, _) = walk(&trie, &[5, 6, 5, 6], &[6, 7]);
+    assert!((score - 6.0).abs() < 1e-5, "{score}");
+    holds(&trie, 6.0, 2);
 }
