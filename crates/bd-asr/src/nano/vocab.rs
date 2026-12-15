@@ -68,6 +68,14 @@ impl Vocab {
         self.pieces.get(t as usize).is_some_and(|p| p.starts_with(SPACE))
     }
 
+    /// Whether token `t` starts a word with a letter or digit in it: a word
+    /// said, which ends a run of special words. A mark that starts a word
+    /// ("▁-"), or a bare "▁", doesn't, or a cheap one between two special
+    /// words would let them take turns again.
+    pub(crate) fn starts_said_word(&self, t: u32) -> bool {
+        self.starts_word(t) && self.pieces[t as usize].chars().any(char::is_alphanumeric)
+    }
+
     /// Whether every word of `text` (its marks at either end aside) is one
     /// token of Nano's own: a word it writes unaided when it's said, such as
     /// "can", "OK" or "America". "Ysolde" and "Port Varrow" aren't.
@@ -176,6 +184,26 @@ mod tests {
         ids.extend(v.encode("the cat ñ"));
         assert_eq!(v.text(&ids), "the cat ñ");
         assert!(v.starts_word(v.id("▁the").unwrap()) && !v.starts_word(v.id("he").unwrap()));
+    }
+
+    #[test]
+    fn a_word_said_starts_with_a_letter_or_digit() {
+        let v = vocab();
+        assert!(v.starts_said_word(v.id("▁the").unwrap()));
+        assert!(!v.starts_said_word(v.id("he").unwrap()));
+        assert!(!v.starts_said_word(v.id("▁").unwrap()));
+    }
+
+    #[test]
+    fn whole_words_are_one_token_each() {
+        let v = vocab();
+        assert!(v.has_whole("the"));
+        assert!(v.has_whole("the cat"));
+        // Marks at a word's ends aside.
+        assert!(v.has_whole("(the) cat!"));
+        // "hat" is three tokens: "▁", "h", "at".
+        assert!(!v.has_whole("hat"));
+        assert!(!v.has_whole("the hat"));
     }
 
     #[test]

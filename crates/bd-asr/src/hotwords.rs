@@ -89,7 +89,8 @@ pub(crate) fn worth_biasing(word: &str) -> bool {
 /// by `/`, each ending in ` :boost` (sherpa-onnx's per-hotword score, which
 /// overrides the recognizer's). Whitespace is collapsed, `/`, `:` and
 /// control characters become spaces, and empty or repeated entries, and
-/// those with no letter or digit ([`worth_biasing`]), are dropped. A boost of 0 or less means no hotwords.
+/// those with no letter or digit ([`worth_biasing`]), are dropped. A boost
+/// of 0 or less means no hotwords.
 pub(crate) fn encode<S: AsRef<str>>(words: &[S], boost: f32) -> String {
     if !(boost.is_finite() && boost > 0.0) {
         return String::new();

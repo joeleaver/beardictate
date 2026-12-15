@@ -41,7 +41,7 @@ pub(crate) struct Tokens {
     /// `.`, `?`, `!`: a sentence's end.
     ends: [u32; 3],
     comma: u32,
-    /// Per token: it starts a word.
+    /// Per token: it starts a word said ([`Vocab::starts_said_word`]).
     word_start: Vec<bool>,
     vocab: usize,
 }
@@ -57,7 +57,7 @@ impl Tokens {
             end_of_text: vocab.id("<|endoftext|>")?,
             ends: [vocab.id(".")?, vocab.id("?")?, vocab.id("!")?],
             comma: vocab.id(",")?,
-            word_start: (0..vocab.len() as u32).map(|t| vocab.starts_word(t)).collect(),
+            word_start: (0..vocab.len() as u32).map(|t| vocab.starts_said_word(t)).collect(),
             vocab: vocab.len(),
         })
     }

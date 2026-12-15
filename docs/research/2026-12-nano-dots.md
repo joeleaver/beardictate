@@ -32,8 +32,11 @@
 >   slider's default, and "OK" and "AI" at 2.5 ("AISK not what…"). Names of
 >   several tokens, what the bias is for, did nothing of the sort.
 > - In the trie, at most two special words in a row earn their bonus, with
->   no ordinary word between them. So no two words can take turns for ever,
->   whatever the list is, and a first name and a surname still both earn.
+>   no other word said between them (a word said has a letter or digit, so
+>   a mark like "-" between two special words doesn't end the run). So no
+>   two words can take turns for ever, whatever the list is, and a first
+>   name and a surname still both earn; a third name straight after them
+>   gets no help.
 > - `bd file --words` takes the same spellings as the app's settings,
 >   marks alone included.
 >

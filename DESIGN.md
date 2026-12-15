@@ -93,7 +93,9 @@ makes a 1–3 s cleanup tolerable during narration.
   token of its own ("can", "OK"), which it writes unaided and which the
   bonus, all on one token, put between the words said. In the trie, the
   same word straight after itself earns nothing, and at most two special
-  words in a row earn, so no list can keep a decode going (0.1.26–0.1.27
+  words in a row earn unless a word with a letter or digit is said
+  between them (a mark doesn't count), so no list can keep a decode going.
+  A third name said straight after two others gets no help (0.1.26–0.1.27
   ran away on two mark-only words that share a token:
   `docs/research/2026-12-nano-dots.md`). Each
   utterance first passes a non-speech gate, the zipformer-small AudioSet

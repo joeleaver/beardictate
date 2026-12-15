@@ -10,8 +10,9 @@
 //! Two rules keep a bonus from sustaining a run of words that weren't said:
 //! - **The same word straight after itself earns nothing**, so a bonus
 //!   can't make "Claude Claude Claude" out of one "Claude".
-//! - **At most [`RUN`] special words in a row earn**, with no ordinary word
-//!   between them. Before, two words that share a token ("-" and "------",
+//! - **At most [`RUN`] special words in a row earn**, with no other word
+//!   said between them (a word said starts with a letter or digit, so a
+//!   mark between two special words doesn't end the run). Before, two words that share a token ("-" and "------",
 //!   "." and ".com") took turns: each, started straight after the other,
 //!   earned again, and every decode ran to its length limit on that token
 //!   (docs/research/2026-12-nano-dots.md). Any two words could do it
@@ -26,7 +27,7 @@
 
 use std::collections::HashMap;
 
-/// The most special words in a row that earn, with no ordinary word between
+/// The most special words in a row that earn, with no other word said between
 /// them.
 pub(crate) const RUN: u8 = 2;
 
@@ -54,7 +55,7 @@ pub(crate) struct State {
     earned: f32,
     /// The word just completed, which earns nothing again straight after.
     guard: Option<usize>,
-    /// How many special words have started back to back, with no ordinary
+    /// How many special words have started back to back, with no other
     /// word between them, this one included.
     run: u8,
     /// The path being followed started past [`RUN`]: it earns nothing.
@@ -115,7 +116,8 @@ impl Trie {
     }
 
     /// The score change, and the state after, when `token` follows `s`;
-    /// `starts_word` says whether `token` begins a new word.
+    /// `starts_word` says whether `token` begins a word said, one with a
+    /// letter or digit ([`super::vocab::Vocab::starts_said_word`]).
     pub(crate) fn advance(&self, s: &State, token: u32, starts_word: bool) -> (f32, State) {
         let mut delta = 0.0;
         let mut guard = s.guard;
@@ -126,8 +128,8 @@ impl Trie {
             from = 0;
         }
         let Some(&next) = self.nodes[from].children.get(&token) else {
-            // An ordinary token. One that starts a word ends the run of
-            // special words; a mark or a word's next piece doesn't.
+            // An ordinary token. One that starts a word said ends the run
+            // of special words; a mark or a word's next piece doesn't.
             let run = if starts_word { 0 } else { s.run };
             if starts_word {
                 guard = None;
