@@ -1,9 +1,15 @@
 use super::*;
 
+/// Tokens 50 to 59 join on to the word before them ("theval" after
+/// "Kor"); the rest start a word or are marks.
+fn joins(t: u32) -> bool {
+    (50..60).contains(&t)
+}
+
 /// Follows `tokens` from `s`, summing the score.
 fn walk_from(trie: &Trie, s: State, tokens: &[u32]) -> (f32, State) {
     tokens.iter().fold((0.0, s), |(score, s), &t| {
-        let (d, next) = trie.advance(&s, t);
+        let (d, next) = trie.advance(&s, t, joins(t));
         (score + d, next)
     })
 }
@@ -20,8 +26,8 @@ fn near(a: f32, b: f32) -> bool {
 #[test]
 fn a_word_earns_its_bonus_shared_over_its_tokens() {
     let trie = Trie::new(&[vec![1, 2, 3]], 9.0);
-    let (score, s) = walk(&trie, &[1, 2, 3]);
-    assert!(near(score, 9.0) && s.earned == 0.0);
+    let (score, s) = walk(&trie, &[1, 2, 3, 9]);
+    assert!(near(score, 9.0) && s.earned == 0.0 && s.said == [0]);
     let (score, s) = walk(&trie, &[1, 2]);
     assert!(near(score, 6.0) && near(s.earned, 6.0));
     // Left before its end: all of it goes back.
@@ -81,8 +87,8 @@ fn a_prefix_word_and_a_longer_one_both_earn() {
     let trie = Trie::new(&[vec![1], vec![1, 2], vec![1]], 4.0);
     // "1" completes the short word (4) and goes on into the long one,
     // whose second token earns its half of 4.
-    let (score, s) = walk(&trie, &[1, 2]);
-    assert!(near(score, 6.0) && s.node == 0, "{score}");
+    let (score, s) = walk(&trie, &[1, 2, 9]);
+    assert!(near(score, 6.0) && s.node == 0 && s.said == [0, 1], "{score}");
     assert_eq!(trie.candidates(&walk(&trie, &[1]).1).len(), 2);
 }
 
@@ -129,8 +135,8 @@ fn the_prefix_counts_words_said() {
     // The prefix said the first word: the decode after it earns nothing
     // for it again, with an ordinary word between or not, but the other
     // word still earns.
-    let s = trie.after(&[8, 1, 2, 9]);
-    assert_eq!(s, State { node: 0, earned: 0.0, said: vec![0] });
+    let s = trie.after(&[8, 1, 2, 9], joins);
+    assert_eq!(s, State { node: 0, earned: 0.0, said: vec![0], done: None });
     let (score, _) = walk_from(&trie, s.clone(), &[1, 2, 9, 1, 2, 9, 1, 2]);
     assert!(near(score, 0.0), "{score}");
     let (score, _) = walk_from(&trie, s, &[1, 2, 4, 4]);
@@ -138,7 +144,7 @@ fn the_prefix_counts_words_said() {
     // A prefix that ends partway into a word isn't that word said, and
     // owes nothing: its tokens were never scored. The decode earns the
     // rest of it.
-    let s = trie.after(&[8, 1]);
+    let s = trie.after(&[8, 1], joins);
     assert_eq!((s.earned, s.said.len()), (0.0, 0));
     let (score, _) = walk_from(&trie, s.clone(), &[2]);
     assert!(near(score, 3.0), "{score}");
@@ -172,14 +178,43 @@ fn no_sequence_earns_more_than_each_word_once() {
         for _ in 0..400 {
             let options = trie.candidates(&s);
             let t = if next(4) == 0 || options.is_empty() { 1 + next(8) as u32 } else { options[next(options.len() as u64) as usize] };
-            let (d, n) = trie.advance(&s, t);
+            let t = if next(5) == 0 { 50 + next(3) as u32 } else { t };
+            let (d, n) = trie.advance(&s, t, joins(t));
             total += d;
             s = n;
-            let banked = total - Trie::pending(&s);
-            assert!(banked <= 5.0 * s.said.len() as f32 + 1e-3, "{words:?}: {banked} for {:?}", s.said);
+            let banked = total - trie.pending(&s);
+            let said = s.said.len() + usize::from(s.done.is_some());
+            assert!(banked <= 5.0 * said as f32 + 1e-3, "{words:?}: {banked} for {:?} {:?}", s.said, s.done);
         }
-        assert!(s.said.len() <= distinct);
+        assert!(s.said.len() + usize::from(s.done.is_some()) <= distinct);
     }
+}
+
+#[test]
+fn a_word_is_said_only_where_it_ends() {
+    // "Kor" is 1 2. Written "Kor" "theval", it went on as a longer word,
+    // not listed: what it earned goes back, and it isn't said, so a "Kor"
+    // later earns.
+    let trie = Trie::new(&[vec![1, 2]], 6.0);
+    let (score, s) = walk(&trie, &[1, 2, 50]);
+    assert!(near(score, 0.0) && s.said.is_empty(), "{score}");
+    let (score, _) = walk(&trie, &[1, 2, 50, 9, 1, 2, 9]);
+    assert!(near(score, 6.0), "{score}");
+    // Followed by a new word or a mark (not joining), it's said; at the
+    // end of the text it keeps its bonus.
+    let (score, s) = walk(&trie, &[1, 2, 9]);
+    assert!(near(score, 6.0) && s.said == [0], "{score}");
+    let (score, s) = walk(&trie, &[1, 2]);
+    assert!(near(score - trie.pending(&s), 6.0), "{score}");
+    // Many times over, a word it goes on into earns nothing:
+    // "Kortheval Kortheval …".
+    let said: Vec<u32> = [1, 2, 50, 51].iter().copied().cycle().take(80).collect();
+    let (score, s) = walk(&trie, &said);
+    assert!(near(score - trie.pending(&s), 0.0), "{score}");
+    // A longer word listed that it goes on into earns as itself.
+    let trie = Trie::new(&[vec![1, 2], vec![1, 2, 50]], 6.0);
+    let (score, s) = walk(&trie, &[1, 2, 50, 9]);
+    assert!(near(score, 6.0) && s.said == [1], "{score}");
 }
 
 #[test]

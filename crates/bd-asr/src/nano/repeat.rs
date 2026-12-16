@@ -33,7 +33,9 @@ pub(crate) struct Repeat {
 }
 
 impl Repeat {
-    /// `text`'s longest repeating stretch, by its words: lower case, marks
+    /// `text`'s repeating stretch that covers the most words (its rounds
+    /// are counted on that one, not on the one that repeats most often),
+    /// by its words: lower case, marks
     /// dropped, so "Gud morning, Gud morning. Gud" is one unit going round.
     pub(crate) fn of(text: &str) -> Self {
         let words: Vec<String> = text

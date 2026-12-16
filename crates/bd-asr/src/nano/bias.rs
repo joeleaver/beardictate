@@ -17,6 +17,14 @@
 //! on its way earn only on the longer word's behalf, given back unless it's
 //! completed.
 //!
+//! **A word is complete only where it ends.** Its last token earns, but the
+//! word is said, and keeps its bonus, only if the token after it doesn't
+//! join on to it: a new word, a mark, or the end of the text. A short
+//! special word that's the start of a longer word ("Gor" listed, and
+//! "▁G" "or" "don" written: made-up) was paid for its tokens, and the
+//! model's own prior then finished it as the longer word, which wasn't
+//! listed or said; now that bonus goes back.
+//!
 //! Before (0.1.28), a word earned again whenever some other word came
 //! between, so "Mid morning, Mid morning …" (a made-up common word put
 //! over "Good") earned on every round and was typed dozens of times
@@ -59,6 +67,9 @@ pub(crate) struct State {
     /// The words said in this decode, prefix included, ascending: none
     /// earns again.
     said: Vec<usize>,
+    /// The word completed at the last token: said, and its bonus banked,
+    /// only if the next token doesn't join on to it.
+    done: Option<usize>,
 }
 
 impl State {
@@ -106,11 +117,12 @@ impl Trie {
         self.nodes[node].through.iter().find(|&&w| !s.has_said(w)).map_or(0.0, |&w| self.per_token[w])
     }
 
-    /// The state after the forced `prefix`: where it is, and the words it
+    /// The state after the forced `prefix` (`joins` says which tokens
+    /// join on to the word before them): where it is, and the words it
     /// said, which earn nothing more in this decode. Its tokens weren't
     /// scored, so nothing is pending.
-    pub(crate) fn after(&self, prefix: &[u32]) -> State {
-        let s = prefix.iter().fold(State::default(), |s, &t| self.advance(&s, t).1);
+    pub(crate) fn after(&self, prefix: &[u32], joins: impl Fn(u32) -> bool) -> State {
+        let s = prefix.iter().fold(State::default(), |s, &t| self.advance(&s, t, joins(t)).1);
         State { earned: 0.0, ..s }
     }
 
@@ -125,56 +137,56 @@ impl Trie {
     }
 
     /// The score change, and the state after, when `token` follows `s`.
-    pub(crate) fn advance(&self, s: &State, token: u32) -> (f32, State) {
+    /// `joins`: the token goes on with the word before it, with no space
+    /// or mark between ("theval" after "Kor"), so that word wasn't said as
+    /// listed.
+    pub(crate) fn advance(&self, s: &State, token: u32, joins: bool) -> (f32, State) {
         let mut delta = 0.0;
-        let (mut from, mut earned) = (s.node, s.earned);
+        let (mut from, mut earned, mut said) = (s.node, s.earned, s.said.clone());
+        if let Some(w) = s.done.filter(|_| !joins) {
+            // The word completed is followed by a new word, a mark or a
+            // space: said, it banks its bonus, never more (its first tokens
+            // may have earned at a shorter word's rate).
+            if earned > self.bonus {
+                delta -= earned - self.bonus;
+            }
+            said.insert(said.binary_search(&w).unwrap_err(), w);
+            earned = 0.0;
+        }
         if from != 0 && !self.nodes[from].children.contains_key(&token) {
-            // The path is left unfinished: what it earned goes back.
+            // The path is left unfinished, or a word completed went on as
+            // another ("Kor" into "Kortheval"): what it earned goes back.
             delta -= earned;
             (from, earned) = (0, 0.0);
         }
         let Some(&next) = self.nodes[from].children.get(&token) else {
-            return (delta, State { node: 0, earned: 0.0, said: s.said.clone() });
+            return (delta, State { node: 0, earned: 0.0, said, done: None });
         };
-        let bonus = self.share(next, s);
+        let mut s = State { node: next, earned, said, done: None };
+        let bonus = self.share(next, &s);
         delta += bonus;
-        earned += bonus;
-        let node = &self.nodes[next];
-        let mut s = State { node: next, earned, said: s.said.clone() };
-        match node.word {
-            // A word said before, with a longer word going on from it:
-            // what it earned is the longer word's, given back unless that's
-            // completed. With none, it goes back now.
+        s.earned += bonus;
+        match self.nodes[next].word {
+            // A word said before: what it earned is a longer word's, given
+            // back unless that's completed. With none, it goes back now.
             Some(w) if s.has_said(w) => {
-                if node.children.is_empty() {
+                if self.nodes[next].children.is_empty() {
                     delta -= s.earned;
                     (s.node, s.earned) = (0, 0.0);
                 }
             }
-            // Complete: it keeps its bonus, never more (its first tokens
-            // may have earned at a shorter word's rate, one that parts
-            // from it later), and goes on only if a longer word does;
-            // leaving that longer one leaves this one said.
-            Some(w) => {
-                if s.earned > self.bonus {
-                    delta -= s.earned - self.bonus;
-                }
-                let at = s.said.binary_search(&w).unwrap_err();
-                s.said.insert(at, w);
-                s.earned = 0.0;
-                if node.children.is_empty() {
-                    s.node = 0;
-                }
-            }
+            // Complete, if the next token doesn't join on to it.
+            Some(w) => s.done = Some(w),
             None => {}
         }
         (delta, s)
     }
 
-    /// What a hypothesis has earned on a path still unfinished, which it
-    /// gives back if it ends there.
-    pub(crate) fn pending(s: &State) -> f32 {
-        s.earned
+    /// What a hypothesis gives back if it ends here: what it earned on a
+    /// path still unfinished. A word just completed is said at the end, so
+    /// it keeps its bonus.
+    pub(crate) fn pending(&self, s: &State) -> f32 {
+        if s.done.is_some() { (s.earned - self.bonus).max(0.0) } else { s.earned }
     }
 }
 

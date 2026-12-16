@@ -8,3 +8,5 @@ Made with Piper's `en_US-ljspeech-medium` voice at speed 1.0, resampled to
 16 kHz:
 
 - `good-morning.wav`: "Good morning, good morning, everyone."
+- `a-minute.wav`: "I need a minute to think about it."
+- `talk-it-over.wav`: "Then we can talk it over at lunch."

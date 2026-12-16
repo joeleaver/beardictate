@@ -63,6 +63,16 @@ impl Vocab {
         (p.starts_with("<|") && p.ends_with("|>")) || p == "<unk>" || p == "<pad>"
     }
 
+    /// Whether token `t` joins on to the word before it, with no space or
+    /// mark between: a piece that doesn't start a word and starts with a
+    /// letter or digit ("iroth", "aude"); not "▁is", ",", "'s", a byte piece
+    /// or a control token.
+    pub(crate) fn joins_on(&self, t: u32) -> bool {
+        self.pieces.get(t as usize).is_some_and(|p| {
+            !self.is_control(t) && byte_piece(p).is_none() && p.chars().next().is_some_and(char::is_alphanumeric)
+        })
+    }
+
     /// Whether every word of `text` (its marks at either end aside) is one
     /// token of Nano's own, as written or in another case: a word it
     /// writes unaided when it's said, such as "can", "OK", "America", or
@@ -181,6 +191,14 @@ mod tests {
         let mut ids = vec![v.id("<|endoftext|>").unwrap()];
         ids.extend(v.encode("the cat ñ"));
         assert_eq!(v.text(&ids), "the cat ñ");
+    }
+
+    #[test]
+    fn a_piece_joins_on_only_if_it_goes_on_with_letters() {
+        let v = vocab();
+        assert!(v.joins_on(v.id("he").unwrap()) && v.joins_on(v.id("at").unwrap()));
+        assert!(!v.joins_on(v.id("▁the").unwrap()) && !v.joins_on(v.id("▁").unwrap()));
+        assert!(!v.joins_on(v.id("<0xC3>").unwrap()) && !v.joins_on(v.id("<|endoftext|>").unwrap()));
     }
 
     #[test]

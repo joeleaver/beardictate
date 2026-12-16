@@ -41,6 +41,8 @@ pub(crate) struct Tokens {
     /// `.`, `?`, `!`: a sentence's end.
     ends: [u32; 3],
     comma: u32,
+    /// Per token: whether it joins on to the word before it.
+    joins: Vec<bool>,
     vocab: usize,
 }
 
@@ -55,6 +57,7 @@ impl Tokens {
             end_of_text: vocab.id("<|endoftext|>")?,
             ends: [vocab.id(".")?, vocab.id("?")?, vocab.id("!")?],
             comma: vocab.id(",")?,
+            joins: (0..vocab.len() as u32).map(|t| vocab.joins_on(t)).collect(),
             vocab: vocab.len(),
         })
     }
@@ -151,7 +154,7 @@ pub(crate) fn decode<D: Decoder>(dec: &mut D, tokens: &Tokens, prefix: &[u32], b
     let mut lps = vec![log_softmax(&logits[..n])];
     // The bias goes on from the prefix: the special words it holds are
     // said, and earn nothing again.
-    let bias = trie.map(|t| t.after(prefix)).unwrap_or_default();
+    let bias = trie.map(|t| t.after(prefix, |p| tokens.joins.get(p as usize).copied().unwrap_or(false))).unwrap_or_default();
     let mut live = vec![Hyp { tokens: prefix.to_vec(), p_end: vec![], score: 0.0, bias }];
     let mut finished: Vec<Hyp> = Vec::new();
     loop {
@@ -169,8 +172,8 @@ pub(crate) fn decode<D: Decoder>(dec: &mut D, tokens: &Tokens, prefix: &[u32], b
             for t in options {
                 let (bonus, bias) = match trie {
                     // Ending gives back what an unfinished word earned.
-                    Some(_) if t == tokens.end_of_text => (-Trie::pending(&hyp.bias), State::default()),
-                    Some(trie) => trie.advance(&hyp.bias, t),
+                    Some(trie) if t == tokens.end_of_text => (-trie.pending(&hyp.bias), State::default()),
+                    Some(trie) => trie.advance(&hyp.bias, t, tokens.joins[t as usize]),
                     None => (0.0, hyp.bias.clone()),
                 };
                 candidates.push((hyp.score + lp[t as usize] + bonus, h, t, bias));
@@ -185,9 +188,10 @@ pub(crate) fn decode<D: Decoder>(dec: &mut D, tokens: &Tokens, prefix: &[u32], b
             (hyp.score, hyp.bias) = (score, bias);
             if t == tokens.end_of_text || hyp.tokens.len() - prefix.len() >= MAX_NEW {
                 // Cut off by the limit, it gives back what an unfinished
-                // word earned, as an end does.
-                if t != tokens.end_of_text {
-                    hyp.score -= Trie::pending(&hyp.bias);
+                // word earned, as an end does. Its score and bias are for
+                // one more token (`t`) than it holds.
+                if let Some(trie) = trie.filter(|_| t != tokens.end_of_text) {
+                    hyp.score -= trie.pending(&hyp.bias);
                 }
                 finished.push(hyp);
                 if beam == 1 {

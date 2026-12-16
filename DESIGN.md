@@ -94,8 +94,11 @@ makes a 1–3 s cleanup tolerable during narration.
   "Mid"), which it writes unaided and which the bonus, all on one token,
   put between the words said; the vocabulary puts the case right after.
   In the trie, each special word earns its bonus once per decode, the
-  words already in the forced prefix counted, so no repetition of any
-  shape pays, whatever the list is. A decode with special words that still
+  words already in the forced prefix (everything held in the window so
+  far, not only the sentence) counted, so no repetition of any shape
+  pays, whatever the list is. A word earns only where it ends as written:
+  a token that joins on to it ("Mid" going on to "Midnight") takes the
+  bonus back. A decode with special words that still
   goes round in a loop (a short unit of its words three or more times,
   over at least half of them, or cut off at the limit) is decoded again
   without them, and that one is typed if it goes round less (0.1.26–0.1.28
