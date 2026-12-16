@@ -1,8 +1,41 @@
 # beardictate — handover
 
-Last updated: 2026-12-15 (0.1.28 published for Windows and Linux, site v32). Read this, then
+Last updated: 2026-12-15 (0.1.29 published for Windows and Linux, site v33). Read this, then
 [DESIGN.md](DESIGN.md), which is canonical for *what* we're building. This
 file is *where things stand*.
+
+## Start here (2026-12-15: 0.1.29 published for Windows and Linux, site v33)
+
+**0.1.29 is published** (2026-12-15, site v33, from main `ec875aa`, PR #32;
+0.1.28 pruned on both). Nano no longer loops on special words of any
+shape: each special word earns its bonus once per decode (words already in
+the held stream's prefix count), and only where it ends as written, so a
+short word that starts a longer one ("Mid" going on to "Midnight", made up)
+gets nothing for it. Words Nano has as one token in any case aren't
+biased. A decode with special words that still repeats is decoded again
+without them. Name recall on the vocab bench: 73/88 at 2 (unchanged), 78
+at 2.5 (77). The app looped where `bd file` on the saved clip didn't
+because its VAD-cut, held stream made the loop stop short of the length
+limit, so it was typed. Details: the "0.1.29" section at the end of
+[docs/research/2026-12-nano-dots.md](docs/research/2026-12-nano-dots.md).
+#31 closed.
+
+- **Smoke test** on NICO-TOP from the installed build: Nemotron with Bear
+  on `paused.wav --realtime --no-dialog` and Nano with and without Bear gave
+  the full text; with a made-up list holding common words
+  (`kit-0.1.29\smoke\common.words`) Nano at 2.0 and 2.5 typed the made-up
+  "Good morning" clip and a held pair of sentences right (the list's own
+  "Gud: good" fix-up typed "Gud"). At 4.0, past the recommended band, it
+  strung several made-up names in place of words, each once, no loop.
+  Uninstalled cleanly. Linux built with `scripts/package-linux.sh`; not run
+  as the app here.
+- **To check after release:** the tester's sessions on 0.1.29: no repeated
+  special words, and how often the warning "Nano's decode went round in a
+  loop with the special words" appears (it should be rare).
+- **Open:** at boosts above 2.5 a decode can still put several different
+  special words in place of what was said, at most once each. A word's
+  bonus is the same whatever its length (boost × 7); scaling it is a
+  separate tuning question.
 
 ## Start here (2026-12-15: 0.1.28 published for Windows and Linux, site v32)
 
