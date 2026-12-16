@@ -35,6 +35,7 @@ mod bias;
 mod decode;
 mod gate;
 mod model;
+mod repeat;
 mod runtime;
 mod vocab;
 
@@ -46,6 +47,7 @@ use bd_core::{BoxError, Held, SAMPLE_RATE, StreamingAsr};
 use crate::AsrError;
 use bias::Trie;
 use decode::{Decoded, Tokens};
+use repeat::Repeat;
 use vocab::Vocab;
 
 /// Runtime options for [`NanoAsr`].
@@ -252,7 +254,7 @@ impl NanoAsr {
         let mut audio = self.audio.clone();
         audio.extend_from_slice(&utterance);
         let started = Instant::now();
-        let decoded = self.engine.decode(&self.tokens, &audio, &self.prefix, self.trie.as_ref())?;
+        let decoded = self.decode_unlooped(&audio)?;
         tracing::info!(
             audio_s = audio.len() as f32 / SAMPLE_RATE as f32,
             prefix = self.prefix.len(),
@@ -265,8 +267,9 @@ impl NanoAsr {
             let new = decoded.tokens.len() - self.prefix.len();
             if cut.degenerate() {
                 // The same few tokens to the length limit (". . . ." on a
-                // tester's PC in 0.1.26): no transcript, so nothing is
-                // typed, and the stream goes on as though it was a pause.
+                // tester's PC in 0.1.26), even without the special words:
+                // no transcript, so nothing is typed, and the stream goes
+                // on as though it was a pause.
                 tracing::warn!(
                     audio_s = audio.len() as f32 / SAMPLE_RATE as f32,
                     prefix = self.prefix.len(),
@@ -286,6 +289,45 @@ impl NanoAsr {
         self.p_end = decoded.p_end;
         self.text = join(&self.committed, &self.vocab.text(&decoded.tokens));
         Ok(true)
+    }
+}
+
+impl NanoAsr {
+    /// Decodes `audio` after the prefix. With special words, a decode that
+    /// went round in a loop ([`Repeat::looks_looped`], or cut off at the
+    /// limit on a few tokens) is decoded again without them, and that's
+    /// kept if it goes round less: the bonus can push the decode off course
+    /// once, and the model's own likelihood can then keep it going.
+    fn decode_unlooped(&mut self, audio: &[f32]) -> Result<Decoded, AsrError> {
+        let decoded = self.engine.decode(&self.tokens, audio, &self.prefix, self.trie.as_ref())?;
+        if self.trie.is_none() {
+            return Ok(decoded);
+        }
+        let new = |d: &Decoded| self.vocab.text(&d.tokens[self.prefix.len()..]);
+        let repeat = Repeat::of(&new(&decoded));
+        let ran_away = decoded.cut_off.is_some_and(|c| c.degenerate());
+        if !ran_away && !repeat.looks_looped() {
+            return Ok(decoded);
+        }
+        let plain = self.engine.decode(&self.tokens, audio, &self.prefix, None)?;
+        let plain_repeat = Repeat::of(&new(&plain));
+        let plain_ran_away = plain.cut_off.is_some_and(|c| c.degenerate());
+        let kept_plain = ran_away || (!plain_ran_away && plain_repeat.rounds < repeat.rounds);
+        // Numbers only (telemetry).
+        tracing::warn!(
+            audio_s = audio.len() as f32 / SAMPLE_RATE as f32,
+            prefix = self.prefix.len(),
+            new = decoded.tokens.len() - self.prefix.len(),
+            ran_away,
+            unit = repeat.unit,
+            rounds = repeat.rounds,
+            words = repeat.words,
+            plain_rounds = plain_repeat.rounds,
+            plain_words = plain_repeat.words,
+            kept_plain,
+            "Nano's decode went round in a loop with the special words, so it was decoded without them"
+        );
+        Ok(if kept_plain { plain } else { decoded })
     }
 }
 
@@ -348,14 +390,17 @@ impl StreamingAsr for NanoAsr {
 
     /// Biases the decode towards the special words that need it: those
     /// with a letter or digit ([`crate::hotwords::worth_biasing`]), and
-    /// not made only of words Nano has as tokens of their own
+    /// not made only of words Nano has as tokens of their own, in any case
     /// ([`Vocab::has_whole`]). A whole word's token is something the model
     /// writes unaided when it's said, and the bonus, on that one token, is
     /// enough to put it between the words said: "can", "the" or "-" all
     /// through a sentence at the slider's default, and "OK" or "AI" at 2.5
-    /// (2026-12-15, the JFK clip). The words biased are names the model
-    /// can't spell, of several tokens, which none of 500 LibriSpeech clips
-    /// had put into them (decoder report).
+    /// (2026-12-15, the JFK clip). The same goes for a word whose token is
+    /// in another case: "Mid" (made up) isn't a token, but "▁mid" is, and
+    /// biased, "▁M" "id" was put over a "Good"; the vocabulary's own
+    /// replacement gives "mid" the listed case. The words biased are names
+    /// the model can't spell, of several tokens, which none of 500
+    /// LibriSpeech clips had put into them (decoder report).
     fn set_hotwords(&mut self, words: &[String], boost: f32) -> Result<(), BoxError> {
         let listed = words.len();
         let words: Vec<Vec<u32>> = words

@@ -118,6 +118,71 @@ fn special_words_nano_writes_unaided_change_nothing_said() {
     }
 }
 
+/// Common words as special words, over "Good morning, good morning,
+/// everyone." (`tests/data/good-morning.wav`, made up). In 0.1.28 each
+/// typed "Mid morning, Mid morning, Mid morning …" (or "Gud", "Mud", "Dun")
+/// dozens of times: an ordinary word between two of them let the special
+/// word earn again on every round. Each now earns once per decode, and
+/// words Nano has as one token in another case ("▁mid", "▁mud") aren't
+/// biased at all.
+const COMMON: &[(&str, &[f32])] =
+    &[("Mid: mid", &[2.0, 2.5, 4.0]), ("Mud: mud", &[2.0, 2.5, 4.0]), ("Gud: good", &[2.0, 2.5, 4.0]), ("Dun: done", &[2.0, 2.5, 4.0])];
+
+#[test]
+fn a_common_word_as_a_special_word_never_loops() {
+    let Some(models) = models_dir() else { return };
+    let Some(mut asr) = nano(&models) else { return };
+    let audio = read_wav_16k(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/good-morning.wav"));
+    let plain = transcribe_nano(&mut asr, &audio);
+    assert_eq!(plain, "Good morning, good morning, everyone.");
+    for &(list, boosts) in COMMON {
+        let vocabulary = bd_vocab::Vocabulary::parse(list).unwrap();
+        let word = vocabulary.spellings().remove(0);
+        for &boost in boosts {
+            asr.set_hotwords(&vocabulary.hotwords(), boost).unwrap();
+            let text = transcribe_nano(&mut asr, &audio);
+            let lower = text.to_lowercase();
+            // At most one word put over a "good", and nothing more.
+            assert_eq!(lower.matches("morning").count(), 2, "{list} at {boost}: {text:?}");
+            assert!(text.matches(word.as_str()).count() <= 1 && lower.ends_with("everyone."), "{list} at {boost}: {text:?}");
+            if word == "Mid" || word == "Mud" {
+                assert_eq!(text, plain, "{list} at {boost}: not biased");
+            }
+        }
+    }
+}
+
+/// A made-up list of names, each with a short one that starts it, and a
+/// common word. In 0.1.28, over "I need a minute to think about it." held
+/// at a pause and then "Then we can talk it over at lunch.", "Mid" was
+/// completed as "Midnight", round and round: "Midnight a Midnight to
+/// Midnight …", typed because it stopped short of the length limit. A
+/// special word now earns only where it ends as written, once a decode.
+const NAMES: &str = "Thalindra\nMid: mid\nKor\nKortheval\nVes\nVesperine\nTal\nTalwyn\nSom\nBef";
+
+#[test]
+fn special_words_said_nowhere_stay_out_of_a_held_sentence() {
+    let Some(models) = models_dir() else { return };
+    let Some(mut asr) = nano(&models) else { return };
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let (first, second) = (read_wav_16k(&data.join("a-minute.wav")), read_wav_16k(&data.join("talk-it-over.wav")));
+    let held = |asr: &mut bd_asr::NanoAsr| {
+        asr.start().unwrap();
+        asr.feed(&first).unwrap();
+        let held = asr.hold().unwrap().expect("Nano holds").text;
+        asr.resume(Duration::from_millis(1500)).unwrap();
+        asr.feed(&second).unwrap();
+        (held, asr.finish().unwrap())
+    };
+    let plain = held(&mut asr);
+    assert_eq!(plain.1, "I need a minute to think about it. Then we can talk it over at lunch.", "{plain:?}");
+    let vocabulary = bd_vocab::Vocabulary::parse(NAMES).unwrap();
+    for boost in [2.0, 2.5] {
+        asr.set_hotwords(&vocabulary.hotwords(), boost).unwrap();
+        assert_eq!(held(&mut asr), plain, "at {boost}");
+    }
+}
+
 fn transcribe_nano(asr: &mut bd_asr::NanoAsr, samples: &[f32]) -> String {
     asr.start().unwrap();
     asr.feed(samples).unwrap();

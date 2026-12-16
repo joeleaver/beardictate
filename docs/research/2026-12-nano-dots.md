@@ -47,6 +47,18 @@
 > here showed the PC computing Nano exactly as it should. The rest of this
 > note is what was believed before the correction, kept as it was.
 
+> **Second correction, 2026-12-15 (0.1.29): the run cap left loops open.**
+> 0.1.28's cap stopped special words earning past two in a row, but an
+> ordinary word between them reset it, as its review noted. On 0.1.28 a
+> tester's special word that is a common English word (made-up example:
+> "Mid", at boost 2–2.5) was put over an ordinary word and
+> typed dozens of times: "Mid morning, Mid morning, Mid morning …" for
+> "Good morning, good morning". Without special words Nano got it right.
+> 0.1.27's runaway guard missed it: the decode ended before its
+> 256-token limit, so it was typed; two others in the same session did
+> reach the limit and typed nothing. The details are in the section
+> "0.1.29: each special word earns once per decode" at the end.
+
 In 0.1.26, a tester who chose Nano got nothing but ". . . . " or
 "- - - - " for everything said: every decode ran to its 256-token limit
 on one token and never ended. Nemotron worked on the same PC, through the
@@ -124,3 +136,98 @@ whether the decodes run away (the warning), and the warm-up fingerprint
 shows whether the encoder computes as it should on that PC. Different
 `heard_k`/`heard_v` would point at the runtime on that machine; the same
 values with runaway decodes would point at the decoder.
+
+## 0.1.29: each special word earns once per decode
+
+Every fix so far closed one shape of loop: the same word straight after
+itself (from the start), then two words taking turns (0.1.28's cap of two in a
+row). Each left another open, because a word could earn again once some
+condition reset. 0.1.29 bounds the total instead.
+
+- **The rule** (`crates/bd-asr/src/nano/bias.rs`). A special word completed
+  is *said*, and a word said earns nothing again in that decode. The
+  words in the decode's forced prefix (the stream's words so far) count as
+  said: the trie follows the prefix before the search starts. So what a
+  decode can bank is at most each listed word's bonus once, whatever is
+  repeated, alternated or put between. A word's path still earns as it
+  goes and gives back what it earned if it's left unfinished, and a
+  completed word banks at most its bonus (a longer word's first tokens can
+  earn at a shorter word's rate). A test walks 300 random lists with
+  random token sequences and checks that bound.
+- **A word is said only where it ends as written.** Its bonus is banked
+  when the next token doesn't join on to it (a token that starts a new
+  word, a mark, or the end of the text); a token that does, like "▁Mid"
+  "night" after "Mid" (made up), takes the whole word back. In 0.1.28 a
+  short special word that starts a longer one was paid for as soon as its
+  last token came, and the decoder could finish the longer word on top:
+  "Mid" typed as "Midnight", "Morn" (made up) as "Mornin", round and round.
+- **The run cap, the same-word guard and the letters tracking are gone**:
+  the rule covers what they did. So are both cases of issue #31, which
+  were about what ends a run.
+- **Common words.** A word Nano has as one token in another case isn't
+  biased: "Mid" is "▁M" "id", but "mid" is the single token "▁mid", which
+  Nano writes unaided when it's said; biased, the bonus put "▁M" "id"
+  over "Good". The vocabulary matches its spellings in any case, so "mid"
+  still comes out as "Mid". A common word with no such token (made-up
+  examples: "Gud", "Dun") is still biased and can still replace one
+  ordinary word per decode at a high boost ("Gud morning, good morning" at
+  2.5), never more.
+- **A second guard** (`nano/repeat.rs`, `NanoAsr::decode_unlooped`). A
+  decode with special words whose new words repeat a unit of up to 8 words
+  three or more times, over at least half of them, or that was cut off at
+  the limit repeating, is decoded again without the special words, and
+  that one is typed if it repeats less. A speaker who did say "no, no,
+  no" gets the same from both decodes and keeps the special words. It's
+  logged as a warning, numbers only (`docs/telemetry.md`). It catches a
+  loop the model's own likelihood keeps going after the bonus pushed it
+  off course once. Normal speech runs at 3.4 word tokens a second (median),
+  at most 5.8, over 216 LibriSpeech and bench clips, so a loop of dozens of
+  rounds in two seconds is far from anything said. What it can't see: a
+  unit longer than 8 words, a loop over less than half the new words, and
+  special words strung together without repeating (below).
+- **What's left: high boosts.** Each listed word earning once still lets a
+  decode string several different ones together in place of what was said.
+  With ten made-up names at 3 or 4, past the slider's recommended 1.5–2.5,
+  "Before we start, could you check the list?" came out as four or five of
+  the names. That's what the settings page already warns of above the
+  band ("it starts turning ordinary words into them"), bounded now by the
+  list's length instead of the 256-token limit. A word's bonus is the same
+  whatever its length (boost × 7), so a short name gets it on a token or
+  two; scaling it to the word is a separate tuning question.
+
+**Why the app looped where `bd file` didn't.** `bd file` on a tester's
+saved clip decodes the whole file. The app decodes what its VAD cut, a
+little shorter, and holds the stream over pauses. On 0.1.28 the same
+bias then either ran to the length limit, which the old guard caught and
+typed nothing for, or went round a few times and stopped short of it,
+and was typed whole. Two of the tester's clips joined with a pause, through
+`bd file`, did the latter on 0.1.28; each alone didn't. With made-up audio
+("I need a minute to think about it.", then "Then we can talk it over at
+lunch.") and ten made-up names, 0.1.28 typed "Midnight a Midnight to
+Midnight to Midnight about it" at 2.5 joined, and nothing at all for the
+first sentence alone. The gain isn't it: the saved clips are after the
+gain. The test `special_words_said_nowhere_stay_out_of_a_held_sentence`
+holds and resumes a stream the way the listener does.
+
+**Measured** with `bd file --asr nano --cleanup off`:
+
+| | 0.1.28 | 0.1.29 |
+|---|---|---|
+| "Good morning, good morning, everyone." (Piper, LJ Speech voice), with "Mid", "Mud", "Gud" or "Dun" at 2, 2.5, 4 | loops dozens of times with "Mid", "Mud" and "Gud" ("Dun" loops at 2.5 on the Lessac voice's clip of the same words) | at most one word replaced, never a loop |
+| The tester's clip and list | 12 repeats at 2, 2 at 2.5 | right at 2, 2.5, 3 and 4 |
+| Name recall, vocab bench (88 names, 32 clips, `sets16`), boost 2 / 2.5 | 73 / 77 | 73 / 78 |
+| Two made-up sentences held over a pause, ten made-up names, boost 2.5 | "Midnight a Midnight to Midnight …" | the plain text |
+| The tester's two clips joined, their list, boost 2.5 | special words in place of the words said | the plain text, held or not |
+| "Good morning, good morning" (Piper), "Morn", "Goo", "Eve", "Ever" or "Sai" at 2.5 | "Good Mornin…", "Goo morning, Goo morning", loops | right, except one "Goo morning" |
+| Names said twice in one utterance, or across a pause (Piper) | second mention right | the same text: the decoder copies the spelling from its context |
+
+The bench's 73 here against 0.1.28's reported 69 is the harness (the
+16 kHz copies and this scorer), not the code: 0.1.28's build gives 73
+too. The second guard didn't fire on any of these clips with 0.1.29 (12
+list and boost runs over 13 clips, and the tester's clip at three boosts):
+the trie's rule alone kept every decode from looping. The guard is tested
+with a scripted engine (`nano/tests.rs`). The real-model test is
+`a_common_word_as_a_special_word_never_loops` and
+`special_words_said_nowhere_stay_out_of_a_held_sentence` in
+`crates/bd-asr/tests/nano.rs`; on 0.1.28's code each fails.
+

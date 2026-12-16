@@ -63,28 +63,27 @@ impl Vocab {
         (p.starts_with("<|") && p.ends_with("|>")) || p == "<unk>" || p == "<pad>"
     }
 
-    /// Whether token `t` starts a word.
-    pub(crate) fn starts_word(&self, t: u32) -> bool {
-        self.pieces.get(t as usize).is_some_and(|p| p.starts_with(SPACE))
-    }
-
-    /// Whether token `t` is text with a letter or digit in it: "▁the",
-    /// "aude"; not "▁-", a bare "▁", a control token or a byte piece (a
-    /// byte alone can't say whether it's part of a letter).
-    pub(crate) fn has_letter(&self, t: u32) -> bool {
+    /// Whether token `t` joins on to the word before it, with no space or
+    /// mark between: a piece that doesn't start a word and starts with a
+    /// letter or digit ("iroth", "aude"); not "▁is", ",", "'s", a byte piece
+    /// or a control token.
+    pub(crate) fn joins_on(&self, t: u32) -> bool {
         self.pieces.get(t as usize).is_some_and(|p| {
-            !self.is_control(t) && byte_piece(p).is_none() && p.chars().any(char::is_alphanumeric)
+            !self.is_control(t) && byte_piece(p).is_none() && p.chars().next().is_some_and(char::is_alphanumeric)
         })
     }
 
     /// Whether every word of `text` (its marks at either end aside) is one
-    /// token of Nano's own: a word it writes unaided when it's said, such as
-    /// "can", "OK" or "America". "Ysolde" and "Port Varrow" aren't.
+    /// token of Nano's own, as written or in another case: a word it
+    /// writes unaided when it's said, such as "can", "OK", "America", or
+    /// "Mid" (a made-up special word: "▁mid" is a token, though "▁Mid"
+    /// isn't, and the vocabulary puts the case right after). "Ysolde" and
+    /// "Port Varrow" aren't.
     pub(crate) fn has_whole(&self, text: &str) -> bool {
         text.split_whitespace()
             .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
             .filter(|w| !w.is_empty())
-            .all(|w| self.encode(w).len() == 1)
+            .all(|w| cases(w).iter().any(|c| self.encode(c).len() == 1))
     }
 
     /// The text of `tokens`: pieces joined, "▁" as spaces, byte pieces
@@ -130,6 +129,14 @@ impl Vocab {
         }
         symbols.iter().map(|s| self.ids.get(s).copied().unwrap_or(0)).collect()
     }
+}
+
+/// `word` as written, in lower case, capitalized and in capitals.
+fn cases(word: &str) -> [String; 4] {
+    let lower = word.to_lowercase();
+    let mut chars = lower.chars();
+    let capital = chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default();
+    [word.to_string(), lower, capital, word.to_uppercase()]
 }
 
 /// The byte a fallback piece (`<0xE2>`) stands for.
@@ -184,15 +191,14 @@ mod tests {
         let mut ids = vec![v.id("<|endoftext|>").unwrap()];
         ids.extend(v.encode("the cat ñ"));
         assert_eq!(v.text(&ids), "the cat ñ");
-        assert!(v.starts_word(v.id("▁the").unwrap()) && !v.starts_word(v.id("he").unwrap()));
     }
 
     #[test]
-    fn letters_are_in_text_pieces_only() {
+    fn a_piece_joins_on_only_if_it_goes_on_with_letters() {
         let v = vocab();
-        assert!(v.has_letter(v.id("▁the").unwrap()) && v.has_letter(v.id("he").unwrap()));
-        assert!(!v.has_letter(v.id("▁").unwrap()));
-        assert!(!v.has_letter(v.id("<0xC3>").unwrap()) && !v.has_letter(v.id("<|endoftext|>").unwrap()));
+        assert!(v.joins_on(v.id("he").unwrap()) && v.joins_on(v.id("at").unwrap()));
+        assert!(!v.joins_on(v.id("▁the").unwrap()) && !v.joins_on(v.id("▁").unwrap()));
+        assert!(!v.joins_on(v.id("<0xC3>").unwrap()) && !v.joins_on(v.id("<|endoftext|>").unwrap()));
     }
 
     #[test]
@@ -205,6 +211,10 @@ mod tests {
         // "hat" is three tokens: "▁", "h", "at".
         assert!(!v.has_whole("hat"));
         assert!(!v.has_whole("the hat"));
+        // In any case: Nano writes "the" for a "The" or "THE" it hears, and
+        // "cat" for a "CAt" listed.
+        assert!(v.has_whole("The") && v.has_whole("THE") && v.has_whole("CAt"));
+        assert!(!v.has_whole("Hat"));
     }
 
     #[test]

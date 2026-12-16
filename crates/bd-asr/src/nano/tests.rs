@@ -23,16 +23,21 @@ const RUNAWAY: &str = "<runaway>";
 /// What the engine was asked to decode: the audio's length and the prefix.
 type Calls = Arc<Mutex<Vec<(usize, Vec<u32>)>>>;
 
+/// Whether each decode had the special words.
+type Biased = Arc<Mutex<Vec<bool>>>;
+
 /// Decodes to each of `replies` in turn (all of the text, prefix included);
 /// audio whose first sample is 0.9 is speech, any other isn't.
 struct Script {
     replies: Vec<(&'static str, f32)>,
     calls: Calls,
+    biased: Biased,
 }
 
 impl Engine for Script {
-    fn decode(&mut self, _tokens: &Tokens, audio: &[f32], prefix: &[u32], _trie: Option<&Trie>) -> Result<Decoded, AsrError> {
+    fn decode(&mut self, _tokens: &Tokens, audio: &[f32], prefix: &[u32], trie: Option<&Trie>) -> Result<Decoded, AsrError> {
         self.calls.lock().unwrap().push((audio.len(), prefix.to_vec()));
+        self.biased.lock().unwrap().push(trie.is_some());
         let (text, p_end) = self.replies.remove(0);
         if text == RUNAWAY {
             // ". . . ." to the length limit, after the prefix.
@@ -55,11 +60,16 @@ impl Engine for Script {
 }
 
 fn nano(replies: Vec<(&'static str, f32)>) -> (NanoAsr, Calls) {
+    let (asr, calls, _) = nano_biased(replies);
+    (asr, calls)
+}
+
+fn nano_biased(replies: Vec<(&'static str, f32)>) -> (NanoAsr, Calls, Biased) {
     let vocab = Vocab::parse(&PIECES.iter().enumerate().map(|(i, p)| format!("{i}\t{p}\n")).collect::<String>()).unwrap();
-    let calls = Calls::default();
-    let engine = Script { replies, calls: calls.clone() };
+    let (calls, biased) = (Calls::default(), Biased::default());
+    let engine = Script { replies, calls: calls.clone(), biased: biased.clone() };
     let config = NanoConfig { max_gap: Duration::from_secs(1), max_window: Duration::from_secs(12), longest_window: Duration::from_secs(20), ..NanoConfig::default() };
-    (NanoAsr::with_engine(Box::new(engine), vocab, &config).unwrap(), calls)
+    (NanoAsr::with_engine(Box::new(engine), vocab, &config).unwrap(), calls, biased)
 }
 
 /// `secs` of speech (or of noise).
@@ -219,4 +229,42 @@ fn special_words_need_words_and_a_boost() {
     // Marks alone are reached through the fix-up list, never biased.
     asr.set_hotwords(&["-".into(), "------".into(), "...".into()], 2.0).unwrap();
     assert!(asr.trie.is_none());
+}
+
+/// Decodes `secs` of speech with "river" as a special word, then finishes.
+fn finish_biased(replies: Vec<(&'static str, f32)>, secs: f32) -> (String, Vec<bool>) {
+    let (mut asr, _, biased) = nano_biased(replies);
+    asr.set_hotwords(&["river".into()], 2.0).unwrap();
+    asr.start().unwrap();
+    asr.feed(&speech(secs)).unwrap();
+    let text = asr.finish().unwrap();
+    let biased = biased.lock().unwrap().clone();
+    (text, biased)
+}
+
+#[test]
+fn a_loop_with_special_words_is_typed_as_decoded_without_them() {
+    let looped = "we went to the river , to the river . to the river to the river to the river .";
+    let (text, biased) = finish_biased(vec![(looped, 0.9), ("we went to the river .", 0.9)], 2.0);
+    assert_eq!((text.as_str(), biased.as_slice()), ("we went to the river.", &[true, false][..]));
+    // Cut off at the limit with them, the same.
+    let (text, biased) = finish_biased(vec![(RUNAWAY, 0.0), ("we went to the river .", 0.9)], 2.0);
+    assert_eq!((text.as_str(), biased.as_slice()), ("we went to the river.", &[true, false][..]));
+}
+
+#[test]
+fn repetition_the_model_hears_alone_too_keeps_the_special_words() {
+    // Said three times: both decodes go round as often, so the one with
+    // the special words stands.
+    let (text, biased) = finish_biased(vec![("river , river , river .", 0.9), ("the river , the river , the river .", 0.9)], 2.0);
+    assert_eq!((text.as_str(), biased.as_slice()), ("river, river, river.", &[true, false][..]));
+    // Without special words, nothing is decoded twice.
+    let (mut asr, calls) = nano(vec![("river river river river .", 0.9)]);
+    asr.start().unwrap();
+    asr.feed(&speech(1.0)).unwrap();
+    assert_eq!(asr.finish().unwrap(), "river river river river.");
+    assert_eq!(calls.lock().unwrap().len(), 1);
+    // Nor is a decode with them that doesn't go round.
+    let (text, biased) = finish_biased(vec![("we went to the river , to the river .", 0.9)], 2.0);
+    assert_eq!((text.as_str(), biased.as_slice()), ("we went to the river, to the river.", &[true][..]));
 }

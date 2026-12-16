@@ -4,7 +4,7 @@
 //! Also Nano's own belief that the sentence ends after the last word: the
 //! probability of `.`, `?` or `!` there.
 
-use super::bias::{Piece, State, Trie};
+use super::bias::{State, Trie};
 use super::vocab::Vocab;
 use crate::AsrError;
 
@@ -41,8 +41,8 @@ pub(crate) struct Tokens {
     /// `.`, `?`, `!`: a sentence's end.
     ends: [u32; 3],
     comma: u32,
-    /// Per token: whether it starts a word, and has a letter or digit.
-    pieces: Vec<Piece>,
+    /// Per token: whether it joins on to the word before it.
+    joins: Vec<bool>,
     vocab: usize,
 }
 
@@ -57,7 +57,7 @@ impl Tokens {
             end_of_text: vocab.id("<|endoftext|>")?,
             ends: [vocab.id(".")?, vocab.id("?")?, vocab.id("!")?],
             comma: vocab.id(",")?,
-            pieces: (0..vocab.len() as u32).map(|t| Piece { starts_word: vocab.starts_word(t), letters: vocab.has_letter(t) }).collect(),
+            joins: (0..vocab.len() as u32).map(|t| vocab.joins_on(t)).collect(),
             vocab: vocab.len(),
         })
     }
@@ -152,7 +152,10 @@ pub(crate) fn decode<D: Decoder>(dec: &mut D, tokens: &Tokens, prefix: &[u32], b
     first.extend_from_slice(prefix);
     let (logits, mut cache) = dec.start(&first)?;
     let mut lps = vec![log_softmax(&logits[..n])];
-    let mut live = vec![Hyp { tokens: prefix.to_vec(), p_end: vec![], score: 0.0, bias: State::default() }];
+    // The bias goes on from the prefix: the special words it holds are
+    // said, and earn nothing again.
+    let bias = trie.map(|t| t.after(prefix, |p| tokens.joins.get(p as usize).copied().unwrap_or(false))).unwrap_or_default();
+    let mut live = vec![Hyp { tokens: prefix.to_vec(), p_end: vec![], score: 0.0, bias }];
     let mut finished: Vec<Hyp> = Vec::new();
     loop {
         let mut candidates: Vec<(f32, usize, u32, State)> = Vec::new();
@@ -169,9 +172,9 @@ pub(crate) fn decode<D: Decoder>(dec: &mut D, tokens: &Tokens, prefix: &[u32], b
             for t in options {
                 let (bonus, bias) = match trie {
                     // Ending gives back what an unfinished word earned.
-                    Some(_) if t == tokens.end_of_text => (-Trie::pending(&hyp.bias), State::default()),
-                    Some(trie) => trie.advance(&hyp.bias, t, tokens.pieces[t as usize]),
-                    None => (0.0, hyp.bias),
+                    Some(trie) if t == tokens.end_of_text => (-trie.pending(&hyp.bias), State::default()),
+                    Some(trie) => trie.advance(&hyp.bias, t, tokens.joins[t as usize]),
+                    None => (0.0, hyp.bias.clone()),
                 };
                 candidates.push((hyp.score + lp[t as usize] + bonus, h, t, bias));
             }
@@ -184,6 +187,12 @@ pub(crate) fn decode<D: Decoder>(dec: &mut D, tokens: &Tokens, prefix: &[u32], b
             hyp.p_end.push(tokens.p_end(&lps[h]));
             (hyp.score, hyp.bias) = (score, bias);
             if t == tokens.end_of_text || hyp.tokens.len() - prefix.len() >= MAX_NEW {
+                // Cut off by the limit, it gives back what an unfinished
+                // word earned, as an end does. Its score and bias are for
+                // one more token (`t`) than it holds.
+                if let Some(trie) = trie.filter(|_| t != tokens.end_of_text) {
+                    hyp.score -= trie.pending(&hyp.bias);
+                }
                 finished.push(hyp);
                 if beam == 1 {
                     break;

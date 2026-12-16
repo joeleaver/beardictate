@@ -1,150 +1,38 @@
 use super::*;
 
-/// Tokens with no letter or digit: a bare "▁" (starts a word) and a mark
-/// such as "-" (doesn't).
-const BARE: u32 = 80;
-const MARK: u32 = 8;
-
-fn piece(t: u32, inside: &[u32]) -> Piece {
-    Piece { starts_word: !inside.contains(&t), letters: t != BARE && t != MARK }
+/// Tokens 50 to 59 join on to the word before them ("theval" after
+/// "Kor"); the rest start a word or are marks.
+fn joins(t: u32) -> bool {
+    (50..60).contains(&t)
 }
 
-/// Follows `tokens` from the root (every token starts a word unless
-/// listed in `inside`), summing the score.
-fn walk(trie: &Trie, tokens: &[u32], inside: &[u32]) -> (f32, State) {
-    tokens.iter().fold((0.0, State::default()), |(score, s), &t| {
-        let (d, next) = trie.advance(&s, t, piece(t, inside));
+/// Follows `tokens` from `s`, summing the score.
+fn walk_from(trie: &Trie, s: State, tokens: &[u32]) -> (f32, State) {
+    tokens.iter().fold((0.0, s), |(score, s), &t| {
+        let (d, next) = trie.advance(&s, t, joins(t));
         (score + d, next)
     })
+}
+
+/// Follows `tokens` from the root, summing the score.
+fn walk(trie: &Trie, tokens: &[u32]) -> (f32, State) {
+    walk_from(trie, State::default(), tokens)
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-4
 }
 
 #[test]
 fn a_word_earns_its_bonus_shared_over_its_tokens() {
     let trie = Trie::new(&[vec![1, 2, 3]], 9.0);
-    let (score, s) = walk(&trie, &[1, 2, 3], &[2, 3]);
-    assert!((score - 9.0).abs() < 1e-5 && s.earned == 0.0);
-    let (score, s) = walk(&trie, &[1, 2], &[2]);
-    assert!((score - 6.0).abs() < 1e-5 && (s.earned - 6.0).abs() < 1e-5);
+    let (score, s) = walk(&trie, &[1, 2, 3, 9]);
+    assert!(near(score, 9.0) && s.earned == 0.0 && s.said == [0]);
+    let (score, s) = walk(&trie, &[1, 2]);
+    assert!(near(score, 6.0) && near(s.earned, 6.0));
     // Left before its end: all of it goes back.
-    let (score, _) = walk(&trie, &[1, 2, 7], &[2]);
-    assert!(score.abs() < 1e-5);
-}
-
-#[test]
-fn the_word_just_said_earns_nothing_again() {
-    let trie = Trie::new(&[vec![5]], 4.0);
-    let (score, _) = walk(&trie, &[5, 5, 5], &[]);
-    assert!((score - 4.0).abs() < 1e-5, "{score}");
-    // After another word, it earns again.
-    let (score, _) = walk(&trie, &[5, 9, 5], &[]);
-    assert!((score - 8.0).abs() < 1e-5, "{score}");
-}
-
-#[test]
-fn a_prefix_word_and_a_longer_one_both_earn() {
-    let trie = Trie::new(&[vec![1], vec![1, 2], vec![1]], 4.0);
-    // "1" completes the short word (4) and goes on into the long one,
-    // whose second token earns its half of 4.
-    let (score, s) = walk(&trie, &[1, 2], &[2]);
-    assert!((score - 6.0).abs() < 1e-5 && s.node == 0, "{score}");
-    assert_eq!(trie.candidates(&walk(&trie, &[1], &[]).1).len(), 2);
-}
-
-/// Takes, for 256 steps, whichever of the trie's candidates earns most
-/// (each as a word start, with or without `letters`), with no ordinary
-/// token ever between: how many tokens earned, and the total. A bonus
-/// that could sustain a run would earn to the end.
-fn greedy(trie: &Trie, letters: bool) -> (usize, f32) {
-    let mut s = State::default();
-    let (mut earning, mut total) = (0, 0.0);
-    for _ in 0..256 {
-        let (gain, next) = trie
-            .candidates(&s)
-            .into_iter()
-            .map(|t| trie.advance(&s, t, Piece { starts_word: true, letters }))
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .expect("the trie has words");
-        earning += usize::from(gain > 0.0);
-        (total, s) = (total + gain, next);
-    }
-    (earning, total)
-}
-
-/// No run of special words earns past two words, for `trie`, where one
-/// word's path earns at most `bonus` and is at most `longest` tokens.
-fn holds(trie: &Trie, bonus: f32, longest: usize) {
-    for letters in [true, false] {
-        let (earning, total) = greedy(trie, letters);
-        assert!(earning <= 2 * longest && total <= 2.0 * bonus + 1e-4, "a run: {earning} tokens, {total}");
-    }
-}
-
-#[test]
-fn words_that_share_a_token_cant_take_turns() {
-    // "-" and "------" (one token, then that token again inside the
-    // other), "." and ".com": before the run cap, each started straight
-    // after the other earned again, without end.
-    let trie = Trie::new(&[vec![5], vec![5, 6]], 4.0);
-    // Said: "5" earns, and the next "5" is that word again, which earns
-    // only as the other's start, given back when its "6" doesn't come.
-    let (score, _) = walk(&trie, &[5, 5, 5, 5, 5, 5], &[]);
-    assert!((score - 4.0).abs() < 1e-5, "{score}");
-    holds(&trie, 6.0, 2);
-    holds(&Trie::new(&[vec![5], vec![5, 5, 5, 5, 5, 5]], 4.0), 4.0 + 5.0 * 4.0 / 6.0, 6);
-}
-
-#[test]
-fn two_words_back_to_back_earn_and_a_third_doesnt() {
-    let trie = Trie::new(&[vec![1], vec![2], vec![3]], 4.0);
-    // A first name and a surname both earn.
-    let (score, _) = walk(&trie, &[1, 2], &[]);
-    assert!((score - 8.0).abs() < 1e-5, "{score}");
-    // Two words can't alternate for ever: "1 2 1 2 …" earns for two.
-    let (score, _) = walk(&trie, &[1, 2, 1, 2, 1, 2], &[]);
-    assert!((score - 8.0).abs() < 1e-5, "{score}");
-    let (score, _) = walk(&trie, &[1, 2, 3], &[]);
-    assert!((score - 8.0).abs() < 1e-5, "{score}");
-    // A mark between them isn't a word said, nor is a bare "▁" and a mark.
-    let (score, _) = walk(&trie, &[1, MARK, 2, MARK, 1], &[MARK]);
-    assert!((score - 8.0).abs() < 1e-5, "{score}");
-    let (score, _) = walk(&trie, &[1, BARE, MARK, 2, BARE, MARK, 1], &[MARK]);
-    assert!((score - 8.0).abs() < 1e-5, "{score}");
-    // A word said that starts with a bare "▁" ("▁" "h" "at") ends the run
-    // at its first letter, and lets the same word earn again.
-    let (score, _) = walk(&trie, &[1, 2, BARE, 9, 10, 1, 2], &[9, 10]);
-    assert!((score - 16.0).abs() < 1e-5, "{score}");
-    let (score, _) = walk(&trie, &[1, BARE, 9, 1], &[9]);
-    assert!((score - 8.0).abs() < 1e-5, "{score}");
-    // An ordinary word between them starts a new run.
-    let (score, _) = walk(&trie, &[1, 2, 9, 1, 2], &[]);
-    assert!((score - 16.0).abs() < 1e-5, "{score}");
-    holds(&trie, 4.0, 1);
-    // A word past the cap earns nothing, so left unfinished it gives
-    // nothing back.
-    let trie = Trie::new(&[vec![1], vec![2], vec![3, 4]], 4.0);
-    let (score, s) = walk(&trie, &[1, 2, 3], &[]);
-    assert!((score - 8.0).abs() < 1e-5 && s.earned == 0.0, "{score}");
-}
-
-#[test]
-fn a_path_left_with_nothing_said_counts_for_nothing() {
-    // "Kwame" is "▁" "K" "wame". "Ysolde ▁ - Thrane": the "▁" starts
-    // Kwame's path, "-" leaves it, and Thrane is still only the second
-    // word, so it earns.
-    let trie = Trie::new(&[vec![1], vec![2], vec![BARE, 11, 12]], 6.0);
-    let (score, _) = walk(&trie, &[1, BARE, MARK, 2], &[MARK, 11, 12]);
-    assert!((score - 12.0).abs() < 1e-5, "{score}");
-    // Left at a letter ("▁" "h"), it was a word said: the run starts again.
-    let (score, _) = walk(&trie, &[1, 2, BARE, 9, 1, 2], &[9, 11, 12]);
-    assert!((score - 24.0).abs() < 1e-5, "{score}");
-    // Said in full, Kwame is a third word in a row, and earns nothing.
-    let (score, _) = walk(&trie, &[1, 2, BARE, 11, 12], &[11, 12]);
-    assert!((score - 12.0).abs() < 1e-5, "{score}");
-    // Left after a letter ("▁" "K", then "Ysolde"), the bonus put it there:
-    // it counts as a word in the run, and the next word earns nothing.
-    let (score, _) = walk(&trie, &[1, BARE, 11, 2], &[11, 12]);
-    assert!((score - 6.0).abs() < 1e-5, "{score}");
-    holds(&trie, 6.0, 3);
+    let (score, _) = walk(&trie, &[1, 2, 7]);
+    assert!(near(score, 0.0));
 }
 
 #[test]
@@ -153,77 +41,210 @@ fn the_same_word_over_and_over_earns_once() {
     for word in [vec![5], vec![5, 6, 7]] {
         let trie = Trie::new(std::slice::from_ref(&word), 6.0);
         let said: Vec<u32> = word.iter().copied().cycle().take(word.len() * 5).collect();
-        let (score, _) = walk(&trie, &said, &word[1..]);
-        assert!((score - 6.0).abs() < 1e-5, "{word:?}: {score}");
-        holds(&trie, 6.0, word.len());
+        let (score, _) = walk(&trie, &said);
+        assert!(near(score, 6.0), "{word:?}: {score}");
     }
 }
 
 #[test]
-fn prefix_sharing_words_stop_earning() {
+fn a_special_word_and_an_ordinary_one_taking_turns_earn_once() {
+    // "Gud morning Gud morning …" and "Claude a Claude a …": in 0.1.28 the
+    // ordinary word between them ended the run of special words, so each
+    // round earned again and the decode typed it dozens of times.
+    let trie = Trie::new(&[vec![1, 2]], 6.0);
+    for ordinary in [&[9][..], &[9, 10], &[9, 10, 11, 12]] {
+        let round: Vec<u32> = [1, 2].iter().chain(ordinary).copied().collect();
+        let said: Vec<u32> = round.iter().copied().cycle().take(round.len() * 20).collect();
+        let (score, _) = walk(&trie, &said);
+        assert!(near(score, 6.0), "{ordinary:?}: {score}");
+    }
+}
+
+#[test]
+fn words_taking_turns_earn_once_each() {
+    // "Ysolde Thrane Ysolde Thrane …", with or without a word between.
+    let trie = Trie::new(&[vec![1], vec![2, 3], vec![4]], 6.0);
+    let (score, _) = walk(&trie, &[1, 2, 3, 1, 2, 3, 1, 2, 3]);
+    assert!(near(score, 12.0), "{score}");
+    let (score, _) = walk(&trie, &[1, 9, 2, 3, 9, 1, 9, 2, 3, 9, 4, 1, 4]);
+    assert!(near(score, 18.0), "{score}");
+}
+
+#[test]
+fn every_word_listed_earns_wherever_it_falls() {
+    // A first name and a surname both earn, and a third straight after
+    // (in 0.1.28 the third earned nothing). An ordinary word that starts
+    // like a special one ("Kate", with "Kwame" listed) changes nothing.
+    let trie = Trie::new(&[vec![1], vec![2], vec![3], vec![20, 21]], 4.0);
+    let (score, _) = walk(&trie, &[1, 2, 3]);
+    assert!(near(score, 12.0), "{score}");
+    let (score, _) = walk(&trie, &[20, 22, 1, 2, 3]);
+    assert!(near(score, 12.0), "{score}");
+}
+
+#[test]
+fn a_prefix_word_and_a_longer_one_both_earn() {
+    let trie = Trie::new(&[vec![1], vec![1, 2], vec![1]], 4.0);
+    // "1" completes the short word (4) and goes on into the long one,
+    // whose second token earns its half of 4.
+    let (score, s) = walk(&trie, &[1, 2, 9]);
+    assert!(near(score, 6.0) && s.node == 0 && s.said == [0, 1], "{score}");
+    assert_eq!(trie.candidates(&walk(&trie, &[1]).1).len(), 2);
+}
+
+#[test]
+fn prefix_sharing_words_earn_once_each() {
     // "Port", "Port Varrow", "Port Varrow Hall" and "Varrow": one path
-    // earns each word it completes along the way (6 + 3 + 2), and then
-    // one more word may follow it (6), and that's all.
+    // earns each word it completes along the way (6 + 3 + 2), "Varrow"
+    // earns as itself (6), and nothing earns again.
     let trie = Trie::new(&[vec![1], vec![1, 2], vec![1, 2, 3], vec![2]], 6.0);
-    let (score, _) = walk(&trie, &[1, 2, 3], &[2, 3]);
-    assert!((score - 11.0).abs() < 1e-5, "{score}");
-    let (score, _) = walk(&trie, &[1, 2, 3, 2, 1, 2, 3], &[]);
-    assert!((score - 17.0).abs() < 1e-5, "{score}");
-    holds(&trie, 11.0, 3);
+    let (score, _) = walk(&trie, &[1, 2, 3]);
+    assert!(near(score, 11.0), "{score}");
+    let (score, _) = walk(&trie, &[1, 2, 3, 2, 1, 2, 3, 9, 1, 2, 3, 2]);
+    assert!(near(score, 17.0), "{score}");
+}
+
+#[test]
+fn a_word_said_earns_again_only_as_a_longer_ones_start() {
+    // "Port" and "Port Varrow": "Port Port" earns once; the second "Port"
+    // earns only as the longer word's start, given back unless "Varrow"
+    // follows it.
+    let trie = Trie::new(&[vec![1], vec![1, 2, 3]], 6.0);
+    let (score, s) = walk(&trie, &[1, 1]);
+    assert!(near(score, 8.0) && near(s.earned, 2.0), "{score}");
+    let (score, _) = walk(&trie, &[1, 1, 9]);
+    assert!(near(score, 6.0), "{score}");
+    // Said, "Port Varrow" earns its bonus over its three tokens.
+    let (score, _) = walk(&trie, &[1, 1, 2, 3]);
+    assert!(near(score, 12.0), "{score}");
+    // ".com .com": the second passes through ".", already said, and earns
+    // nothing.
+    let trie = Trie::new(&[vec![1], vec![1, 2]], 6.0);
+    let (score, _) = walk(&trie, &[1, 2, 1, 2, 1, 2]);
+    assert!(near(score, 9.0), "{score}");
+    // The shorter word is two tokens and the longer one parts from it
+    // before its end: "5 6" then "5 6" banks nothing.
+    let trie = Trie::new(&[vec![5, 6], vec![5, 7]], 6.0);
+    let (score, _) = walk(&trie, &[5, 6, 5, 6, 5, 6]);
+    assert!(near(score, 6.0), "{score}");
+}
+
+#[test]
+fn the_prefix_counts_words_said() {
+    let trie = Trie::new(&[vec![1, 2], vec![4]], 6.0);
+    // The prefix said the first word: the decode after it earns nothing
+    // for it again, with an ordinary word between or not, but the other
+    // word still earns.
+    let s = trie.after(&[8, 1, 2, 9], joins);
+    assert_eq!(s, State { node: 0, earned: 0.0, said: vec![0], done: None });
+    let (score, _) = walk_from(&trie, s.clone(), &[1, 2, 9, 1, 2, 9, 1, 2]);
+    assert!(near(score, 0.0), "{score}");
+    let (score, _) = walk_from(&trie, s, &[1, 2, 4, 4]);
+    assert!(near(score, 6.0), "{score}");
+    // A prefix that ends partway into a word isn't that word said, and
+    // owes nothing: its tokens were never scored. The decode earns the
+    // rest of it.
+    let s = trie.after(&[8, 1], joins);
+    assert_eq!((s.earned, s.said.len()), (0.0, 0));
+    let (score, _) = walk_from(&trie, s.clone(), &[2]);
+    assert!(near(score, 3.0), "{score}");
+    let (score, _) = walk_from(&trie, s, &[9]);
+    assert!(near(score, 0.0), "{score}");
+    // A prefix that ends on a word's last token: whether it was said waits
+    // on the decode's first token, and costs nothing either way. Said, it
+    // earns nothing again; joined on to, it was never said and earns later.
+    let s = trie.after(&[8, 1, 2], joins);
+    assert_eq!((s.earned, s.done), (0.0, Some(0)));
+    let (score, said) = walk_from(&trie, s.clone(), &[9, 1, 2, 9]);
+    assert!(near(score, 0.0) && said.said == [0], "{score} {said:?}");
+    let (score, joined) = walk_from(&trie, s, &[50, 9]);
+    assert!(near(score, 0.0) && joined.said.is_empty(), "{score} {joined:?}");
+    let (score, _) = walk_from(&trie, joined, &[1, 2, 9]);
+    assert!(near(score, 6.0), "{score}");
+}
+
+#[test]
+fn no_sequence_earns_more_than_each_word_once() {
+    // Random lists and random token sequences that favour the trie's own
+    // tokens: whatever is said, in whatever order, what's banked (all
+    // earned but what's pending on an unfinished path) is never more than
+    // each word said, once.
+    let mut x: u64 = 0x2545_f491_4f6c_dd1d;
+    let mut next = |n: u64| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x % n
+    };
+    for _ in 0..300 {
+        let words: Vec<Vec<u32>> = (0..1 + next(5)).map(|_| (0..1 + next(4)).map(|_| 1 + next(6) as u32).collect()).collect();
+        let distinct = {
+            let mut d = words.clone();
+            d.sort();
+            d.dedup();
+            d.len()
+        };
+        let trie = Trie::new(&words, 5.0);
+        let (mut total, mut s) = (0.0, State::default());
+        for _ in 0..400 {
+            let options = trie.candidates(&s);
+            let t = if next(4) == 0 || options.is_empty() { 1 + next(8) as u32 } else { options[next(options.len() as u64) as usize] };
+            let t = if next(5) == 0 { 50 + next(3) as u32 } else { t };
+            let (d, n) = trie.advance(&s, t, joins(t));
+            total += d;
+            s = n;
+            let banked = total - trie.pending(&s);
+            let said = s.said.len() + usize::from(s.done.is_some());
+            assert!(banked <= 5.0 * said as f32 + 1e-3, "{words:?}: {banked} for {:?} {:?}", s.said, s.done);
+        }
+        assert!(s.said.len() + usize::from(s.done.is_some()) <= distinct);
+    }
+}
+
+#[test]
+fn a_word_is_said_only_where_it_ends() {
+    // "Kor" is 1 2. Written "Kor" "theval", it went on as a longer word,
+    // not listed: what it earned goes back, and it isn't said, so a "Kor"
+    // later earns.
+    let trie = Trie::new(&[vec![1, 2]], 6.0);
+    let (score, s) = walk(&trie, &[1, 2, 50]);
+    assert!(near(score, 0.0) && s.said.is_empty(), "{score}");
+    let (score, _) = walk(&trie, &[1, 2, 50, 9, 1, 2, 9]);
+    assert!(near(score, 6.0), "{score}");
+    // Followed by a new word or a mark (not joining), it's said; at the
+    // end of the text it keeps its bonus.
+    let (score, s) = walk(&trie, &[1, 2, 9]);
+    assert!(near(score, 6.0) && s.said == [0], "{score}");
+    let (score, s) = walk(&trie, &[1, 2]);
+    assert!(near(score - trie.pending(&s), 6.0), "{score}");
+    // Many times over, a word it goes on into earns nothing:
+    // "Kortheval Kortheval …".
+    let said: Vec<u32> = [1, 2, 50, 51].iter().copied().cycle().take(80).collect();
+    let (score, s) = walk(&trie, &said);
+    assert!(near(score - trie.pending(&s), 0.0), "{score}");
+    // A longer word listed that it goes on into earns as itself.
+    let trie = Trie::new(&[vec![1, 2], vec![1, 2, 50]], 6.0);
+    let (score, s) = walk(&trie, &[1, 2, 50, 9]);
+    assert!(near(score, 6.0) && s.said == [1], "{score}");
+}
+
+#[test]
+fn a_word_banks_its_bonus_and_no_more() {
+    // "1 2" and "1 3 4 5 6": the long word's first token earns at the
+    // short one's rate, so its path earns past its bonus; completed, it
+    // banks the bonus. Then the short one earns its own.
+    let trie = Trie::new(&[vec![1, 2], vec![1, 3, 4, 5, 6]], 5.0);
+    let (score, _) = walk(&trie, &[1, 3, 4, 5]);
+    assert!(near(score, 5.5), "{score}");
+    let (score, _) = walk(&trie, &[1, 3, 4, 5, 6, 1, 2]);
+    assert!(near(score, 10.0), "{score}");
 }
 
 #[test]
 fn many_words_fit() {
-    // More words than a 64-bit mask could hold.
     let words: Vec<Vec<u32>> = (0..200).map(|w| vec![1000 + w, 7]).collect();
     let trie = Trie::new(&words, 2.0);
-    let (score, _) = walk(&trie, &[1150, 7], &[7]);
-    assert!((score - 2.0).abs() < 1e-5);
+    let (score, _) = walk(&trie, &[1150, 7]);
+    assert!(near(score, 2.0));
     assert_eq!(trie.candidates(&State::default()).len(), 200);
-}
-
-#[test]
-fn a_word_of_byte_pieces_said_isnt_ended_by_what_joins_it() {
-    // "鑫" is "▁" and three byte pieces, none of them a letter. "s" joined
-    // on to it is still that word, not another said: "鑫s鑫s…" earns once.
-    let (b1, b2, b3, s) = (40, 41, 42, 9);
-    let trie = Trie::new(&[vec![BARE, b1, b2, b3]], 6.0);
-    let piece = |t: u32| Piece { starts_word: t == BARE, letters: t == s };
-    let said: Vec<u32> = [BARE, b1, b2, b3, s].iter().copied().cycle().take(40).collect();
-    let score = said.iter().fold((0.0, State::default()), |(score, st), &t| {
-        let (d, next) = trie.advance(&st, t, piece(t));
-        (score + d, next)
-    });
-    assert!((score.0 - 6.0).abs() < 1e-5, "{}", score.0);
-    // A word said after it ends the run as ever.
-    let (score, _) = walk(&trie, &[BARE, b1, b2, b3, 9, BARE, b1, b2, b3], &[b1, b2, b3]);
-    assert!((score - 12.0).abs() < 1e-5, "{score}");
-}
-
-#[test]
-fn the_word_just_said_earns_nothing_again_through_a_longer_one() {
-    // "Port" and "Port Varrow": "Port Port" earns once; the second "Port"
-    // earns only if "Varrow" follows it.
-    let trie = Trie::new(&[vec![1], vec![1, 2, 3]], 6.0);
-    let (score, s) = walk(&trie, &[1, 1], &[]);
-    assert!((score - 8.0).abs() < 1e-5 && (s.earned - 2.0).abs() < 1e-5, "{score}");
-    let (score, _) = walk(&trie, &[1, 1, 9], &[]);
-    assert!((score - 6.0).abs() < 1e-5, "{score}");
-    // Said, "Port Varrow" earns its bonus over its three tokens.
-    let (score, _) = walk(&trie, &[1, 1, 2, 3], &[3]);
-    assert!((score - 12.0).abs() < 1e-5, "{score}");
-    holds(&trie, 10.0, 3);
-    // ".com" is "." then "com". ".com .com": the second passes through
-    // ".", a different word, which earns, but its "com" doesn't.
-    let trie = Trie::new(&[vec![1], vec![1, 2]], 6.0);
-    let (score, _) = walk(&trie, &[1, 2, 1, 2], &[2]);
-    assert!((score - 15.0).abs() < 1e-5, "{score}");
-    let (score, _) = walk(&trie, &[1, 2, 1, 2, 1, 2], &[2]);
-    assert!((score - 15.0).abs() < 1e-5, "{score}");
-    // The same where the shorter word is two tokens and the longer one
-    // parts from it before its end: "5 6" then "5 6" banks nothing.
-    let trie = Trie::new(&[vec![5, 6], vec![5, 7]], 6.0);
-    let (score, _) = walk(&trie, &[5, 6, 5, 6], &[6, 7]);
-    assert!((score - 6.0).abs() < 1e-5, "{score}");
-    holds(&trie, 6.0, 2);
 }

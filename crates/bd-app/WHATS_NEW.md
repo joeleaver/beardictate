@@ -5,6 +5,12 @@ Shown once in the app, at the first start of a new version (see
 `- ` lines, newest first; write them for the people using the app, not for
 us. `site/publish.sh add` refuses a version with no section here.
 
+## 0.1.29
+
+- Nano no longer repeats a special word over and over. Before, a special word that is also an everyday word could be typed again and again in place of what you said.
+- A special word that is an everyday word Nano already knows, like "mid", is no longer pushed in where you didn't say it; it still comes out spelled the way you listed it when you do.
+- If Nano still gets stuck repeating itself with your special words, it now types what you said without them instead of the repeats.
+
 ## 0.1.28
 
 - Nano now works with special words that are just punctuation, such as a dash. Before, a list with some of these could make Nano type nothing at all.
