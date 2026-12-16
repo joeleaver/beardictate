@@ -18,4 +18,5 @@ bd file /tmp/names/n*.wav --cleanup off --words eval/vocab/words.txt     # hotwo
 2026-10-14, 22 names: greedy 4 right; hotwords at 2.0 about 10, at 2.5
 12 (but "whispered" became "whisper"), at 3.0 15 (more such damage);
 hotwords plus the fix-up list 22. Hotwords also capitalize a few ordinary
-words that start like a name ("Fog", "Twins"). Default boost: 2.0.
+words that start like a name ("Fog", "Twins"). Default boost: 2.0 (2.5 since 0.1.30, which also
+scales Nano's bonus with the word's length: docs/research/2026-12-nano-dots.md).

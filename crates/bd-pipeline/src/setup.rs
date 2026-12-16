@@ -269,7 +269,7 @@ fn required(store: &Store, id: &str) -> Result<&'static ModelEntry> {
 /// changing ordinary words, and took Nemotron from 8 to 13. 2.5 since
 /// 0.1.30: on the vocab bench (88 names) Nano finds 80 at 2.5 against 74 at
 /// 2, Nemotron 42 against 38, and neither changes a word of 48 ordinary
-/// sentences with 20 short made-up names listed, at 2.5 or at 3
+/// clips (16 sentences, three voices) with 20 short made-up names listed, at 2.5 or at 3
 /// (docs/research/2026-12-nano-dots.md, "0.1.30").
 pub const DEFAULT_HOTWORD_BOOST: f32 = 2.5;
 

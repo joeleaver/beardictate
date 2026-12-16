@@ -183,7 +183,7 @@ fn special_words_said_nowhere_stay_out_of_a_held_sentence() {
     }
 }
 
-/// Short made-up names, two or three tokens each, some sounding like
+/// Short made-up names, two to four tokens each, some sounding like
 /// ordinary words (`eval/insertions/names.words`). Up to 0.1.29 every
 /// special word earned the same bonus whatever its length, so at 2.5 "Fenn"
 /// (two tokens) was typed over "fan", and at 3 these sentences came out

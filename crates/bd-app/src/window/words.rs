@@ -11,7 +11,7 @@ use crate::ui::{Shared, change};
 /// The recommended stretch of the boost slider, and its top. Below the
 /// range names are missed (Nano finds 68 of the vocab bench's 88 at 1.5,
 /// 74 at 2, 80 from 2.5); above it ordinary words start turning into them
-/// (Nano, from 3.5, on 48 ordinary sentences with 20 short made-up names
+/// (Nano, from 3.5, on 48 ordinary clips with 20 short made-up names
 /// listed; none at 3, with Nemotron neither). Measured in
 /// docs/research/2026-12-nano-dots.md ("0.1.30").
 const BOOST_MAX: f64 = 5.0;
