@@ -131,6 +131,45 @@ impl Vocab {
     }
 }
 
+/// The spelling of a special word to bias Nano towards: as listed, but
+/// with each word written in capitals ("FENN", made up; "LEFT OFF" as
+/// "Left Off") capitalized instead. Biased in capitals, such a word pushed
+/// the decoder into writing capitals, and it went on in them, misspelling
+/// every word after it: "He parked PARRO HALDER MAVIN THE OLD FENN MORNA."
+/// for "He parked the car behind the old barn." at boost 3, with 20 made-up
+/// names in capitals (2026-12-16; a tester's clip and list did the same).
+/// The vocabulary's own replacement matches the special word in any case,
+/// so the listed capitals are still what's typed. A single capital ("A",
+/// "I") and a word with any small letter ("iPhone") are kept as written.
+pub(crate) fn biased_form(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut word = String::new();
+    let flush = |word: &mut String, out: &mut String| {
+        let letters = word.chars().filter(|c| c.is_alphabetic()).count();
+        if letters > 1 && !word.chars().any(char::is_lowercase) {
+            // Up to and with the first letter as written, the rest in small
+            // letters as one string, as the vocabulary lowercases it (a
+            // Greek final sigma comes out as "ς").
+            let first = word.char_indices().find(|(_, c)| c.is_alphabetic()).map_or(0, |(i, c)| i + c.len_utf8());
+            out.push_str(&word[..first]);
+            out.push_str(&word[first..].to_lowercase());
+        } else {
+            out.push_str(word);
+        }
+        word.clear();
+    };
+    for c in text.chars() {
+        if c.is_whitespace() {
+            flush(&mut word, &mut out);
+            out.push(c);
+        } else {
+            word.push(c);
+        }
+    }
+    flush(&mut word, &mut out);
+    out
+}
+
 /// `word` as written, in lower case, capitalized and in capitals.
 fn cases(word: &str) -> [String; 4] {
     let lower = word.to_lowercase();
@@ -215,6 +254,22 @@ mod tests {
         // "cat" for a "CAt" listed.
         assert!(v.has_whole("The") && v.has_whole("THE") && v.has_whole("CAt"));
         assert!(!v.has_whole("Hat"));
+    }
+
+    #[test]
+    fn words_in_capitals_are_biased_capitalized() {
+        assert_eq!(biased_form("FENN"), "Fenn");
+        assert_eq!(biased_form("LEFT OFF HERE"), "Left Off Here");
+        assert_eq!(biased_form("--KEPT"), "--Kept");
+        assert_eq!(biased_form("R2D2"), "R2d2");
+        // Kept as written: one capital, a word with a small letter, no letters.
+        assert_eq!(biased_form("A"), "A");
+        assert_eq!(biased_form("Plan B"), "Plan B");
+        assert_eq!(biased_form("iPhone"), "iPhone");
+        assert_eq!(biased_form("Ysolde"), "Ysolde");
+        assert_eq!(biased_form("====="), "=====");
+        assert_eq!(biased_form("ÉCOLE"), "École");
+        assert_eq!(biased_form("ΟΔΟΣ"), "Οδος");
     }
 
     #[test]
