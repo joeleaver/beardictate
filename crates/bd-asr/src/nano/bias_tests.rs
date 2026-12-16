@@ -150,6 +150,17 @@ fn the_prefix_counts_words_said() {
     assert!(near(score, 3.0), "{score}");
     let (score, _) = walk_from(&trie, s, &[9]);
     assert!(near(score, 0.0), "{score}");
+    // A prefix that ends on a word's last token: whether it was said waits
+    // on the decode's first token, and costs nothing either way. Said, it
+    // earns nothing again; joined on to, it was never said and earns later.
+    let s = trie.after(&[8, 1, 2], joins);
+    assert_eq!((s.earned, s.done), (0.0, Some(0)));
+    let (score, said) = walk_from(&trie, s.clone(), &[9, 1, 2, 9]);
+    assert!(near(score, 0.0) && said.said == [0], "{score} {said:?}");
+    let (score, joined) = walk_from(&trie, s, &[50, 9]);
+    assert!(near(score, 0.0) && joined.said.is_empty(), "{score} {joined:?}");
+    let (score, _) = walk_from(&trie, joined, &[1, 2, 9]);
+    assert!(near(score, 6.0), "{score}");
 }
 
 #[test]
