@@ -32,10 +32,11 @@ limit, so it was typed. Details: the "0.1.29" section at the end of
 - **To check after release:** the tester's sessions on 0.1.29: no repeated
   special words, and how often the warning "Nano's decode went round in a
   loop with the special words" appears (it should be rare).
-- **Open:** at boosts above 2.5 a decode can still put several different
-  special words in place of what was said, at most once each. A word's
-  bonus is the same whatever its length (boost × 7); scaling it is a
-  separate tuning question.
+- **Closed in 0.1.30:** at boosts above 2.5 a decode could still put
+  several different special words in place of what was said, at most once
+  each, because a word's bonus was the same whatever its length (boost ×
+  7). Now 2 × boost per token, counting at most four; the band is 2–3 and
+  the default 2.5 (the "0.1.30" section of the research doc).
 
 ## Start here (2026-12-15: 0.1.28 published for Windows and Linux, site v32)
 

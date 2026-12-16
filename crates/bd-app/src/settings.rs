@@ -228,7 +228,7 @@ impl Default for Settings {
             close_continued_speech: false,
             punctuation: Punctuation::Inside,
             spelling: Spelling::American,
-            hotword_boost: 2.0,
+            hotword_boost: bd_pipeline::setup::DEFAULT_HOTWORD_BOOST,
             microphone: String::new(),
             keep_mic_open: false,
             destination: Destination::App,

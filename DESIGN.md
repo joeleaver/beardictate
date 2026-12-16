@@ -98,7 +98,10 @@ makes a 1–3 s cleanup tolerable during narration.
   far, not only the sentence) counted, so no repetition of any shape
   pays, whatever the list is. A word earns only where it ends as written:
   a token that joins on to it ("Mid" going on to "Midnight") takes the
-  bonus back. A decode with special words that still
+  bonus back. A word's bonus grows with its tokens: 2 × the slider's
+  boost per token, counting at most four, so a short name can't win over
+  a word the model was sure of on a token or two (0.1.30; before, every
+  word got 7 × boost). A decode with special words that still
   goes round in a loop (a short unit of its words three or more times,
   over at least half of them, or cut off at the limit) is decoded again
   without them, and that one is typed if it goes round less (0.1.26–0.1.28
