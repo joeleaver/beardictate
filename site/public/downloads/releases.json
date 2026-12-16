@@ -23,33 +23,33 @@
   "builds": [
     {
       "platform": "linux",
-      "version": "0.1.29",
+      "version": "0.1.30",
       "kind": "Archive",
-      "file": "beardictate-0.1.29-linux-x86_64.tar.gz",
-      "size": 44178332,
-      "sha256": "a8df0601434c55a03ac652050312873d9cbc2244002103944590cc7f3597489b",
+      "file": "beardictate-0.1.30-linux-x86_64.tar.gz",
+      "size": 44176695,
+      "sha256": "bcabed029def4c3dcece719acc3f02e0f2ed73497fdb8bfd09f4e1790b73476d",
       "date": "2026-12-16",
-      "signature": "8656ffeaa8a615f8060cc886b676d2447eb204c8857a16e17ccefb4db8d80ec4b5d3efc0fbf80f8088dd388c5f71419fbb1de6d3a813fe7a980ae788790bdf00"
+      "signature": "ac03fce5fb8af3515753b7706a67cea7b2cd63f8fb02d1ac5614758930c6ee62653ad3a6948060acbfef5c1ae8404809699cf975f2bcbf25c518f1371de7ad02"
     },
     {
       "platform": "windows",
-      "version": "0.1.29",
+      "version": "0.1.30",
       "kind": "Installer",
-      "file": "beardictate-0.1.29-windows-x64-setup.exe",
-      "size": 28103062,
-      "sha256": "b57e016b9c52d280fb27121969aee1a480d2d064ce465c71d7a0a5fd672ebb26",
+      "file": "beardictate-0.1.30-windows-x64-setup.exe",
+      "size": 28099879,
+      "sha256": "76988a8447a694018d5be0fb2ddc09933020b1e67d4e0a157fcdf8bb14d274f1",
       "date": "2026-12-16",
-      "signature": "22f754273b562e84a59b04a46e5b7f7ddaecfda64c82e7aca824affa86e30ed34faf65eb7c75957cce2c73f68771d802cb847394b7beffd83683dc7d2f107100"
+      "signature": "fc7a42d7905707a9fd9d06be98f0b61d87f986dcab87c12555742b010b6270dcb73932476f11ae721de80c51b10b1f139cce42de6fa5f220b6e3da202e69340a"
     },
     {
       "platform": "windows",
-      "version": "0.1.29",
+      "version": "0.1.30",
       "kind": "Portable zip",
-      "file": "beardictate-0.1.29-windows-x64.zip",
-      "size": 47979333,
-      "sha256": "2099f06bb866015bd8bba1fc04e5212c91031b85cd39f24379600a7613bea4a2",
+      "file": "beardictate-0.1.30-windows-x64.zip",
+      "size": 47984410,
+      "sha256": "d44a9452da29bfcdbc6296841154a827f8d69b10b132c6eeba20a6538bd7742e",
       "date": "2026-12-16",
-      "signature": "fb98b6f49301b422f37622e5f33d9f125c4bc306849486e8505a50e161e18fc861c0a26d4c75198f54bfe6dd90f97000f8f5d72c93a7f0c271a28ff51711760b"
+      "signature": "8a04aaec59febbbe85335f981f51ffbaa9d62e9c12915935a387b487c8d86b4be958ef58d2067262dc3f6c05dfec548b47a9957f1dfa1aa4eb75385e81373409"
     }
   ]
 }

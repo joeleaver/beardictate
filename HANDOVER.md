@@ -1,8 +1,35 @@
 # beardictate — handover
 
-Last updated: 2026-12-15 (0.1.29 published for Windows and Linux, site v33). Read this, then
+Last updated: 2026-12-15 (0.1.30 published for Windows and Linux, site v34). Read this, then
 [DESIGN.md](DESIGN.md), which is canonical for *what* we're building. This
 file is *where things stand*.
+
+## Start here (2026-12-15: 0.1.30 published for Windows and Linux, site v34)
+
+**0.1.30 is published** (2026-12-15, site v34, from main `3587cb1`, PR #33;
+0.1.29 pruned on both). A Nano special word's bonus now grows with its
+tokens: 2 × boost per token, counting at most four (was 7 × boost for any
+word), so a short name can't win over an ordinary word on a token or two.
+The slider's recommended band is 2–3 (was 1.5–2.5) and new installs start
+at 2.5 (was 2; saved settings keep theirs). Name recall on the vocab bench:
+74/88 at 2 (73), 80 at 2.5 (78). Of 48 ordinary clips with 20 short
+made-up names listed (`eval/insertions/`), none changed up to 3 (0.1.29:
+21 at 3); Nemotron none at 2–3 either. A Windows tester's clip that 0.1.29
+got wrong at 2.5 is right up to 3.5. Every candidate rule and its numbers:
+the "0.1.30" section of
+[docs/research/2026-12-nano-dots.md](docs/research/2026-12-nano-dots.md).
+
+- **Smoke test** on NICO-TOP from the installed build: Nemotron with Bear
+  on `paused.wav --realtime --no-dialog`, and Nano with and without Bear,
+  gave the full text; warm-up fingerprint as for 0.1.27. With the made-up
+  common-words list (`kit-0.1.30\smoke\common.words`) Nano at 2.0, 2.5 and
+  4.0 typed the "Good morning" clip (as "Gud", the list's fix-up) and the
+  held pair right; 0.1.29 strung names in at 4.0. With the 20 short
+  made-up names (`names.words`), Nano at 2.5 and 3.0 and Nemotron at 2.5
+  typed the three false-insertion clips unchanged. Uninstalled cleanly.
+  Linux built with `scripts/package-linux.sh`; not run as the app here.
+- **To check after release:** the tester's sessions on 0.1.30 (their
+  setting is 2.5): no special words in place of ordinary ones.
 
 ## Start here (2026-12-15: 0.1.29 published for Windows and Linux, site v33)
 
