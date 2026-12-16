@@ -1,10 +1,29 @@
 # beardictate — handover
 
-Last updated: 2026-12-15 (0.1.30 published for Windows and Linux, site v34). Read this, then
+Last updated: 2026-12-16 (0.1.31 published for Windows and Linux, site v35). Read this, then
 [DESIGN.md](DESIGN.md), which is canonical for *what* we're building. This
 file is *where things stand*.
 
-## Start here (2026-12-15: 0.1.30 published for Windows and Linux, site v34)
+## Start here (2026-12-16: 0.1.31 published for Windows and Linux, site v35)
+
+**0.1.31 is published** (2026-12-16, site v35, from main `abc10e7`, PR #34;
+0.1.30 pruned on both). A Nano special word written in capitals is biased
+capitalized ("FENN" as "Fenn"); the vocabulary's replacement still types
+the listed capitals. Biased in capitals, it pushed the decoder into writing
+capitals, misspelling the rest of the sentence: a Windows tester's clip was
+right at 2.5 and garbled at 3 on 0.1.30, and 20 made-up names in capitals
+garbled the false-insertion clips at 3. Details: the "0.1.31" section of
+[docs/research/2026-12-nano-dots.md](docs/research/2026-12-nano-dots.md).
+
+- **Smoke test** on NICO-TOP from the installed build: as for 0.1.30 (all
+  right), plus the 20 made-up names in capitals (`kit-0.1.31\smoke\caps.words`):
+  Nano at 2.5 and 3.0 typed the three false-insertion clips unchanged.
+  Uninstalled cleanly. Linux built with `scripts/package-linux.sh`; not run
+  as the app here.
+- **To check after release:** the tester's sessions on 0.1.31 at boosts up
+  to 3: no sentence in capitals, no special words in place of ordinary ones.
+
+## Earlier: 0.1.30 (2026-12-15, site v34)
 
 **0.1.30 is published** (2026-12-15, site v34, from main `3587cb1`, PR #33;
 0.1.29 pruned on both). A Nano special word's bonus now grows with its
