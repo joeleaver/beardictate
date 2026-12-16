@@ -71,8 +71,8 @@ pub struct DictateArgs {
     pub hotwords: Option<PathBuf>,
     /// How strongly the ASR listens for --words (score per matching token).
     /// 0 keeps only the fix-up list. Higher finds more names but starts
-    /// changing ordinary words (2.5 turned "whispered" into "whisper").
-    #[arg(long, default_value_t = 2.0)]
+    /// changing ordinary words (the app recommends 2 to 3).
+    #[arg(long, default_value_t = bd_pipeline::setup::DEFAULT_HOTWORD_BOOST)]
     pub hotword_boost: f32,
     /// Report each segment's transcript and timings on stderr.
     #[arg(short, long)]

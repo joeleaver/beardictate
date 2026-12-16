@@ -7,6 +7,15 @@
 //! path left before its word is complete gives back what it earned; a word
 //! completed keeps it.
 //!
+//! **A word's bonus grows with its tokens**, up to a cap ([`Trie::new`]
+//! takes it as a function of the word's length; [`super::NanoConfig`] sets
+//! it). Each token is one step where the model is pushed off what it
+//! heard, so each step's push is bounded: a short name can't take the
+//! whole bonus on a token or two and beat an ordinary word the model was
+//! sure of. Up to 0.1.29 every word earned the same (boost × 7), so at the
+//! top of the slider's band a two-token name typed over a word that sounded
+//! nothing like it (made up: "Fenn" for "fan" in "turn the fan off").
+//!
 //! **Each special word earns once per decode.** A word completed is said,
 //! and a word said earns nothing again in that decode, the words already
 //! held in the decode's prefix counted too ([`Trie::after`]). So the most a
@@ -54,8 +63,8 @@ pub(crate) struct Trie {
     nodes: Vec<Node>,
     /// Each word's bonus per token: its bonus over its length.
     per_token: Vec<f32>,
-    /// A word's bonus: the most one word completed banks.
-    bonus: f32,
+    /// Each word's bonus: the most it banks when completed.
+    bonus: Vec<f32>,
 }
 
 /// Where one hypothesis is in the trie, and which words it has said.
@@ -80,8 +89,9 @@ impl State {
 
 impl Trie {
     /// The trie for `words` (each a word's tokens; repeats and empty ones
-    /// are dropped), each worth `bonus` in log-probability.
-    pub(crate) fn new(words: &[Vec<u32>], bonus: f32) -> Self {
+    /// are dropped), a word of `n` tokens worth `bonus(n)` in
+    /// log-probability.
+    pub(crate) fn new(words: &[Vec<u32>], bonus: impl Fn(usize) -> f32) -> Self {
         let mut unique: Vec<&Vec<u32>> = Vec::new();
         for w in words {
             if !w.is_empty() && !unique.contains(&w) {
@@ -108,7 +118,8 @@ impl Trie {
         for node in &mut nodes {
             node.through.sort_by_key(|&w| (unique[w].len(), w));
         }
-        Self { nodes, per_token: unique.iter().map(|w| bonus / w.len() as f32).collect(), bonus }
+        let bonus: Vec<f32> = unique.iter().map(|w| bonus(w.len())).collect();
+        Self { nodes, per_token: unique.iter().zip(&bonus).map(|(w, b)| b / w.len() as f32).collect(), bonus }
     }
 
     /// What reaching `node` earns for `s`: the share of the shortest word
@@ -147,8 +158,8 @@ impl Trie {
             // The word completed is followed by a new word, a mark or a
             // space: said, it banks its bonus, never more (its first tokens
             // may have earned at a shorter word's rate).
-            if earned > self.bonus {
-                delta -= earned - self.bonus;
+            if earned > self.bonus[w] {
+                delta -= earned - self.bonus[w];
             }
             said.insert(said.binary_search(&w).unwrap_err(), w);
             earned = 0.0;
@@ -186,7 +197,10 @@ impl Trie {
     /// path still unfinished. A word just completed is said at the end, so
     /// it keeps its bonus.
     pub(crate) fn pending(&self, s: &State) -> f32 {
-        if s.done.is_some() { (s.earned - self.bonus).max(0.0) } else { s.earned }
+        match s.done {
+            Some(w) => (s.earned - self.bonus[w]).max(0.0),
+            None => s.earned,
+        }
     }
 }
 

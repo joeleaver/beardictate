@@ -265,9 +265,13 @@ fn required(store: &Store, id: &str) -> Result<&'static ModelEntry> {
 }
 
 /// The hotword boost to use when the user hasn't picked one: a score per
-/// matching token. On 22 invented names it doubled Parakeet's hits without
-/// changing ordinary words, and took Nemotron from 8 to 13.
-pub const DEFAULT_HOTWORD_BOOST: f32 = 2.0;
+/// matching token. On 22 invented names 2.0 doubled Parakeet's hits without
+/// changing ordinary words, and took Nemotron from 8 to 13. 2.5 since
+/// 0.1.30: on the vocab bench (88 names) Nano finds 80 at 2.5 against 74 at
+/// 2, Nemotron 42 against 38, and neither changes a word of 48 ordinary
+/// sentences with 20 short made-up names listed, at 2.5 or at 3
+/// (docs/research/2026-12-nano-dots.md, "0.1.30").
+pub const DEFAULT_HOTWORD_BOOST: f32 = 2.5;
 
 /// The recognizer `recognizer` names, listening for `hotwords` where the
 /// build can.

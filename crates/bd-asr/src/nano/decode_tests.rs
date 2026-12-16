@@ -93,7 +93,7 @@ fn a_special_word_wins_over_a_likelier_lookalike() {
     let mut m = model();
     m.table[0].1 = vec![(id("\u{2581}clod"), 0.7), (id("\u{2581}Cl"), 0.3)];
     assert_eq!(v.text(&decode(&mut m, &tokens, &[], 4, None).unwrap().tokens), "clod");
-    let trie = Trie::new(&words, 4.0);
+    let trie = Trie::new(&words, |_| 4.0);
     assert_eq!(v.text(&decode(&mut m, &tokens, &[], 4, Some(&trie)).unwrap().tokens), "Claude");
 }
 
@@ -144,7 +144,7 @@ fn turns() -> Bigram {
 fn a_special_word_taking_turns_with_an_ordinary_one_is_said_once() {
     let v = vocab();
     let tokens = Tokens::new(&v).unwrap();
-    let trie = Trie::new(&[vec![id("\u{2581}Cl"), id("aude")]], 8.0);
+    let trie = Trie::new(&[vec![id("\u{2581}Cl"), id("aude")]], |_| 8.0);
     let d = decode(&mut turns(), &tokens, &[], 1, Some(&trie)).unwrap();
     assert_eq!((v.text(&d.tokens).as_str(), d.cut_off), ("Claude hello", None));
     // The beam, scoring per token, ends sooner, but no more Claudes.
@@ -156,7 +156,7 @@ fn a_special_word_taking_turns_with_an_ordinary_one_is_said_once() {
 fn a_special_word_in_the_prefix_earns_nothing_after_it() {
     let v = vocab();
     let tokens = Tokens::new(&v).unwrap();
-    let trie = Trie::new(&[vec![id("\u{2581}Cl"), id("aude")]], 8.0);
+    let trie = Trie::new(&[vec![id("\u{2581}Cl"), id("aude")]], |_| 8.0);
     // The stream so far holds "Claude hello": the decode after it isn't
     // pushed to say it again.
     let prefix = [id("\u{2581}Cl"), id("aude"), id("\u{2581}hello")];

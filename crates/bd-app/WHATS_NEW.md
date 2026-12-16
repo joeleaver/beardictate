@@ -5,6 +5,12 @@ Shown once in the app, at the first start of a new version (see
 `- ` lines, newest first; write them for the people using the app, not for
 us. `site/publish.sh add` refuses a version with no section here.
 
+## 0.1.30
+
+- With Nano, a short special word no longer takes the place of an everyday word you said. Before, near the top of the recommended range, a short name could be typed instead of a word that sounded nothing like it, and higher up a sentence could come out as a string of your special words.
+- Nano now finds more of your special words at the same setting: a short word gets a smaller nudge, a long one a slightly bigger one.
+- The recommended range on the special words slider moves up to 2–3, and new installs start at 2.5. Your own setting isn't changed; if you had it below 2, try moving it into the new range.
+
 ## 0.1.29
 
 - Nano no longer repeats a special word over and over. Before, a special word that is also an everyday word could be typed again and again in place of what you said.

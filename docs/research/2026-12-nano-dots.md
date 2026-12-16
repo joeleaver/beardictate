@@ -231,3 +231,91 @@ with a scripted engine (`nano/tests.rs`). The real-model test is
 `special_words_said_nowhere_stay_out_of_a_held_sentence` in
 `crates/bd-asr/tests/nano.rs`; on 0.1.28's code each fails.
 
+
+## 0.1.30: a word's bonus grows with its tokens
+
+0.1.29 left one thing open: every special word earned the same bonus
+(boost × 7) however long it was, so a two-token name took 3.5 × boost on
+each of its tokens. At the top of the slider's band that let a short name
+win over a word the model was sure of, one that sounded nothing like it. On
+a Windows tester's clip with their list (~60 words, 13 of them two tokens),
+0.1.29 was right at 2 and wrong at 2.5, three of the list's names in place
+of ordinary words; at 3, eight. No loop: each name once.
+
+- **The rule** (`crates/bd-asr/src/nano/bias.rs`, `NanoConfig::bonus`). A
+  word of n tokens is worth 2 × boost × min(n, 4), shared over its tokens.
+  So no token earns more than 2 × boost, whatever the list, and a word
+  earns at most 8 × boost. Each token is one step at which the beam is
+  pushed off what the model heard; bounding each push is what keeps a short
+  name from winning on a token or two, and counting tokens up to four
+  gives a long name, which needs pushing at more steps, more of the help.
+  It's the shape Nemotron's hotwords already have (sherpa-onnx scores
+  boost per token), with a cap. A test walks 300 random lists and checks
+  both bounds.
+- **The slider** moves its recommended band from 1.5–2.5 to 2–3, and new
+  installs start at 2.5 (was 2). Settings already saved keep their value.
+
+**Measured** with `bd file --asr nano --cleanup off` on three sets:
+
+- *recall*: names spelled right on the vocab bench (88 names, 32 clips,
+  `sets16`, the harness of 0.1.29);
+- *ordinary clips changed*: of 48 clips (16 ordinary sentences, three Piper
+  voices), how many came out different from the same clip with no list,
+  with 20 short made-up names listed (`eval/insertions/`, which also has
+  how to make and score them). With 0.1.29 at 3, 184 names were typed in
+  21 of them; at 3.5, 47 of the 48 changed;
+- *tester*: the tester's clip and list, right or not (checked here only;
+  the clip isn't in the repo).
+
+Recall at boost 1.5 / 2 / 2.5 / 3 / 3.5 / 4 ("–": not run), then ordinary
+clips changed at the same boosts, then the boosts at which the tester's clip
+was right:
+
+| Rule | Recall | Ordinary clips changed | Tester right at |
+|---|---|---|---|
+| 0.1.29: 7 × boost per word | 64 / 73 / 78 / 78 / 76 / 77 | 0 / 0 / 1 / 21 / 47 / 47 | 1.5, 2 |
+| 7 × boost × min(n, 3) / 3 | 64 / 74 / 79 / 79 / 78 / 77 | 0 / 0 / 0 / 1 / 16 / 41 | 1.5–3.5 |
+| 7 × boost × min(n, 4) / 4 | 62 / 72 / 75 / 80 / 80 / 80 | 0 / 0 / 0 / 0 / 0 / 1 | 1.5–4 |
+| 7 × boost × min(n, 5) / 5 | 53 / 66 / 72 / 75 / – / – | 0 / 0 / 0 / 0 | 1.5–3 |
+| 7 × boost × min(chars, 6) / 6 | 63 / 72 / 78 / 78 / – / – | 0 / 0 / 0 / 1 | 1.5, 2 |
+| 7 × boost × min(chars, 8) / 8 | 59 / 71 / 75 / 78 / – / – | 0 / 0 / 0 / 0 | 1.5–2.5 |
+| no bonus below 3 tokens | 60 / 70 / 75 / 75 / – / – | 0 / 0 / 0 / 1 | 1.5–3 |
+| a token earns only within 4 of the model's best | 56 / 59 / 65 / 69 / – / – | 0 / 0 / 0 / 0 | 1.5–3 |
+| … within 6 | 58 / 63 / 68 / 69 / – / – | 0 / 0 / 0 / 0 | 1.5–3 |
+| … within 8 | 60 / 68 / 73 / 73 / – / – | 0 / 0 / 0 / 0 | 1.5–3 |
+| … within 10 | 63 / 73 / 78 / 78 / – / – | 0 / 0 / 1 / 1 | 1.5–2.5 |
+| min(n, 3) / 3 and within 10 | 63 / 73 / 78 / 78 / – / – | 0 / 0 / 0 / 0 | 1.5–3 |
+| 2 × boost per token, at most 3 | 57 / 69 / 75 / 79 / 79 / 79 | 0 / 0 / 0 / 0 / 1 / 10 | 1.5–4 |
+| **2 × boost per token, at most 4 (0.1.30)** | **68 / 74 / 80 / 80 / 80 / 80** | **0 / 0 / 0 / 0 / 1 / 25** | **1.5–3.5** |
+| 2 × boost per token, at most 5 | 68 / 75 / 80 / 80 / 80 / 80 | 0 / 0 / 0 / 0 / 1 / 25 | 1.5–2.5 |
+| 2.1 × boost per token, at most 4 | 70 / 74 / 80 / 80 / 80 / 80 | 0 / 0 / 0 / 0 / 6 / 35 | 1.5–3.5 |
+| 2.33 × boost per token, at most 4 | 72 / 77 / 80 / 80 / 80 / 81 | 0 / 0 / 0 / 1 / 32 / 39 | 1.5–3 |
+
+What the table says:
+
+- **Bounding each token's push is what works.** Scaling the old total down
+  for short words (the min(n, K) / K rows) helps in proportion to how low
+  the per-token rate gets, and costs recall as it does: K = 4 is clean to
+  4 but loses names at 2–2.5. A floor on the model's own score (the
+  "within" rows) cuts help exactly where an unfamiliar name needs it, the
+  model's best spelling being far from the listed one, so recall falls
+  without gaining anything the per-token rows don't. Characters are a poor
+  stand-in for how many steps a word is pushed at; a minimum length drops
+  two-token names altogether.
+- **2 × boost per token, counting four**, is the one row that beats 0.1.29's
+  recall at every boost and changes no ordinary clip up to 3: a short name
+  gets less than before (two tokens: 4 × boost, against 7), a name of four
+  tokens or more a little more (8, against 7), and many of the bench's
+  names are four tokens. A higher rate finds a few more names at 1.5–2 and
+  breaks sooner; a cap of five makes no difference on the bench and lost
+  the tester's clip at 3.
+- **Nemotron**, unchanged, on the same sets: recall 38 / 42 / 47 at 2 / 2.5
+  / 3, and no ordinary clip changed at any of them. So 2–3 is a band where
+  both recognizers find more names than at 2 without touching ordinary
+  words, and 2.5, the middle, is the new default. Nano's recall levels off
+  at 2.5 and its first change to an ordinary clip comes at 3.5.
+
+The real-model test is `a_short_name_doesnt_replace_an_ordinary_word` in
+`crates/bd-asr/tests/nano.rs`: three of the false-insertion clips (LJ
+Speech voice) with the 20 names at 2.5 and 3. On 0.1.29's code it fails
+("Fenn" for "fan" at 3); 0.1.29's loop tests pass unchanged.

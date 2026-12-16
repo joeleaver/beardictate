@@ -268,3 +268,14 @@ fn repetition_the_model_hears_alone_too_keeps_the_special_words() {
     let (text, biased) = finish_biased(vec![("we went to the river , to the river .", 0.9)], 2.0);
     assert_eq!((text.as_str(), biased.as_slice()), ("we went to the river, to the river.", &[true][..]));
 }
+
+#[test]
+fn a_special_words_bonus_is_per_token_up_to_a_cap() {
+    let config = NanoConfig::default();
+    let (per_token, most) = (config.bonus_per_token, config.bonus_tokens);
+    let bonus = config.bonus(2.5);
+    for n in 1..=most {
+        assert!((bonus(n) - 2.5 * per_token * n as f32).abs() < 1e-4, "{n} tokens: {}", bonus(n));
+    }
+    assert_eq!(bonus(most + 3), bonus(most));
+}

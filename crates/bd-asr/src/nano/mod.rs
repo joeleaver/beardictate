@@ -57,10 +57,13 @@ pub struct NanoConfig {
     pub threads: usize,
     /// Hypotheses kept by the beam search.
     pub beam: usize,
-    /// A special word's bonus, in log-probability, per unit of the special
-    /// words slider: at its default of 2 that's 14, the decoder report's
-    /// best. How the slider's range maps onto Nano isn't measured.
-    pub bonus_per_boost: f32,
+    /// A special word's bonus, in log-probability, per token of it and per
+    /// unit of the special words slider: at 2.5, a two-token name gets 10
+    /// and a word of four tokens or more 20 (0.1.29 gave every word 17.5).
+    /// Measured in docs/research/2026-12-nano-dots.md ("0.1.30").
+    pub bonus_per_token: f32,
+    /// The most tokens of a word that count towards its bonus.
+    pub bonus_tokens: usize,
     /// An utterance whose likeliest speech class is below this is dropped:
     /// 0.086 lost 3 of 1,182 real-speech clips on the gate report's bench.
     pub speech_threshold: f32,
@@ -77,13 +80,23 @@ pub struct NanoConfig {
     pub longest_window: Duration,
 }
 
+impl NanoConfig {
+    /// A special word's bonus by its length in tokens, at the slider's
+    /// `boost`.
+    fn bonus(&self, boost: f32) -> impl Fn(usize) -> f32 + use<> {
+        let (per_token, most) = (boost * self.bonus_per_token, self.bonus_tokens);
+        move |n| per_token * n.min(most) as f32
+    }
+}
+
 impl Default for NanoConfig {
     fn default() -> Self {
         let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
         Self {
             threads: cores.clamp(1, 4),
             beam: 4,
-            bonus_per_boost: 7.0,
+            bonus_per_token: 2.0,
+            bonus_tokens: 4,
             speech_threshold: 0.086,
             doubt_below: 0.5,
             max_gap: Duration::from_secs(1),
@@ -410,8 +423,7 @@ impl StreamingAsr for NanoAsr {
             .map(|w| self.vocab.encode(w))
             .collect();
         tracing::info!(listed, biased = words.len(), "Nano's special words");
-        let bonus = boost * self.config.bonus_per_boost;
-        self.trie = (!words.is_empty() && bonus.is_finite() && bonus > 0.0).then(|| Trie::new(&words, bonus));
+        self.trie = (!words.is_empty() && boost.is_finite() && boost > 0.0).then(|| Trie::new(&words, self.config.bonus(boost)));
         Ok(())
     }
 }

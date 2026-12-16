@@ -41,7 +41,7 @@ fn jfk(models: &Path) -> Vec<f32> {
 /// at the special words slider's `boost`.
 fn heard_with(asr: &mut NanoAsr, words: &[&str], boost: f32, audio: &[f32]) -> String {
     let tokens: Vec<Vec<u32>> = words.iter().map(|w| asr.vocab.encode(w)).collect();
-    asr.trie = Some(Trie::new(&tokens, boost * asr.config.bonus_per_boost));
+    asr.trie = Some(Trie::new(&tokens, asr.config.bonus(boost)));
     asr.start().unwrap();
     asr.feed(audio).unwrap();
     asr.finish().unwrap()

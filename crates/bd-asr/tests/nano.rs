@@ -183,6 +183,34 @@ fn special_words_said_nowhere_stay_out_of_a_held_sentence() {
     }
 }
 
+/// Short made-up names, two or three tokens each, some sounding like
+/// ordinary words (`eval/insertions/names.words`). Up to 0.1.29 every
+/// special word earned the same bonus whatever its length, so at 2.5 "Fenn"
+/// (two tokens) was typed over "fan", and at 3 these sentences came out
+/// mostly as names. A word's bonus now grows with its tokens.
+const SHORT_NAMES: &str = "Chanley\nMorna\nTarnis\nFenn\nLeffy\nBrane\nDessa\nKiplin\nWendle\nSharna\nTollan\nGelda\nParro\nNelling\nRusk\nMavin\nHalder\nCorrin\nJessop\nBekka";
+
+#[test]
+fn a_short_name_doesnt_replace_an_ordinary_word() {
+    let Some(models) = models_dir() else { return };
+    let Some(mut asr) = nano(&models) else { return };
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let vocabulary = bd_vocab::Vocabulary::parse(SHORT_NAMES).unwrap();
+    for (clip, said) in [
+        ("fan-off", "Could you turn the fan off before you leave?"),
+        ("train-late", "The train was late again, so I missed the meeting."),
+        ("parked-car", "He parked the car behind the old barn."),
+    ] {
+        let audio = read_wav_16k(&data.join(format!("{clip}.wav")));
+        asr.set_hotwords(&[], 0.0).unwrap();
+        assert_eq!(transcribe_nano(&mut asr, &audio), said);
+        for boost in [2.5, 3.0] {
+            asr.set_hotwords(&vocabulary.hotwords(), boost).unwrap();
+            assert_eq!(transcribe_nano(&mut asr, &audio), said, "{clip} at {boost}");
+        }
+    }
+}
+
 fn transcribe_nano(asr: &mut bd_asr::NanoAsr, samples: &[f32]) -> String {
     asr.start().unwrap();
     asr.feed(samples).unwrap();
