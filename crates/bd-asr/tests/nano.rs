@@ -118,6 +118,40 @@ fn special_words_nano_writes_unaided_change_nothing_said() {
     }
 }
 
+/// Common words as special words, over "Good morning, good morning,
+/// everyone." (`tests/data/good-morning.wav`, made up). In 0.1.28 each
+/// typed "Mid morning, Mid morning, Mid morning …" (or "Gud", "Mud", "Dun")
+/// dozens of times: an ordinary word between two of them let the special
+/// word earn again on every round. Each now earns once per decode, and
+/// words Nano has as one token in another case ("▁mid", "▁mud") aren't
+/// biased at all.
+const COMMON: &[(&str, &[f32])] =
+    &[("Mid: mid", &[2.0, 2.5, 4.0]), ("Mud: mud", &[2.0, 2.5, 4.0]), ("Gud: good", &[2.0, 2.5, 4.0]), ("Dun: done", &[2.0, 2.5, 4.0])];
+
+#[test]
+fn a_common_word_as_a_special_word_never_loops() {
+    let Some(models) = models_dir() else { return };
+    let Some(mut asr) = nano(&models) else { return };
+    let audio = read_wav_16k(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data/good-morning.wav"));
+    let plain = transcribe_nano(&mut asr, &audio);
+    assert_eq!(plain, "Good morning, good morning, everyone.");
+    for &(list, boosts) in COMMON {
+        let vocabulary = bd_vocab::Vocabulary::parse(list).unwrap();
+        let word = vocabulary.spellings().remove(0);
+        for &boost in boosts {
+            asr.set_hotwords(&vocabulary.hotwords(), boost).unwrap();
+            let text = transcribe_nano(&mut asr, &audio);
+            let lower = text.to_lowercase();
+            // At most one word put over a "good", and nothing more.
+            assert_eq!(lower.matches("morning").count(), 2, "{list} at {boost}: {text:?}");
+            assert!(text.matches(word.as_str()).count() <= 1 && lower.ends_with("everyone."), "{list} at {boost}: {text:?}");
+            if word == "Mid" || word == "Mud" {
+                assert_eq!(text, plain, "{list} at {boost}: not biased");
+            }
+        }
+    }
+}
+
 fn transcribe_nano(asr: &mut bd_asr::NanoAsr, samples: &[f32]) -> String {
     asr.start().unwrap();
     asr.feed(samples).unwrap();

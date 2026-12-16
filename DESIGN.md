@@ -90,13 +90,16 @@ makes a 1–3 s cleanup tolerable during narration.
   over a word's SentencePiece tokens, `vocab.txt` read directly). Only
   words that need it are biased: none that is only marks ("-", "------",
   typed for its heard phrase), and none made only of words Nano has as one
-  token of its own ("can", "OK"), which it writes unaided and which the
-  bonus, all on one token, put between the words said. In the trie, the
-  same word straight after itself earns nothing, and at most two special
-  words in a row earn unless a word with a letter or digit is said
-  between them (a mark doesn't count), so no list can keep a decode going.
-  A third name said straight after two others gets no help (0.1.26–0.1.27
-  ran away on two mark-only words that share a token:
+  token of its own in any case ("can", "OK", or "mid" for a listed
+  "Mid"), which it writes unaided and which the bonus, all on one token,
+  put between the words said; the vocabulary puts the case right after.
+  In the trie, each special word earns its bonus once per decode, the
+  words already in the forced prefix counted, so no repetition of any
+  shape pays, whatever the list is. A decode with special words that still
+  goes round in a loop (a short unit of its words three or more times,
+  over at least half of them, or cut off at the limit) is decoded again
+  without them, and that one is typed if it goes round less (0.1.26–0.1.28
+  looped on special words in several ways:
   `docs/research/2026-12-nano-dots.md`). Each
   utterance first passes a non-speech gate, the zipformer-small AudioSet
   tagger (`tagger-zipformer-small-audioset-int8`, downloaded with Nano):

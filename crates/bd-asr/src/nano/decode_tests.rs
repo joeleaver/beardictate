@@ -126,13 +126,42 @@ fn a_loop_is_a_short_period_over_the_last_tokens() {
     assert!(!CutOff::of(&varied).degenerate());
 }
 
+/// "Claude", then "hello" or the end; after "hello", the end, or
+/// (unlikely) "Claude" again: biased as 0.1.28 was, "Claude hello Claude
+/// hello …" to the limit, a special word and an ordinary one taking turns.
+fn turns() -> Bigram {
+    Bigram {
+        table: vec![
+            (id("<|en|>"), vec![(id("\u{2581}Cl"), 1.0)]),
+            (id("\u{2581}Cl"), vec![(id("aude"), 0.95), (id("<|endoftext|>"), 0.05)]),
+            (id("aude"), vec![(id("\u{2581}hello"), 0.6), (id("<|endoftext|>"), 0.4)]),
+            (id("\u{2581}hello"), vec![(id("<|endoftext|>"), 0.95), (id("\u{2581}Cl"), 0.05)]),
+        ],
+    }
+}
+
 #[test]
-fn the_trie_is_told_which_tokens_are_words_said() {
-    let tokens = Tokens::new(&vocab()).unwrap();
-    let piece = |p: &str| tokens.pieces[id(p) as usize];
-    assert_eq!(piece("\u{2581}hello"), Piece { starts_word: true, letters: true });
-    assert_eq!(piece("aude"), Piece { starts_word: false, letters: true });
-    // A bare "▁" and a mark are no word said.
-    assert_eq!(piece("\u{2581}"), Piece { starts_word: true, letters: false });
-    assert_eq!(piece("."), Piece { starts_word: false, letters: false });
+fn a_special_word_taking_turns_with_an_ordinary_one_is_said_once() {
+    let v = vocab();
+    let tokens = Tokens::new(&v).unwrap();
+    let trie = Trie::new(&[vec![id("\u{2581}Cl"), id("aude")]], 8.0);
+    let d = decode(&mut turns(), &tokens, &[], 1, Some(&trie)).unwrap();
+    assert_eq!((v.text(&d.tokens).as_str(), d.cut_off), ("Claude hello", None));
+    // The beam, scoring per token, ends sooner, but no more Claudes.
+    let d = decode(&mut turns(), &tokens, &[], 4, Some(&trie)).unwrap();
+    assert_eq!((v.text(&d.tokens).matches("Claude").count(), d.cut_off), (1, None), "{:?}", v.text(&d.tokens));
+}
+
+#[test]
+fn a_special_word_in_the_prefix_earns_nothing_after_it() {
+    let v = vocab();
+    let tokens = Tokens::new(&v).unwrap();
+    let trie = Trie::new(&[vec![id("\u{2581}Cl"), id("aude")]], 8.0);
+    // The stream so far holds "Claude hello": the decode after it isn't
+    // pushed to say it again.
+    let prefix = [id("\u{2581}Cl"), id("aude"), id("\u{2581}hello")];
+    for beam in [1, 4] {
+        let d = decode(&mut turns(), &tokens, &prefix, beam, Some(&trie)).unwrap();
+        assert_eq!((d.tokens.as_slice(), d.cut_off), (&prefix[..], None), "beam {beam}");
+    }
 }
