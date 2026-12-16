@@ -319,3 +319,47 @@ The real-model test is `a_short_name_doesnt_replace_an_ordinary_word` in
 `crates/bd-asr/tests/nano.rs`: three of the false-insertion clips (LJ
 Speech voice) with the 20 names at 2.5 and 3. On 0.1.29's code it fails
 ("Fenn" for "fan" at 3); 0.1.29's loop tests pass unchanged.
+
+## 0.1.31: a word in capitals is biased capitalized
+
+2026-12-16. On 0.1.30 a Windows tester's clip was right at 2.5 and came
+out at 3, the top of the new band, as a few of their special words followed
+by the rest of the sentence in capitals and misspelled. Taking words out of
+their list until it still failed left four, one of them a word in capitals.
+Listed as written, that word won over the sentence's first word, and from
+there the decoder wrote in capitals and misspelled every word: a word in
+capitals is, to Nano's language model, the start of text in capitals, and
+its spelling of capitals is poor. With that word listed capitalized, or in
+small letters, the clip was right at 2.5, 3 and 3.5, with the whole list as
+well. Made-up names do the same: the 20 of `eval/insertions/` in capitals
+turn "He parked the car behind the old barn." into "He parked PARRO HALDER
+MAVIN THE OLD FENN MORNA." at 3.
+
+- **The rule** (`vocab::biased_form`, used by `NanoAsr::set_hotwords`).
+  Each word of a special word that is all capitals, with two letters or
+  more, is biased capitalized: "LEFT OFF" as "Left Off", "--KEPT" as
+  "--Kept". One capital ("A", "Plan B") and words with any small letter
+  ("iPhone") are biased as written. The vocabulary's replacement matches
+  the spelling in any case, so what's typed is still the listed capitals.
+- **Capitalized, not small letters.** Biased in small letters, the same
+  made-up sentences lost their first capital ("ask BRANNOCK to send…") and
+  one got "asked". Capitalized, a word in capitals is biased exactly as a
+  name listed capitalized is, the case the vocab bench measures: on two
+  made-up sentences (Piper ryan), main with the names listed capitalized
+  gives the same text, a "Report" capitalized and a "the" dropped, as this
+  rule with them listed in capitals.
+- **Made-up names in capitals** (four names in three sentences, Piper
+  ryan and lessac, at 2.5 and 3: 16 said): 0.1.30 typed 12 right, missing
+  "QUORRIN" each time ("quorum"); this rule all 16.
+- **The bench and the false-insertion set** have no word in capitals, so
+  `biased_form` leaves every word of theirs as it is: recall and the
+  clips changed are 0.1.30's by construction.
+- **Nemotron** isn't affected: the 20 names of `eval/insertions/` in
+  capitals change none of the three test clips at 2.5 or 3, and the
+  tester's clip is right at 3.
+
+The real-model test is `a_name_in_capitals_doesnt_turn_a_sentence_into_capitals`
+in `crates/bd-asr/tests/nano.rs`: the 20 names of `eval/insertions/` in
+capitals, on two of the false-insertion clips at 2.5 and 3. On 0.1.30's
+code it fails: "PARRO TARNIS FENN LEFFY MAVIN HALDER BRANE WENDLE MAVE"
+for "Could you turn the fan off before you leave?".

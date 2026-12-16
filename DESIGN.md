@@ -101,7 +101,11 @@ makes a 1–3 s cleanup tolerable during narration.
   bonus back. A word's bonus grows with its tokens: 2 × the slider's
   boost per token, counting at most four, so a short name can't win over
   a word the model was sure of on a token or two (0.1.30; before, every
-  word got 7 × boost). A decode with special words that still
+  word got 7 × boost). A word written in capitals ("FENN", made up) is
+  biased capitalized, "Fenn": biased in capitals it pushed the decoder
+  into capitals, misspelling the rest of the sentence (0.1.31); the
+  vocabulary's replacement still types it as listed. A decode with
+  special words that still
   goes round in a loop (a short unit of its words three or more times,
   over at least half of them, or cut off at the limit) is decoded again
   without them, and that one is typed if it goes round less (0.1.26–0.1.28

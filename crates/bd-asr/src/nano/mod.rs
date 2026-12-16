@@ -413,14 +413,16 @@ impl StreamingAsr for NanoAsr {
     /// biased, "▁M" "id" was put over a "Good"; the vocabulary's own
     /// replacement gives "mid" the listed case. The words biased are names
     /// the model can't spell, of several tokens, which none of 500
-    /// LibriSpeech clips had put into them (decoder report).
+    /// LibriSpeech clips had put into them (decoder report). A word in
+    /// capitals is biased capitalized ([`vocab::biased_form`]), so the
+    /// decoder isn't pushed into writing capitals.
     fn set_hotwords(&mut self, words: &[String], boost: f32) -> Result<(), BoxError> {
         let listed = words.len();
         let words: Vec<Vec<u32>> = words
             .iter()
             .map(|w| w.trim())
             .filter(|w| crate::hotwords::worth_biasing(w) && !self.vocab.has_whole(w))
-            .map(|w| self.vocab.encode(w))
+            .map(|w| self.vocab.encode(&vocab::biased_form(w)))
             .collect();
         tracing::info!(listed, biased = words.len(), "Nano's special words");
         self.trie = (!words.is_empty() && boost.is_finite() && boost > 0.0).then(|| Trie::new(&words, self.config.bonus(boost)));

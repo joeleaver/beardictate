@@ -5,6 +5,10 @@ Shown once in the app, at the first start of a new version (see
 `- ` lines, newest first; write them for the people using the app, not for
 us. `site/publish.sh add` refuses a version with no section here.
 
+## 0.1.31
+
+- With Nano, a special word written in capitals no longer turns the rest of a sentence into capitals. Before, near the top of the recommended range, one such word could be typed in place of an ordinary word and everything after it came out in capitals and misspelled. Your special word is still typed in capitals when you say it.
+
 ## 0.1.30
 
 - With Nano, a short special word no longer takes the place of an everyday word you said. Before, near the top of the recommended range, a short name could be typed instead of a word that sounded nothing like it, and higher up a sentence could come out as a string of your special words.

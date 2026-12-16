@@ -211,6 +211,29 @@ fn a_short_name_doesnt_replace_an_ordinary_word() {
     }
 }
 
+/// The same names listed in capitals ("FENN", "PARRO"). Biased as
+/// written, a word in capitals pushed the decoder into capitals, and it
+/// went on in them, misspelling what came after: "He parked PARRO HALDER
+/// MAVIN THE OLD FENN MORNA." at 3 on 0.1.30. Nano biases them capitalized
+/// (`biased_form`), as it does a name listed that way.
+#[test]
+fn a_name_in_capitals_doesnt_turn_a_sentence_into_capitals() {
+    let Some(models) = models_dir() else { return };
+    let Some(mut asr) = nano(&models) else { return };
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data");
+    let vocabulary = bd_vocab::Vocabulary::parse(&SHORT_NAMES.to_uppercase()).unwrap();
+    for (clip, said) in [
+        ("fan-off", "Could you turn the fan off before you leave?"),
+        ("parked-car", "He parked the car behind the old barn."),
+    ] {
+        let audio = read_wav_16k(&data.join(format!("{clip}.wav")));
+        for boost in [2.5, 3.0] {
+            asr.set_hotwords(&vocabulary.hotwords(), boost).unwrap();
+            assert_eq!(transcribe_nano(&mut asr, &audio), said, "{clip} at {boost}");
+        }
+    }
+}
+
 fn transcribe_nano(asr: &mut bd_asr::NanoAsr, samples: &[f32]) -> String {
     asr.start().unwrap();
     asr.feed(samples).unwrap();

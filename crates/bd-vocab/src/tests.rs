@@ -25,6 +25,16 @@ fn casing_follows_the_word_and_the_sentence() {
 }
 
 #[test]
+fn a_word_in_capitals_is_typed_in_capitals_however_it_was_heard() {
+    // Nano biases a word in capitals capitalized (`biased_form` in
+    // bd-asr), so the listed capitals must come back from "Fenn".
+    let v = vocab("FENN\nLEFT OFF HERE");
+    assert_eq!(v.apply("Ask Fenn about it."), "Ask FENN about it.");
+    assert_eq!(v.apply("fenn said so."), "FENN said so.");
+    assert_eq!(v.apply("We stopped at Left Off Here."), "We stopped at LEFT OFF HERE.");
+}
+
+#[test]
 fn matches_are_whole_words_within_a_phrase() {
     let v = vocab("wyrmstone: worm stone\nThrane: Train");
     // Not across punctuation, and not inside longer words.
