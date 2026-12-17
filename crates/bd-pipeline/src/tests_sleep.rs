@@ -339,7 +339,8 @@ fn audio_heard_asleep_is_not_shared() {
     p.set_awake(false);
     p.push_audio(vec![1.0; ASLEEP]);
     p.finish();
-    let shared = SHARED.lock().unwrap();
+    // Not held as it's checked: the other tests' pipelines share into it.
+    let shared = SHARED.lock().unwrap().clone();
     assert!(shared.contains(&AWAKE) && !shared.contains(&ASLEEP), "{shared:?}");
 }
 
