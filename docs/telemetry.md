@@ -15,7 +15,8 @@ sentences) is recorded: `transcribed`, `partial`, `commanded` and the audio
 are dropped while always listening is asleep, so nothing said near the
 microphone then leaves the computer (`telemetry::set_dictating`). Up to
 0.1.31 a sentence still being said, or waiting to go on, when the hotkey woke
-it was recorded whole, the part said asleep too.
+it was recorded whole, the part said asleep too; and so was what was said
+just after it was sent to sleep, while the last sentence was being finished.
 
 Nor is someone else's voice while awake (from 0.1.19): a sentence more than
 15 dB quieter than the user's own speech (`bd-pipeline` `voice.rs`) is sent

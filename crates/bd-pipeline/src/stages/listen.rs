@@ -106,7 +106,7 @@ pub(super) fn live(
     voice: VoiceLevel,
     config: &PipelineConfig,
 ) {
-    let report = Report { events, voice, previous_end: None };
+    let report = Report::new(events, voice, config.voice_wake);
     let mut l = Listener {
         asr,
         out,
@@ -265,7 +265,7 @@ impl Listener {
             return;
         }
         let since_speech = self.speaking.map_or(Duration::ZERO, |(_, t)| t.elapsed());
-        let _ = self.report.events.send(Event::Partial { id, text: text.clone(), since_speech });
+        let _ = self.report.events.send(Event::Partial { id, text: text.clone(), since_speech, asleep: self.report.asleep() });
         let _ = self.out.send(Heard::Partial { id, text, settled: false });
     }
 

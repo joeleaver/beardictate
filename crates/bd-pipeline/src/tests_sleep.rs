@@ -287,23 +287,54 @@ fn what_is_being_said_as_it_is_woken_is_not_typed() {
 
 #[test]
 fn a_sentence_waiting_to_go_on_as_it_is_woken_is_not_typed() {
-    // Said asleep, and the wait to hear whether it goes on isn't over as
-    // something more is heard: the hotkey comes then.
+    // Said asleep, and still waiting to hear whether it goes on: something
+    // more is heard, no words of it yet, as the hotkey comes.
     let config = PipelineConfig { sentence_wait: crate::sentence_wait::MAX, ..PipelineConfig::default() };
-    let p = asleep(stream(vec![vec!["On the phone"], vec!["On the phone", "On the phone with him"], vec!["It was late"]]), config);
+    let p = asleep(stream(vec![vec!["On the phone"], vec!["On the phone"]]), config);
     say(&p, 0);
     silence(&p);
     say(&p, 1);
     p.set_awake(true);
-    say(&p, 1);
-    silence(&p);
-    say(&p, 2);
     silence(&p);
     let events: Vec<Event> = p.finish().try_iter().collect();
-    let woke = at(&events, |e| matches!(e, Event::Woke));
-    let heard = |e: &Event| matches!(e, Event::Transcribed { text, .. } if text.starts_with("On the phone"));
-    assert!(at(&events, heard) < woke, "{events:?}");
-    assert!(events[..woke].iter().all(|e| !matches!(e, Event::Text { .. })), "{events:?}");
+    assert!(events.iter().any(|e| matches!(e, Event::Woke)), "{events:?}");
+    assert_eq!(page(&events), "");
+}
+
+/// Each finished sentence, and whether it was heard asleep.
+fn heard_asleep(events: &[Event]) -> Vec<(&str, bool)> {
+    events.iter().filter_map(|e| if let Event::Transcribed { text, asleep, .. } = e { Some((text.as_str(), *asleep)) } else { None }).collect()
+}
+
+#[test]
+fn what_is_heard_asleep_says_so() {
+    let script = vec!["It was late.", "On the phone.", "Bear, wake up. He left.", "And cold. Bear, go to sleep.", "Still on the phone.", "Hello."];
+    let p = asleep(Recognizer::Segments(Box::new(ScriptAsr(script.clone()))), PipelineConfig::default());
+    p.set_awake(true);
+    say(&p, 0);
+    p.set_awake(false);
+    for i in 1..5 {
+        say(&p, i);
+        silence(&p);
+    }
+    // Turned off, nothing is asleep.
+    p.reconfigure(PipelineConfig::default());
+    say(&p, 5);
+    let events: Vec<Event> = p.finish().try_iter().collect();
+    let asleep = [false, true, false, false, true, false];
+    assert_eq!(heard_asleep(&events), script.into_iter().zip(asleep).collect::<Vec<_>>());
+}
+
+#[test]
+fn live_text_heard_asleep_says_so() {
+    let p = rig(vec![vec!["It was", "It was late"], vec!["On the", "On the phone"]], PipelineConfig::default());
+    say(&p, 0);
+    p.set_awake(false);
+    say(&p, 1);
+    silence(&p);
+    let events: Vec<Event> = p.finish().try_iter().collect();
+    let live: Vec<bool> = events.iter().filter_map(|e| if let Event::Partial { asleep, .. } = e { Some(*asleep) } else { None }).collect();
+    assert_eq!(live, [false, true], "{events:?}");
 }
 
 #[test]

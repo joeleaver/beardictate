@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use bd_core::{Asr, AudioSegment, BoxError, SAMPLE_RATE};
 use crossbeam_channel::{Receiver, Sender};
 
+use super::gate::Gate;
 use super::list_join::Ending;
 use super::{Cut, Heard, noise, wake};
 use crate::gain::Raised;
@@ -22,10 +23,22 @@ pub(super) struct Report {
     /// Whose voice a sentence is (`voice.rs`).
     pub(super) voice: VoiceLevel,
     /// Where the previous segment of this session ended, in session samples.
-    pub(super) previous_end: Option<u64>,
+    previous_end: Option<u64>,
+    /// Follows the finisher's gate, switch by switch and sentence by
+    /// sentence, to say what was heard asleep as it's reported.
+    gate: Gate,
 }
 
 impl Report {
+    pub(super) fn new(events: Sender<Event>, voice: VoiceLevel, voice_wake: bool) -> Self {
+        Self { events, voice, previous_end: None, gate: Gate::new(voice_wake) }
+    }
+
+    /// Whether it's asleep, as far as what's been reported goes.
+    pub(super) fn asleep(&self) -> bool {
+        !self.gate.awake()
+    }
+
     /// The finished segment's text, or `None` after reporting a failure;
     /// `ending` says how its sentence was left.
     pub(super) fn finished(&mut self, id: u64, seg: &AudioSegment, used: &Raised, started: Instant, text: Result<String, BoxError>, ending: Ending) -> Option<Heard> {
@@ -44,21 +57,23 @@ impl Report {
         let elapsed = started.elapsed();
         let words = text.split_whitespace().count();
         let far = self.voice.judge(level, words, audio, wake::heard(&text).is_some());
-        // Someone else's audio stays on this computer.
-        crate::dump::segment(id, &seg.samples, &text, !far);
-        let text = if noise::is_noise(&text, audio) {
-            tracing::info!(segment = id, ms = audio.as_millis(), "dropped a lone {text:?} from a short burst: noise");
+        let heard = text;
+        let text = if noise::is_noise(&heard, audio) {
+            tracing::info!(segment = id, ms = audio.as_millis(), "dropped a lone {heard:?} from a short burst: noise");
             String::new()
         } else {
-            text
+            heard.clone()
         };
+        let passed = if far { String::new() } else { text.clone() };
+        let asleep = self.gate.pass(passed.clone()).pass.is_none();
+        // Someone else's audio, and what's said asleep, stays on this computer.
+        crate::dump::segment(id, &seg.samples, &heard, !far && !asleep);
         let gain = used.gain.learn(level, if far { 0 } else { words }, audio);
         if far {
             tracing::info!(segment = id, words, "someone else's voice ({:.0} dBFS): not delivered", crate::voice::db(level));
         }
-        let _ = self.events.send(Event::Transcribed { id, text: text.clone(), audio, level, gain, microphone: used.gain.microphone().clone(), pause, elapsed, far });
-        let text = if far { String::new() } else { text };
-        Some(Heard::Text { id, text, pause, ending })
+        let _ = self.events.send(Event::Transcribed { id, text, audio, level, gain, microphone: used.gain.microphone().clone(), pause, elapsed, far, asleep });
+        Some(Heard::Text { id, text: passed, pause, ending })
     }
 
     /// The control messages both stages pass on alike.
@@ -75,6 +90,7 @@ impl Report {
                 if matches!(awake, Awake::Wake | Awake::Resume) {
                     self.voice.trust_next();
                 }
+                self.gate.tell(awake);
                 Heard::Awake(awake)
             }
             Cut::Testing(testing) => Heard::Testing(testing),
@@ -84,6 +100,7 @@ impl Report {
                     let _ = self.events.send(Event::Error { stage: Stage::Asr, message: format!("hotwords: {e}") });
                 }
                 self.voice.set_on(config.drop_far_voices);
+                self.gate.configure(config.voice_wake);
                 Heard::Reconfigure(config)
             }
             Cut::Segment(..) | Cut::Live(..) => return None,
@@ -92,8 +109,8 @@ impl Report {
 }
 
 /// Stage 2 for a recognizer of finished segments.
-pub(super) fn transcribe(asr: Box<dyn Asr>, input: Receiver<Cut>, out: Sender<Heard>, events: Sender<Event>, voice: VoiceLevel) {
-    let mut report = Report { events, voice, previous_end: None };
+pub(super) fn transcribe(asr: Box<dyn Asr>, input: Receiver<Cut>, out: Sender<Heard>, events: Sender<Event>, voice: VoiceLevel, voice_wake: bool) {
+    let mut report = Report::new(events, voice, voice_wake);
     for cut in &input {
         let heard = match cut {
             Cut::Segment(id, seg, used) => {

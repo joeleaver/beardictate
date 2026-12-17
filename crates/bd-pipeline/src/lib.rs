@@ -283,6 +283,9 @@ pub enum Event {
         pause: Option<Duration>,
         elapsed: Duration,
         far: bool,
+        /// Heard while asleep ([`PipelineConfig::voice_wake`]), so it goes no
+        /// further than this event either.
+        asleep: bool,
     },
     /// Text to deliver now: first take back `take_back` characters (the
     /// trailing space before a break or a closing mark), then append `text`,
@@ -349,7 +352,9 @@ pub enum Event {
     PadNotFound { words: String },
     /// A streaming recognizer's text so far for segment `id`, `since_speech`
     /// after the utterance began.
-    Partial { id: u64, text: String, since_speech: Duration },
+    /// `asleep`: heard while asleep, as far as is known yet (it may be
+    /// waking it).
+    Partial { id: u64, text: String, since_speech: Duration, asleep: bool },
     /// Segment `id` after the user's vocabulary and the command pass: what
     /// was heard, with the special words fixed, and with commands applied.
     Commanded { id: u64, heard: String, vocabulary: String, commanded: String, actions: Vec<String>, pad_command: Option<String> },
