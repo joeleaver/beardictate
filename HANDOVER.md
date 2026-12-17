@@ -1,10 +1,30 @@
 # beardictate — handover
 
-Last updated: 2026-12-16 (0.1.31 published for Windows and Linux, site v35). Read this, then
+Last updated: 2026-12-17 (0.1.32 published for Windows and Linux, site v36). Read this, then
 [DESIGN.md](DESIGN.md), which is canonical for *what* we're building. This
 file is *where things stand*.
 
-## Start here (2026-12-16: 0.1.31 published for Windows and Linux, site v35)
+## Start here (2026-12-17: 0.1.32 published for Windows and Linux, site v36)
+
+**0.1.32 is published** (2026-12-17, site v36, from main `65152c0`, PR #35;
+0.1.31 pruned on both). Waking by the hotkey or the app now cuts the
+utterance under way, as a sleep always did, so nothing said while asleep is
+typed (DESIGN.md "Always listening"). Before, an utterance begun asleep was
+typed whole. What's heard asleep is also marked so by the pipeline
+(`Transcribed`/`Partial` `asleep`) and never recorded in telemetry, also
+while the last sentence is still being finished (docs/telemetry.md).
+
+- **The trade-off:** a first word begun before the press is lost.
+- **Smoke test** on NICO-TOP from the installed build: the same text as
+  0.1.31, uninstalled cleanly. The wake itself is proved by tests
+  (`tests_sleep.rs`, `unasked_tests.rs`), not tried there by voice. Linux
+  built with `scripts/package-linux.sh`; not run as the app here.
+- **To check after release:** on 0.1.32, no first sentence after a wake with
+  more audio than the time since waking, and no first words lost often.
+- **Known, small:** audio captured in the tens of ms before the press can be
+  taken in after it (`engine.rs`'s `select!` has no order between the two).
+
+## Earlier: 0.1.31 (2026-12-16, site v35)
 
 **0.1.31 is published** (2026-12-16, site v35, from main `abc10e7`, PR #34;
 0.1.30 pruned on both). A Nano special word written in capitals is biased
