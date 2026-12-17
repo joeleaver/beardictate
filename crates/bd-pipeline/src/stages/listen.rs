@@ -175,8 +175,8 @@ impl Listener {
             // starts asleep). Anything else (a session's end, sleep
             // or waking, a test, a new passage) ends it now, without the wait, so it
             // comes before the switch; the segmenter has ended an utterance
-            // being spoken before a session's end, a sleep, a test's start or
-            // end, or voice wake switched.
+            // being spoken before a session's end, a sleep or a wake, a test's
+            // start or end, or voice wake switched.
             let stays = match &cut {
                 Cut::Reconfigure(config) => {
                     self.commands = config.commands.clone();

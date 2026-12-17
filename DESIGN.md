@@ -368,8 +368,13 @@ in. Live text is gated where it's taken in, in order
 with the switches, as finished text is: live text of a sentence ended
 before a wake isn't typed, and the live text of a sentence said just
 before a sleep is.
-Waking doesn't cut: an utterance under way when the hotkey wakes it is
-typed whole, so a first word said just before the press isn't lost. (The
+Waking by the hotkey or the app cuts too (0.1.32): nothing said before the
+press is typed, or sent as telemetry, and what's said after it is heard on
+its own. Until then an utterance under way was typed whole, to keep a first
+word said just before the press; but a sentence or two said asleep could
+still be under way, or waiting to hear whether it went on, and was typed the
+moment the bear woke. A
+microphone that comes back (`resume`) doesn't cut: its going did. (The
 Windows tester toggles by hotkey ~400 times a fortnight, often a word or
 two and straight to sleep; 26 such sentences reached the gate after it
 closed: "one-word dictation does nothing".)

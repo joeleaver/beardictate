@@ -18,9 +18,9 @@ enum Feed<'a> {
 }
 
 /// Stage 1: cut audio into utterances. Numbers segments over the pipeline's
-/// life. When the session ends, the input closes or it goes to sleep
-/// (voice wake switched counts) or a test starts or ends, cuts what is in progress. With
-/// `live`, hands out each utterance's audio as it is spoken
+/// life. When the session ends, the input closes, it goes to sleep or is woken
+/// (voice wake switched counts) or a test starts or ends, cuts what is in
+/// progress. With `live`, hands out each utterance's audio as it is spoken
 /// ([`Cut::Live`]) for a streaming recognizer.
 pub(super) fn segment(
     mut segmenter: Box<dyn Segmenting>,
@@ -96,8 +96,17 @@ pub(super) fn segment(
                 voice_wake = config.voice_wake;
                 let _ = out.send(Cut::Reconfigure(config));
             }
-            Input::Awake(awake) => {
-                let _ = out.send(Cut::Awake(awake));
+            Input::Awake(Awake::Wake) => {
+                // What was said before it was woken was said asleep, and is
+                // never typed: it ends here, to be dropped by the gate, and
+                // what is said from here on is heard on its own.
+                send_all(&mut segmenter, Feed::Cut, &used, &out);
+                let _ = out.send(Cut::Awake(Awake::Wake));
+            }
+            Input::Awake(Awake::Resume) => {
+                // Not cut: suspending it did, and what came since the
+                // microphone did is to be typed if it was awake.
+                let _ = out.send(Cut::Awake(Awake::Resume));
             }
             Input::Testing(testing) => {
                 // What's said on either side isn't one utterance: one part

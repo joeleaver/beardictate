@@ -425,7 +425,9 @@ impl Feeder {
     }
 
     /// With [`PipelineConfig::voice_wake`]: wakes or sends to sleep as the
-    /// spoken phrases do, in order with the audio already pushed.
+    /// spoken phrases do, in order with the audio already pushed. Either way
+    /// an utterance in progress is cut there: what was said before a sleep is
+    /// delivered, and nothing said before a wake is.
     pub fn set_awake(&self, awake: bool) {
         self.send(Input::Awake(if awake { Awake::Wake } else { Awake::Sleep }));
     }

@@ -5,6 +5,10 @@ Shown once in the app, at the first start of a new version (see
 `- ` lines, newest first; write them for the people using the app, not for
 us. `site/publish.sh add` refuses a version with no section here.
 
+## 0.1.32
+
+- Nothing you say while beardictate is asleep is typed when you wake it. Before, if you were talking, or had only just stopped, as you pressed the shortcut, what you had said before the press could be typed too. Start talking after you press it: a word begun before the press is cut off there.
+
 ## 0.1.31
 
 - With Nano, a special word written in capitals no longer turns the rest of a sentence into capitals. Before, near the top of the recommended range, one such word could be typed in place of an ordinary word and everything after it came out in capitals and misspelled. Your special word is still typed in capitals when you say it.
