@@ -4,7 +4,7 @@
 
 use super::State;
 use super::inject::TypeJob;
-use super::mic_rig::{ASLEEP, BUILT_IN, PAUSE, ROOM, Rig, SPEECH, TEST, USB, hotkey, settings};
+use super::mic_rig::{ASLEEP, BUILT_IN, ROOM, Rig, SPEECH, TEST, USB, hotkey, settings};
 use crate::mic::fake;
 
 const SEEDS: u64 = 24;
@@ -27,10 +27,6 @@ fn act(rig: &mut Rig, random: &mut Random) -> &'static str {
     let mut s = rig.w.settings.clone();
     match random.below(21) {
         0..=2 => {
-            if rig.w.standby && !rig.w.is_awake() && rig.w.capture.is_some() {
-                // An utterance under way as it's woken is typed whole.
-                rig.say(PAUSE);
-            }
             rig.w.toggle();
             "toggle"
         }

@@ -64,10 +64,6 @@ fn refused(rig: &Rig, why: &str) {
 fn the_end(rig: &mut Rig) -> String {
     rig.answered();
     if rig.w.listening_since.is_none() {
-        if rig.w.standby {
-            // An utterance under way as it's woken is typed whole.
-            rig.say(PAUSE);
-        }
         rig.w.toggle();
         rig.until(Listening);
         rig.answered();

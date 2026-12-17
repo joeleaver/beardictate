@@ -106,7 +106,7 @@ pub(super) fn live(
     voice: VoiceLevel,
     config: &PipelineConfig,
 ) {
-    let report = Report { events, voice, previous_end: None };
+    let report = Report::new(events, voice, config.voice_wake);
     let mut l = Listener {
         asr,
         out,
@@ -175,8 +175,8 @@ impl Listener {
             // starts asleep). Anything else (a session's end, sleep
             // or waking, a test, a new passage) ends it now, without the wait, so it
             // comes before the switch; the segmenter has ended an utterance
-            // being spoken before a session's end, a sleep, a test's start or
-            // end, or voice wake switched.
+            // being spoken before a session's end, a sleep or a wake, a test's
+            // start or end, or voice wake switched.
             let stays = match &cut {
                 Cut::Reconfigure(config) => {
                     self.commands = config.commands.clone();
@@ -265,7 +265,7 @@ impl Listener {
             return;
         }
         let since_speech = self.speaking.map_or(Duration::ZERO, |(_, t)| t.elapsed());
-        let _ = self.report.events.send(Event::Partial { id, text: text.clone(), since_speech });
+        let _ = self.report.events.send(Event::Partial { id, text: text.clone(), since_speech, asleep: self.report.asleep() });
         let _ = self.out.send(Heard::Partial { id, text, settled: false });
     }
 

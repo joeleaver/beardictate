@@ -189,10 +189,6 @@ fn say_the_end(rig: &mut Rig) {
     switched(rig, |s| s.microphone_on = true);
     let_go(rig);
     if rig.w.listening_since.is_none() {
-        if rig.w.standby {
-            // An utterance under way as it's woken is typed whole.
-            rig.say(PAUSE);
-        }
         rig.w.toggle();
         rig.until(Listening);
         rig.answered();
@@ -255,11 +251,6 @@ fn every(doing: &[Doing], way: Way) {
     for doing in doing {
         for what in CHANGES {
             for live in [false, true] {
-                // An utterance under way as the hotkey wakes it is typed
-                // whole: a first word said just before isn't to be lost.
-                if (*doing, way, what) == (Doing::Asleep, Way::Saying, Change::Hotkey) {
-                    continue;
-                }
                 // A streaming recognizer's live text isn't cleaned first.
                 if !(live && way == Way::Cleaning) {
                     wrong.extend(run(*doing, way, what, live));

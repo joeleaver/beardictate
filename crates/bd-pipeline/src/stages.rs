@@ -91,7 +91,7 @@ pub(crate) fn spawn(
     let finisher = Finisher::new(cleanup, config, events, live, focus);
     threads.push(start("bd-segment", move || segment::segment(segmenter, input, cut_tx, gain, live, voice_wake))?);
     threads.push(start("bd-asr", move || match asr {
-        Recognizer::Segments(asr) => transcribe::transcribe(asr, cut_rx, heard_tx, asr_events, voice),
+        Recognizer::Segments(asr) => transcribe::transcribe(asr, cut_rx, heard_tx, asr_events, voice, listening.voice_wake),
         Recognizer::Live(asr) => listen::live(asr, cut_rx, heard_tx, asr_events, voice, &listening),
     })?);
     threads.push(start("bd-finish", move || finisher.run(heard_rx))?);

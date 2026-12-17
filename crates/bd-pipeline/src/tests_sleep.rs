@@ -1,6 +1,7 @@
 //! Going to sleep (the hotkey, or the app) while a sentence is still being
 //! said, or waiting to hear whether it goes on: it ends there and is typed,
-//! as a stop would type it, before the bear sleeps.
+//! as a stop would type it, before the bear sleeps. And being woken while
+//! something is being said: none of what was said asleep is typed.
 
 use std::time::Instant;
 
@@ -251,4 +252,128 @@ fn turning_voice_wake_on_mid_sentence_types_it_whole() {
     let events: Vec<Event> = p.finish().try_iter().collect();
     assert_eq!(page(&events), "It was late at night.");
     assert!(events.iter().all(|e| !matches!(e, Event::Erase { .. })), "{events:?}");
+}
+
+/// Asleep, with a streaming recognizer, or one of whole segments.
+fn asleep(asr: Recognizer, config: PipelineConfig) -> Pipeline {
+    let parts = Parts { segmenter: Box::new(OpenUtterance::default()), asr, cleanup: None, focus: None };
+    Pipeline::spawn(parts, awake_with(config)).unwrap()
+}
+
+fn stream(lines: Vec<Vec<&'static str>>) -> Recognizer {
+    Recognizer::Live(Box::new(Stream { lines, line: 0, fed: 0, text: "" }))
+}
+
+#[test]
+fn what_is_being_said_as_it_is_woken_is_not_typed() {
+    let lines = || vec![vec!["On the", "On the phone"], vec!["It was", "It was late"]];
+    for config in [PipelineConfig::default(), typed_once()] {
+        let p = asleep(stream(lines()), config);
+        // The hotkey, mid-sentence: the VAD hasn't heard its end.
+        say(&p, 0);
+        say(&p, 0);
+        p.set_awake(true);
+        silence(&p);
+        say(&p, 1);
+        say(&p, 1);
+        silence(&p);
+        let events: Vec<Event> = p.finish().try_iter().collect();
+        assert_eq!(page(&events), "It was late.");
+        // It was over before the bear woke, so telemetry leaves it out.
+        let woke = at(&events, |e| matches!(e, Event::Woke));
+        assert!(at(&events, |e| matches!(e, Event::Transcribed { text, .. } if text.contains("phone"))) < woke, "{events:?}");
+    }
+}
+
+#[test]
+fn a_sentence_waiting_to_go_on_as_it_is_woken_is_not_typed() {
+    // Said asleep, and still waiting to hear whether it goes on: something
+    // more is heard, no words of it yet, as the hotkey comes.
+    let config = PipelineConfig { sentence_wait: crate::sentence_wait::MAX, ..PipelineConfig::default() };
+    let p = asleep(stream(vec![vec!["On the phone"], vec!["On the phone"]]), config);
+    say(&p, 0);
+    silence(&p);
+    say(&p, 1);
+    p.set_awake(true);
+    silence(&p);
+    let events: Vec<Event> = p.finish().try_iter().collect();
+    assert!(events.iter().any(|e| matches!(e, Event::Woke)), "{events:?}");
+    assert_eq!(page(&events), "");
+}
+
+/// Each finished sentence, and whether it was heard asleep.
+fn heard_asleep(events: &[Event]) -> Vec<(&str, bool)> {
+    events.iter().filter_map(|e| if let Event::Transcribed { text, asleep, .. } = e { Some((text.as_str(), *asleep)) } else { None }).collect()
+}
+
+#[test]
+fn what_is_heard_asleep_says_so() {
+    let script = vec!["It was late.", "On the phone.", "Call him back. Bear, wake up. He left.", "And cold. Bear, go to sleep.", "Still on the phone.", "Hello."];
+    let p = asleep(Recognizer::Segments(Box::new(ScriptAsr(script.clone()))), PipelineConfig::default());
+    p.set_awake(true);
+    say(&p, 0);
+    p.set_awake(false);
+    for i in 1..5 {
+        say(&p, i);
+        silence(&p);
+    }
+    // Turned off, nothing is asleep.
+    p.reconfigure(PipelineConfig::default());
+    say(&p, 5);
+    let events: Vec<Event> = p.finish().try_iter().collect();
+    // What wakes it was said asleep, what comes before the phrase too.
+    let asleep = [false, true, true, false, true, false];
+    assert_eq!(heard_asleep(&events), script.into_iter().zip(asleep).collect::<Vec<_>>());
+}
+
+#[test]
+fn audio_heard_asleep_is_not_shared() {
+    // Every test's audio comes to the one sink: these are told by length.
+    const AWAKE: usize = 1717;
+    const ASLEEP: usize = 1719;
+    static SHARED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+    crate::dump::audio_to(Box::new(|_, samples| SHARED.lock().unwrap().push(samples.len())));
+    let p = asleep(Recognizer::Segments(Box::new(ScriptAsr(vec!["It was late.", "On the phone."]))), PipelineConfig::default());
+    p.set_awake(true);
+    p.push_audio(vec![0.0; AWAKE]);
+    p.set_awake(false);
+    p.push_audio(vec![1.0; ASLEEP]);
+    p.finish();
+    // Not held as it's checked: the other tests' pipelines share into it.
+    let shared = SHARED.lock().unwrap().clone();
+    assert!(shared.contains(&AWAKE) && !shared.contains(&ASLEEP), "{shared:?}");
+}
+
+#[test]
+fn live_text_heard_asleep_says_so() {
+    let p = rig(vec![vec!["It was", "It was late"], vec!["On the", "On the phone"]], PipelineConfig::default());
+    say(&p, 0);
+    p.set_awake(false);
+    say(&p, 1);
+    silence(&p);
+    let events: Vec<Event> = p.finish().try_iter().collect();
+    let live: Vec<bool> = events.iter().filter_map(|e| if let Event::Partial { asleep, .. } = e { Some(*asleep) } else { None }).collect();
+    assert_eq!(live, [false, true], "{events:?}");
+}
+
+#[test]
+fn a_segment_recognizer_types_nothing_said_before_it_is_woken() {
+    let p = asleep(Recognizer::Segments(Box::new(ScriptAsr(vec!["On the phone.", "It was late."]))), PipelineConfig::default());
+    say(&p, 0);
+    p.set_awake(true);
+    silence(&p);
+    say(&p, 1);
+    let events: Vec<Event> = p.finish().try_iter().collect();
+    assert_eq!(page(&events), "It was late.");
+}
+
+#[test]
+fn woken_while_awake_it_loses_nothing() {
+    let p = rig(vec![vec!["It was late"], vec!["And cold"]], PipelineConfig::default());
+    say(&p, 0);
+    p.set_awake(true);
+    say(&p, 1);
+    silence(&p);
+    let events: Vec<Event> = p.finish().try_iter().collect();
+    assert_eq!(page(&events), "It was late. And cold.");
 }

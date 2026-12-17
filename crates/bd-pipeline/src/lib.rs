@@ -283,6 +283,10 @@ pub enum Event {
         pause: Option<Duration>,
         elapsed: Duration,
         far: bool,
+        /// Heard while asleep ([`PipelineConfig::voice_wake`]): nothing of it
+        /// goes further than this event, but for what follows the phrase in
+        /// one that wakes it.
+        asleep: bool,
     },
     /// Text to deliver now: first take back `take_back` characters (the
     /// trailing space before a break or a closing mark), then append `text`,
@@ -349,7 +353,9 @@ pub enum Event {
     PadNotFound { words: String },
     /// A streaming recognizer's text so far for segment `id`, `since_speech`
     /// after the utterance began.
-    Partial { id: u64, text: String, since_speech: Duration },
+    /// `asleep`: heard while asleep, as far as is known yet (it may be
+    /// waking it).
+    Partial { id: u64, text: String, since_speech: Duration, asleep: bool },
     /// Segment `id` after the user's vocabulary and the command pass: what
     /// was heard, with the special words fixed, and with commands applied.
     Commanded { id: u64, heard: String, vocabulary: String, commanded: String, actions: Vec<String>, pad_command: Option<String> },
@@ -425,7 +431,9 @@ impl Feeder {
     }
 
     /// With [`PipelineConfig::voice_wake`]: wakes or sends to sleep as the
-    /// spoken phrases do, in order with the audio already pushed.
+    /// spoken phrases do, in order with the audio already pushed. Either way
+    /// an utterance in progress is cut there: what was said before a sleep is
+    /// delivered, and nothing said before a wake is.
     pub fn set_awake(&self, awake: bool) {
         self.send(Input::Awake(if awake { Awake::Wake } else { Awake::Sleep }));
     }

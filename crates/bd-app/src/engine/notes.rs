@@ -5,15 +5,25 @@ use serde_json::json;
 
 use crate::telemetry::{ms, record};
 
+/// Whether `event` may be recorded: what's heard, only while dictating, and
+/// not when the pipeline says it was heard asleep. `dictating` lasts until the
+/// last sentence is finished, and something may be said to someone meanwhile.
+fn may_leave(event: &Event, dictating: bool) -> bool {
+    match event {
+        Event::Transcribed { asleep, .. } | Event::Partial { asleep, .. } => dictating && !asleep,
+        Event::Commanded { .. } => dictating,
+        _ => true,
+    }
+}
+
 /// Records what `event` says, before the engine acts on it; `recognizer`
 /// is the one the pipeline was loaded with.
 pub(super) fn note(event: &Event, recognizer: bd_pipeline::setup::SpeechRecognizer) {
-    let heard = matches!(event, Event::Transcribed { .. } | Event::Partial { .. } | Event::Commanded { .. });
-    if heard && !crate::telemetry::dictating() {
+    if !may_leave(event, crate::telemetry::dictating()) {
         return;
     }
     match event {
-        Event::Transcribed { id, text, audio, level, gain, pause, elapsed, far, microphone: _ } => record("transcribed", Some(*id), || {
+        Event::Transcribed { id, text, audio, level, gain, pause, elapsed, far, microphone: _, asleep: _ } => record("transcribed", Some(*id), || {
             // Someone else's voice: how loud and long, never the words or audio.
             json!({
                 "text": if *far { "" } else { text.as_str() },
@@ -27,7 +37,7 @@ pub(super) fn note(event: &Event, recognizer: bd_pipeline::setup::SpeechRecogniz
                 "audio": cfg!(feature = "alpha") && !far,
             })
         }),
-        Event::Partial { id, text, since_speech } => {
+        Event::Partial { id, text, since_speech, asleep: _ } => {
             record("partial", Some(*id), || json!({"text": text, "since_speech_ms": ms(*since_speech)}));
         }
         Event::Commanded { id, heard, vocabulary, commanded, actions, pad_command } => record("commanded", Some(*id), || {
@@ -95,4 +105,34 @@ pub(super) fn settings(settings: &crate::settings::Settings) {
         }
         v
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn nothing_heard_asleep_is_recorded_though_still_finishing() {
+        let heard = |asleep| Event::Partial { id: 1, text: "On the phone".into(), since_speech: Duration::ZERO, asleep };
+        assert!(may_leave(&heard(false), true));
+        assert!(!may_leave(&heard(true), true));
+        assert!(!may_leave(&heard(false), false));
+        assert!(may_leave(&Event::Woke, false));
+        let finished = |asleep| Event::Transcribed {
+            id: 1,
+            text: "On the phone.".into(),
+            audio: Duration::ZERO,
+            level: 0.1,
+            gain: 1.0,
+            microphone: "".into(),
+            pause: None,
+            elapsed: Duration::ZERO,
+            far: false,
+            asleep,
+        };
+        assert!(may_leave(&finished(false), true));
+        assert!(!may_leave(&finished(true), true));
+    }
 }
