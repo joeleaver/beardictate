@@ -283,8 +283,9 @@ pub enum Event {
         pause: Option<Duration>,
         elapsed: Duration,
         far: bool,
-        /// Heard while asleep ([`PipelineConfig::voice_wake`]), so it goes no
-        /// further than this event either.
+        /// Heard while asleep ([`PipelineConfig::voice_wake`]): nothing of it
+        /// goes further than this event, but for what follows the phrase in
+        /// one that wakes it.
         asleep: bool,
     },
     /// Text to deliver now: first take back `take_back` characters (the

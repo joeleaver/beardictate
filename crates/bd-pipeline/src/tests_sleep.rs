@@ -308,7 +308,7 @@ fn heard_asleep(events: &[Event]) -> Vec<(&str, bool)> {
 
 #[test]
 fn what_is_heard_asleep_says_so() {
-    let script = vec!["It was late.", "On the phone.", "Bear, wake up. He left.", "And cold. Bear, go to sleep.", "Still on the phone.", "Hello."];
+    let script = vec!["It was late.", "On the phone.", "Call him back. Bear, wake up. He left.", "And cold. Bear, go to sleep.", "Still on the phone.", "Hello."];
     let p = asleep(Recognizer::Segments(Box::new(ScriptAsr(script.clone()))), PipelineConfig::default());
     p.set_awake(true);
     say(&p, 0);
@@ -321,8 +321,26 @@ fn what_is_heard_asleep_says_so() {
     p.reconfigure(PipelineConfig::default());
     say(&p, 5);
     let events: Vec<Event> = p.finish().try_iter().collect();
-    let asleep = [false, true, false, false, true, false];
+    // What wakes it was said asleep, what comes before the phrase too.
+    let asleep = [false, true, true, false, true, false];
     assert_eq!(heard_asleep(&events), script.into_iter().zip(asleep).collect::<Vec<_>>());
+}
+
+#[test]
+fn audio_heard_asleep_is_not_shared() {
+    // Every test's audio comes to the one sink: these are told by length.
+    const AWAKE: usize = 1717;
+    const ASLEEP: usize = 1719;
+    static SHARED: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+    crate::dump::audio_to(Box::new(|_, samples| SHARED.lock().unwrap().push(samples.len())));
+    let p = asleep(Recognizer::Segments(Box::new(ScriptAsr(vec!["It was late.", "On the phone."]))), PipelineConfig::default());
+    p.set_awake(true);
+    p.push_audio(vec![0.0; AWAKE]);
+    p.set_awake(false);
+    p.push_audio(vec![1.0; ASLEEP]);
+    p.finish();
+    let shared = SHARED.lock().unwrap();
+    assert!(shared.contains(&AWAKE) && !shared.contains(&ASLEEP), "{shared:?}");
 }
 
 #[test]

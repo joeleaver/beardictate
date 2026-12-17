@@ -120,5 +120,19 @@ mod tests {
         assert!(!may_leave(&heard(true), true));
         assert!(!may_leave(&heard(false), false));
         assert!(may_leave(&Event::Woke, false));
+        let finished = |asleep| Event::Transcribed {
+            id: 1,
+            text: "On the phone.".into(),
+            audio: Duration::ZERO,
+            level: 0.1,
+            gain: 1.0,
+            microphone: "".into(),
+            pause: None,
+            elapsed: Duration::ZERO,
+            far: false,
+            asleep,
+        };
+        assert!(may_leave(&finished(false), true));
+        assert!(!may_leave(&finished(true), true));
     }
 }

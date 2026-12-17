@@ -65,7 +65,10 @@ impl Report {
             heard.clone()
         };
         let passed = if far { String::new() } else { text.clone() };
-        let asleep = self.gate.pass(passed.clone()).pass.is_none();
+        // Before it's taken in: one that wakes it was said asleep, with
+        // whatever came before the phrase.
+        let asleep = self.asleep();
+        self.gate.pass(passed.clone());
         // Someone else's audio, and what's said asleep, stays on this computer.
         crate::dump::segment(id, &seg.samples, &heard, !far && !asleep);
         let gain = used.gain.learn(level, if far { 0 } else { words }, audio);
