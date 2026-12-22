@@ -257,7 +257,7 @@ fn deleting_a_group_drops_the_question_about_another() {
     let buttons = |page: &Page| page.app.query_all("button.rinch-button").len();
     let quiet = buttons(&page);
     click_delete(&mut page, 1);
-    assert_eq!(buttons(&page), quiet + 2, "asks about Series: Delete, Keep");
+    assert_eq!(buttons(&page), quiet + 2, "asks about Series: Delete, Cancel");
     click_delete(&mut page, 0);
     assert_eq!(page.saved().len(), 2, "the empty one goes unasked");
     assert_eq!(buttons(&page), quiet - 1, "only its Add went, and nothing is asked");

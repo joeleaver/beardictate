@@ -55,6 +55,10 @@ impl<U: Ui> Worker<U> {
             self.replace_mic();
         }
         self.apply_rest(&old);
+        if old.pad() != self.settings.pad() {
+            // Where the words go can decide what the shortcut is good for.
+            self.publish();
+        }
     }
 
     /// The model and live pipeline settings.

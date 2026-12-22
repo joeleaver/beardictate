@@ -40,7 +40,7 @@ pub fn news(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                 }
             }
             Group { justify: "flex-end", style: "margin-top: 16px;",
-                Button { onclick: close, "Got it" }
+                Button { onclick: close, "Close" }
             }
         }
     }

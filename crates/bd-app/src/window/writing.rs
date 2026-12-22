@@ -1,68 +1,114 @@
-//! The Writing page: quotation marks, punctuation, numbers, paragraphs
-//! and pauses.
+//! The Writing page: what you can say, tidying, quotation marks, paragraphs,
+//! punctuation, numbers, spelling and pauses.
 
 use rinch::prelude::*;
 
+use super::modes::switches;
 use super::sentence_wait::sentence_wait;
 use super::spelling::spelling;
+use crate::models;
 use crate::settings::{Punctuation, QuoteMarks, Settings};
 use crate::ui::{Shared, change};
 use bd_commands::NumberStyle;
 
 pub(super) fn writing(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
-    let m1 = marks(__scope, s, "“Double”, with ‘single’ inside: US, and many UK publishers", QuoteMarks::Double);
-    let m2 = marks(__scope, s, "‘Single’, with “double” inside: traditional British books", QuoteMarks::Single);
-    let c1 = curly(__scope, s, "Curly: “like this” and ‘like this’", true);
-    let c2 = curly(__scope, s, "Straight: \"like this\" and 'like this'", false);
-    let p1 = punct(__scope, s, "Always inside: “To the river,” he said.", Punctuation::Inside);
-    let p2 = punct(__scope, s, "Inside only when they belong to the speech: she called it ‘the end’.", Punctuation::Logical);
-    let t1 = toggle(__scope, s, "When I say “new paragraph”", "And a line break for “new line”. Off, those words are typed.", |st| st.paragraph_on_command, |st| st.paragraph_on_command = !st.paragraph_on_command);
-    let t2 = toggle(__scope, s, "When a different character speaks", "Needs Dialog on (Post-processing page). The post-processing model follows who's speaking.", |st| st.paragraph_on_speaker, |st| st.paragraph_on_speaker = !st.paragraph_on_speaker);
-    let t3 = toggle(__scope, s, "After a long pause", "", |st| st.paragraph_on_pause, |st| st.paragraph_on_pause = !st.paragraph_on_pause);
-    let t4 = toggle(__scope, s, "When the prose calls for one", "A new topic, place or time, as a novelist would break it. The post-processing model decides.", |st| st.paragraph_on_topic, |st| st.paragraph_on_topic = !st.paragraph_on_topic);
-    let t5 = toggle(__scope, s, "Say punctuation out loud", "“comma”, “period” or “full stop”, “question mark”, “exclamation point”, “colon”, “semicolon”, “em dash”, “dot dot dot”. Off, those words are typed.", |st| st.spoken_punctuation, |st| st.spoken_punctuation = !st.spoken_punctuation);
-    let j1 = toggle(__scope, s, "In a list, keep going on the same item after a short pause", "When you go on before the item is closed, unless it had come to a full stop. Off, every pause starts a new item.", |st| st.list_join_pauses, |st| st.list_join_pauses = !st.list_join_pauses);
-    let n1 = numbers(__scope, s, "As you say them", "\u{201C}twenty-five people\u{201D}. Say \u{201C}numeral\u{201D} first for digits: \u{201C}numeral twenty five\u{201D} is 25, \u{201C}numeral first\u{201D} is 1st, \u{201C}numeral four thirty\u{201D} is 4:30.", NumberStyle::AsSaid);
-    let n2 = numbers(__scope, s, "As a style guide writes them", "Words up to one hundred, digits above (234), and digits for money ($300), percentages (12 percent), times (4:30 p.m.) and dates (May 21). \u{201C}Numeral\u{201D} still gives digits.", NumberStyle::StyleGuide);
-    let r1 = run_on(__scope, s, "Leave it open, and open the next paragraph: \u{201C}…the river.  \u{201C}And then…", false);
-    let r2 = run_on(__scope, s, "Close it, and open the next paragraph: \u{201C}…the river.\u{201D}  \u{201C}And then…", true);
-    let b1 = breaks(__scope, s, "A blank line (two returns)", true);
-    let b2 = breaks(__scope, s, "One return, for editors that space paragraphs themselves", false);
-    let (s1, s2, s3) = (s.clone(), s.clone(), s.clone());
-    let sp = spelling(__scope, s);
-    let sw = sentence_wait(__scope, s);
+    let switches = switches(__scope, s);
+    let quotes = quotation_marks(__scope, s);
+    let paragraphs = paragraphs(__scope, s);
+    let spoken = toggle(__scope, s, "Type punctuation marks when I say them", "For example, “comma” or “question mark”. Turn this off to type the words.", |_| true, |st| &mut st.spoken_punctuation);
+    let numbers = numbers(__scope, s);
+    let spelling = spelling(__scope, s);
+    let wait = sentence_wait(__scope, s);
+    let join = toggle(__scope, s, "Allow short pauses within a list item", "Turn this off to start a new item at every pause.", |_| true, |st| &mut st.list_join_pauses);
     rsx! {
         div { style: "display: flex; flex-direction: column; gap: 18px;",
             Title { order: 3, "Writing" }
-            div { style: "display: flex; align-items: center; gap: 10px;",
-                Text { size: "sm", color: "dimmed", "Punctuation, numbers, lists and commands you can say:" }
-                Button { variant: "light", size: "xs", onclick: || crate::ui::open_url(&format!("{}/help.html#commands", crate::update::site())), "What you can say" }
+            div {
+                Button { variant: "light", size: "xs", onclick: || crate::ui::open_help("commands"), "What you can say" }
             }
-            div { style: "display: flex; flex-direction: column; gap: 8px;",
-                Text { style: "font-weight: 600;", "Quotation marks" }
+            {switches}
+            {quotes}
+            {paragraphs}
+            div { style: GROUP,
+                Text { style: HEADING, "Spoken punctuation" }
+                {spoken}
+            }
+            {numbers}
+            {spelling}
+            div { style: GROUP,
+                Text { style: HEADING, "Pauses and lists" }
+                {wait}
+                {join}
+            }
+        }
+    }
+}
+
+const GROUP: &str = "display: flex; flex-direction: column; gap: 8px;";
+const HEADING: &str = "font-weight: 600;";
+
+fn quotation_marks(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
+    let marks = |scope: &mut RenderScope, label, value| radio(scope, s, "quote-marks", label, "", value, |st| &mut st.quote_marks);
+    let (m1, m2) = (marks(__scope, "“Double”", QuoteMarks::Double), marks(__scope, "‘Single’", QuoteMarks::Single));
+    let shape = |scope: &mut RenderScope, label, curly| radio(scope, s, "curly", label, "", curly, |st| &mut st.curly_quotes);
+    let c1 = shape(__scope, "Curly: “like this” and ‘like this’", true);
+    let c2 = shape(__scope, "Straight: \"like this\" and 'like this'", false);
+    let punctuation = |scope: &mut RenderScope, label, value| radio(scope, s, "punctuation", label, "", value, |st| &mut st.punctuation);
+    let p1 = punctuation(__scope, "Always inside: she called it “the end.”", Punctuation::Inside);
+    let p2 = punctuation(__scope, "Inside only in dialog: she called it “the end”.", Punctuation::Logical);
+    let run_on = |scope: &mut RenderScope, label, example, close| radio(scope, s, "run-on", label, example, close, |st| &mut st.close_continued_speech);
+    let r1 = run_on(__scope, "Start the new paragraph with a quotation mark", "“We went to the river. ¶ “Then it rained.”", false);
+    let r2 = run_on(__scope, "Also put one at the end of the first paragraph", "“We went to the river.” ¶ “Then it rained.”", true);
+    rsx! {
+        div { style: "display: flex; flex-direction: column; gap: 18px;",
+            div { style: GROUP,
+                Text { style: HEADING, "Quotation marks" }
                 {m1} {m2}
             }
-            div { style: "display: flex; flex-direction: column; gap: 8px;",
-                Text { style: "font-weight: 600;", "Quote characters" }
+            div { style: GROUP,
+                Text { style: HEADING, "Quotation mark shape" }
                 {c1} {c2}
             }
-            div { style: "display: flex; flex-direction: column; gap: 8px;",
-                Text { style: "font-weight: 600;", "Commas and full stops at the end of a quote" }
+            div { style: GROUP,
+                Text { style: HEADING, "Commas and periods next to a closing quotation mark" }
                 {p1} {p2}
             }
-            div { style: "display: flex; flex-direction: column; gap: 8px;",
-                Text { style: "font-weight: 600;", "Punctuation" }
-                {t5}
+            div { style: GROUP,
+                Text { style: HEADING, "When dialog continues into a new paragraph" }
+                {r1} {r2}
             }
-            {sp}
-            div { style: "display: flex; flex-direction: column; gap: 8px;",
-                Text { style: "font-weight: 600;", "Numbers" }
-                {n1} {n2}
-            }
-            div { style: "display: flex; flex-direction: column; gap: 8px;",
-                Text { style: "font-weight: 600;", "Start a new paragraph" }
-                {t1} {t2} {t3}
-                div { style: {move || if s1.settings.with(|st| st.paragraph_on_pause) { "padding-left: 28px; max-width: 260px;" } else { "display: none;" }},
+        }
+    }
+}
+
+fn paragraphs(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
+    let command = toggle(__scope, s, "When I say “new paragraph”", "Also starts a new line when you say “new line”. Turn this off to type the words.", |_| true, |st| &mut st.paragraph_on_command);
+    // The model starts these two, and knows who speaks only with Dialog.
+    let speaker = toggle(__scope, s, "When a different character speaks", "Needs Dialog.", |st| st.tidy && st.dialog, |st| &mut st.paragraph_on_speaker);
+    let topic = toggle(__scope, s, "When the topic, place or time changes", "Needs Tidy up.", |st| st.tidy, |st| &mut st.paragraph_on_topic);
+    let pause = toggle(__scope, s, "After a long pause", "", |_| true, |st| &mut st.paragraph_on_pause);
+    let space = |scope: &mut RenderScope, label, description, blank| radio(scope, s, "breaks", label, description, blank, |st| &mut st.blank_line_paragraphs);
+    let b1 = space(__scope, "Blank line", "", true);
+    let b2 = space(__scope, "No blank line", "Choose this if your editor adds the space.", false);
+    let (settings, states) = (s.settings, s.models.states);
+    // Hidden, not disabled, with a model that's never told: the engine
+    // ignores it then, and it's kept for another model.
+    let topics = move || settings.with(|st| states.with(|m| models::told_about_topics(&st.cleanup, m)));
+    let s = s.clone();
+    let set_pause = move |v: String| {
+        if let Ok(secs) = v.parse::<f32>() {
+            change(&s, |st| st.pause_paragraph_secs = secs);
+        }
+    };
+    rsx! {
+        div { style: "display: flex; flex-direction: column; gap: 18px;",
+            div { style: GROUP,
+                Text { style: HEADING, "Start a new paragraph" }
+                {command}
+                {speaker}
+                div { style: {move || if topics() { "" } else { "display: none;" }}, {topic} }
+                {pause}
+                div { style: {move || if settings.with(|st| st.paragraph_on_pause) { "padding-left: 28px; max-width: 260px;" } else { "display: none;" }},
                     Select {
                         data: vec![
                             SelectOption::new("2", "2 seconds"),
@@ -70,121 +116,76 @@ pub(super) fn writing(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                             SelectOption::new("4", "4 seconds"),
                             SelectOption::new("6", "6 seconds"),
                         ],
-                        value_fn: move || format!("{}", s2.settings.with(|st| st.pause_paragraph_secs.round() as u32)),
-                        onchange: move |v: String| {
-                            if let Ok(secs) = v.parse::<f32>() {
-                                change(&s3, |st| st.pause_paragraph_secs = secs);
-                            }
-                        },
+                        value_fn: move || format!("{}", settings.with(|st| st.pause_paragraph_secs.round() as u32)),
+                        onchange: set_pause,
                     }
                 }
-                {t4}
             }
-            div { style: "display: flex; flex-direction: column; gap: 8px;",
-                Text { style: "font-weight: 600;", "Pauses" }
-                {sw}
-                {j1}
-            }
-            div { style: "display: flex; flex-direction: column; gap: 8px;",
-                Text { style: "font-weight: 600;", "When a character keeps speaking into a new paragraph" }
-                {r1} {r2}
-            }
-            div { style: "display: flex; flex-direction: column; gap: 8px;",
-                Text { style: "font-weight: 600;", "Between paragraphs" }
+            div { style: GROUP,
+                Text { style: HEADING, "Space between paragraphs" }
                 {b1} {b2}
             }
         }
     }
 }
 
-fn run_on(__scope: &mut RenderScope, s: &Shared, label: &'static str, value: bool) -> NodeHandle {
-    let (a, b) = (s.clone(), s.clone());
+fn numbers(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
+    let style = |scope: &mut RenderScope, label, description, value| radio(scope, s, "numbers", label, description, value, |st| &mut st.numbers);
+    let n1 = style(__scope, "Always words", "“twenty-five people”. Say “numeral” before a number to get digits.", NumberStyle::AsSaid);
+    let n2 = style(__scope, "Mostly words", "Digits for money, percentages, times with a.m. or p.m., dates, and most numbers over one hundred (“three hundred” stays in words).", NumberStyle::StyleGuide);
     rsx! {
-        Radio {
-            name: "run-on",
-            label: label,
-            checked_fn: move || a.settings.with(|st| st.close_continued_speech == value),
-            onchange: move || change(&b, |st| st.close_continued_speech = value),
+        div { style: GROUP,
+            Text { style: HEADING, "Numbers" }
+            {n1} {n2}
         }
     }
 }
 
-fn breaks(__scope: &mut RenderScope, s: &Shared, label: &'static str, value: bool) -> NodeHandle {
-    let (a, b) = (s.clone(), s.clone());
-    rsx! {
-        Radio {
-            name: "breaks",
-            label: label,
-            checked_fn: move || a.settings.with(|st| st.blank_line_paragraphs == value),
-            onchange: move || change(&b, |st| st.blank_line_paragraphs = value),
-        }
-    }
-}
-
+/// A checkbox for a setting (`field`, read from a copy, so that it's named
+/// once), disabled while `applies` says it does nothing.
 fn toggle(
     __scope: &mut RenderScope,
     s: &Shared,
     label: &'static str,
     description: &'static str,
-    get: fn(&Settings) -> bool,
-    flip: fn(&mut Settings),
+    applies: fn(&Settings) -> bool,
+    field: fn(&mut Settings) -> &mut bool,
 ) -> NodeHandle {
-    let (a, b) = (s.clone(), s.clone());
+    let settings = s.settings;
+    let s = s.clone();
     rsx! {
         Checkbox {
             label: label,
             description: description,
-            checked_fn: move || a.settings.with(get),
-            onchange: move || change(&b, flip),
+            disabled: {move || !settings.with(applies)},
+            checked_fn: move || *field(&mut settings.get()),
+            onchange: {let s = s.clone(); move || change(&s, |st| {
+                let on = field(st);
+                *on = !*on;
+            })},
         }
     }
 }
 
-fn marks(__scope: &mut RenderScope, s: &Shared, label: &'static str, value: QuoteMarks) -> NodeHandle {
-    let (a, b) = (s.clone(), s.clone());
+/// One of the choices, by `name`, for a setting.
+fn radio<T: Copy + PartialEq + 'static>(
+    __scope: &mut RenderScope,
+    s: &Shared,
+    name: &'static str,
+    label: &'static str,
+    description: &'static str,
+    value: T,
+    field: fn(&mut Settings) -> &mut T,
+) -> NodeHandle {
+    let settings = s.settings;
+    let s = s.clone();
     rsx! {
         Radio {
-            name: "quote-marks",
-            label: label,
-            checked_fn: move || a.settings.with(|st| st.quote_marks == value),
-            onchange: move || change(&b, |st| st.quote_marks = value),
-        }
-    }
-}
-
-fn numbers(__scope: &mut RenderScope, s: &Shared, label: &'static str, description: &'static str, value: NumberStyle) -> NodeHandle {
-    let (a, b) = (s.clone(), s.clone());
-    rsx! {
-        Radio {
-            name: "numbers",
+            name: name,
             label: label,
             description: description,
-            checked_fn: move || a.settings.with(|st| st.numbers == value),
-            onchange: move || change(&b, |st| st.numbers = value),
-        }
-    }
-}
-
-fn curly(__scope: &mut RenderScope, s: &Shared, label: &'static str, value: bool) -> NodeHandle {
-    let (a, b) = (s.clone(), s.clone());
-    rsx! {
-        Radio {
-            name: "curly",
-            label: label,
-            checked_fn: move || a.settings.with(|st| st.curly_quotes == value),
-            onchange: move || change(&b, |st| st.curly_quotes = value),
-        }
-    }
-}
-
-fn punct(__scope: &mut RenderScope, s: &Shared, label: &'static str, value: Punctuation) -> NodeHandle {
-    let (a, b) = (s.clone(), s.clone());
-    rsx! {
-        Radio {
-            name: "punctuation",
-            label: label,
-            checked_fn: move || a.settings.with(|st| st.punctuation == value),
-            onchange: move || change(&b, |st| st.punctuation = value),
+            checked_fn: move || *field(&mut settings.get()) == value,
+            onchange: move || change(&s, |st| *field(st) = value),
         }
     }
 }

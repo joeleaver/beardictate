@@ -25,7 +25,7 @@ pub enum QuoteMarks {
     Single,
 }
 
-/// Where a comma or full stop goes against a closing quote mark.
+/// Where a comma or period goes against a closing quote mark.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Punctuation {
@@ -315,7 +315,7 @@ impl Settings {
             changed = true;
         }
         if self.cleanup == "off" {
-            // The Post-processing page's own off switch is gone: Tidy up
+            // The model list's own "off" is gone: Tidy up
             // says whether the model runs.
             (self.tidy, self.cleanup) = (false, "auto".into());
             changed = true;
@@ -328,6 +328,8 @@ impl Settings {
         changed
     }
 
+    /// The style as chosen. `topic_paragraphs` holds only for a model that's
+    /// told about topics (`engine/load.rs`, `pipeline_config`).
     pub fn style(&self) -> Style {
         Style {
             quotes: match (self.quote_marks, self.curly_quotes) {

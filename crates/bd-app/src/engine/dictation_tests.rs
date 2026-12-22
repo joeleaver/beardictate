@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use bd_pipeline::Event;
 
-use super::State;
+use super::{Problem, State};
 use super::mic_rig::{BUILT_IN, ROOM, Rig, SPEECH, USB, devices_opened, hotkey, off, settings};
 use crate::mic::fake;
 use crate::settings::Settings;
@@ -261,7 +261,7 @@ fn an_awake_reload_that_fails_is_never_shown_awake() {
     rig.w.request_reload();
     rig.take_load();
     rig.settle();
-    assert_eq!(rig.states_since(from), [State::Loading, State::NeedsYou]);
+    assert_eq!(rig.states_since(from), [State::Loading, State::NeedsYou(Problem::NotDownloaded)]);
     assert!(!rig.w.is_awake());
 }
 
@@ -329,7 +329,7 @@ fn a_load_after_one_that_failed_comes_back_asleep() {
     let mut rig = Rig::awake();
     rig.begin_load();
     rig.fail_load();
-    assert_eq!(rig.state(), State::NeedsYou);
+    assert_eq!(rig.state(), State::NeedsYou(Problem::Load));
     assert_eq!(rig.status().since, None, "not awake");
     rig.begin_load();
     rig.finish_load();

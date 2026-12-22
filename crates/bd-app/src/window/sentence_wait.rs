@@ -1,4 +1,4 @@
-//! Writing › Pauses: how long a pause waits for you to go on before the
+//! Writing › Pauses and lists: how long a pause waits for you to go on before the
 //! sentence ends, and the wait suggested from your own pauses
 //! (`engine/pauses.rs`), which is only ever used when you press its button.
 
@@ -19,15 +19,14 @@ pub(super) fn sentence_wait(__scope: &mut RenderScope, s: &Shared) -> NodeHandle
     Effect::new(move || secs.set(f64::from(settings.with(|st| st.sentence_wait().as_secs_f32()))));
     // The suggestion, when there is one far enough from the wait set.
     let offer = move || {
-        let (wait, pauses) = suggested.get();
         let set = settings.with(|st| st.sentence_wait().as_secs_f32());
-        wait.filter(|w| (w - set).abs() >= NOT_WORTH - 0.01).map(|w| (w, pauses))
+        suggested.get().filter(|w| (w - set).abs() >= NOT_WORTH - 0.01)
     };
     let (s1, s2) = (s.clone(), s.clone());
     rsx! {
         div { style: "display: flex; flex-direction: column; gap: 4px; max-width: 420px;",
             div { style: "display: flex; justify-content: space-between;",
-                Text { size: "sm", "Wait before ending a sentence" }
+                Text { size: "sm", "Pause that ends a sentence" }
                 Text { size: "sm", color: "dimmed", {move || format!("{:.1} s", secs.get())} }
             }
             Slider {
@@ -40,18 +39,18 @@ pub(super) fn sentence_wait(__scope: &mut RenderScope, s: &Shared) -> NodeHandle
                     change(&s1, |st| st.sentence_wait_secs = round_tenth(v as f32));
                 },
             }
-            Text { size: "xs", color: "dimmed", "Longer if you pause to think mid-sentence and get a full stop there; shorter to have each sentence finished, and tidied, sooner. After “and”, “the” or a comma it waits longer still." }
+            Text { size: "xs", color: "dimmed", "Raise this if you get periods in the middle of sentences when you pause." }
             div { style: {move || if offer().is_some() { "display: flex; align-items: center; gap: 10px; padding-top: 4px;" } else { "display: none;" }},
-                Text { size: "sm", {move || offer().map(|(w, pauses)| format!("Suggested for you: {w:.1} s, from your last {pauses} pauses mid-sentence")).unwrap_or_default()} }
+                Text { size: "sm", {move || offer().map(|w| format!("Suggested for you, based on your pauses: {w:.1} s")).unwrap_or_default()} }
                 Button {
                     variant: "light",
                     size: "xs",
                     onclick: move || {
-                        if let (Some(w), _) = suggested.get() {
+                        if let Some(w) = suggested.get() {
                             change(&s2, |st| st.sentence_wait_secs = round_tenth(w));
                         }
                     },
-                    {move || offer().map(|(w, _)| format!("Use {w:.1} s")).unwrap_or_default()}
+                    {move || offer().map(|w| format!("Use {w:.1} s")).unwrap_or_default()}
                 }
             }
         }

@@ -1,6 +1,6 @@
 //! First run: a card above every page until the speech models are
-//! downloaded: the VAD and the chosen recognizer's. The installer ships no weights (DESIGN.md "Windows install and
-//! first run"); the app opens its window with this card when they're missing.
+//! downloaded: the VAD and the chosen recognizer's. The installer ships no
+//! weights (DESIGN.md "Windows install and first run"); the app opens its window with this card when they're missing.
 //! Downloads go through the model manager ([`crate::models::Models`]), so
 //! they resume and can be cancelled like the cleanup models'.
 
@@ -33,17 +33,18 @@ fn downloading(recognizer: SpeechRecognizer, states: &HashMap<String, ModelState
 
 fn failure(recognizer: SpeechRecognizer, states: &HashMap<String, ModelState>) -> Option<String> {
     models::speech(recognizer).iter().find_map(|m| match states.get(&m.id) {
-        Some(ModelState::Failed(e)) => Some(format!("{}: {e}", m.name)),
+        Some(ModelState::Failed(e)) => Some(format!("Couldn\u{2019}t download {}: {e}", m.name)),
         _ => None,
     })
 }
 
-/// What the card asks for, and why.
+/// What the card asks for, and why. The size counts the small models that
+/// come with it (Silero, which hears the pauses, and Nano's tagger).
 fn blurb(recognizer: SpeechRecognizer) -> String {
     let total: u64 = models::speech(recognizer).iter().map(|m| m.total_size()).sum();
     format!(
-        "beardictate listens on your computer, so it needs {} (speech to text) and Silero (which hears your pauses) before it can dictate: {} in all, downloaded once from their makers' published copies and checked byte for byte. The Recognition model page has the other recognizer; post-processing models are optional, on the Post-processing page.",
-        super::recognition::name(recognizer),
+        "beardictate needs {} ({}) to turn your speech into words on your computer. You can choose a different speech model, or add a tidying model, on the Models page.",
+        models::recognizer_name(recognizer),
         size(total)
     )
 }
@@ -75,8 +76,11 @@ pub fn setup_card(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
         div { style: {move || if states.with(|st| missing_speech(chosen(), st).is_empty()) { "display: none;" } else {
                 "display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; margin-bottom: 22px; border-radius: 8px; border: 1px solid var(--rinch-color-blue-4, #74c0fc); background: var(--rinch-color-blue-light, rgba(34,139,230,0.08));"
             }},
-            Text { style: "font-weight: 700; font-size: 15px;", "One more step: the speech models" }
+            Text { style: "font-weight: 700; font-size: 15px;", "Download the speech model" }
             Text { size: "sm", {move || blurb(chosen())} }
+            if cfg!(feature = "alpha") {
+                Text { size: "sm", "This alpha sends your recordings and text to the developer. See About for what is sent." }
+            }
             if states.with(|st| downloading(chosen(), st)) {
                 Progress { value_fn: move || states.with(|st| { let (d, t) = progress(chosen(), st); if t == 0 { 0.0 } else { (d as f64 * 100.0 / t as f64) as f32 } }), size: "lg" }
                 Group {
@@ -86,7 +90,7 @@ pub fn setup_card(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
             } else {
                 Group {
                     Button { onclick: start.clone(),
-                        {move || if states.with(|st| progress(chosen(), st).0) > 0 { "Resume the download" } else { "Download" }}
+                        {move || if states.with(|st| progress(chosen(), st).0) > 0 { "Resume" } else { "Download" }}
                     }
                     if let Some(e) = states.with(|st| failure(chosen(), st)) {
                         Text { size: "sm", color: "red", {e} }

@@ -8,7 +8,8 @@ use rinch::prelude::*;
 use rinch::reactive::{Effect, untracked};
 use rinch::tray::TrayIconImage;
 
-use crate::engine::{self, State, Status};
+use crate::engine::{self, Press, Problem, State, Status};
+use crate::hotkey_wiring::Shortcut;
 use crate::icon::{self, Taskbar};
 use crate::settings::{Paths, Settings, TrayTheme};
 use crate::{engine_send, tray};
@@ -20,10 +21,8 @@ pub struct Shared {
     pub paths: Paths,
     pub settings: Signal<Settings>,
     pub status: Signal<Status>,
-    /// How the hotkey reads in the menu and tooltip.
-    pub hotkey_text: Signal<String>,
-    /// Why the shortcut isn't the one chosen, when the desktop keeps its own.
-    pub hotkey_note: Signal<String>,
+    /// The shortcut there is, whether it works, and what to say about it.
+    pub shortcut: Signal<Shortcut>,
     /// The settings window's current section.
     pub section: Signal<Section>,
     /// The cleanup models: what's downloaded, downloads in progress.
@@ -36,9 +35,9 @@ pub struct Shared {
     /// The window opened only to show "what's new": closing it hides the
     /// window again.
     pub news_opened_window: Signal<bool>,
-    /// The sentence wait suggested from the user's pauses, in seconds, and
-    /// how many pauses it's from (`engine/pauses.rs`).
-    pub sentence_wait_suggested: Signal<(Option<f32>, usize)>,
+    /// The sentence wait suggested from the user's pauses, in seconds
+    /// (`engine/pauses.rs`).
+    pub sentence_wait_suggested: Signal<Option<f32>>,
 }
 
 /// What the engine reports about the microphone, for the Microphone page.
@@ -51,8 +50,8 @@ pub struct MicView {
     /// Whether a test is on, set by the engine alone, so that the two agree
     /// (`window::mic_page` asks it for one).
     pub testing: Signal<bool>,
-    /// The test's recent results: what was heard, and how loud (RMS).
-    pub heard: Signal<Vec<(String, f32)>>,
+    /// The test's recent results: what was heard, the latest first.
+    pub heard: Signal<Vec<String>>,
 }
 
 /// The settings window's sections.
@@ -60,23 +59,26 @@ pub struct MicView {
 pub enum Section {
     General,
     Microphone,
-    Recognition,
-    Cleanup,
     Writing,
     Words,
+    Models,
     About,
 }
 
 impl Section {
-    const ALL: [(Section, &'static str); 7] = [
+    /// Each section's key in the file. (Not the labels: a key read here
+    /// must go on being read.)
+    const ALL: [(Section, &'static str); 6] = [
         (Section::General, "general"),
         (Section::Microphone, "microphone"),
-        (Section::Recognition, "recognition-model"),
-        (Section::Cleanup, "post-processing"),
         (Section::Writing, "writing"),
         (Section::Words, "special-words"),
+        (Section::Models, "models"),
         (Section::About, "about"),
     ];
+
+    /// Pages up to 0.1.32 that are now one.
+    const OLD: [(Section, &'static str); 2] = [(Section::Models, "recognition-model"), (Section::Models, "post-processing")];
 
     fn key(self) -> &'static str {
         Self::ALL.iter().find(|(s, _)| *s == self).map_or("general", |(_, k)| k)
@@ -85,7 +87,7 @@ impl Section {
     /// The section the window was last left on (General the first time).
     pub fn load(paths: &Paths) -> Section {
         let saved = std::fs::read_to_string(&paths.settings_section).unwrap_or_default();
-        Self::ALL.iter().find(|(_, k)| *k == saved.trim()).map_or(Section::General, |(s, _)| *s)
+        Self::ALL.iter().chain(&Self::OLD).find(|(_, k)| *k == saved.trim()).map_or(Section::General, |(s, _)| *s)
     }
 
     /// Remembers it for the next time the window opens, this run or the next.
@@ -120,9 +122,8 @@ impl Shared {
         Shared {
             section: Signal::new(Section::load(&paths)),
             paths,
-            hotkey_text: Signal::new(readable(&settings.hotkey)),
-            hotkey_note: Signal::new(String::new()),
-            status: Signal::new(Status { state: State::Loading, detail: "Starting…".into(), since: None, voice: false, warning: None }),
+            shortcut: Signal::new(Shortcut::works(readable(&settings.hotkey))),
+            status: Signal::new(Status { state: State::Loading, detail: "Starting…".into(), since: None, voice: false, press: Press::Nothing, mic: false, warning: None }),
             settings: Signal::new(settings),
             models,
             mic: MicView {
@@ -134,7 +135,7 @@ impl Shared {
             updates,
             news: Signal::new(Vec::new()),
             news_opened_window: Signal::new(false),
-            sentence_wait_suggested: Signal::new((None, 0)),
+            sentence_wait_suggested: Signal::new(None),
         }
     }
 
@@ -148,7 +149,7 @@ pub struct Bridge {
     status: Signal<Status>,
     settings: Signal<Settings>,
     mic: MicView,
-    sentence_wait_suggested: Signal<(Option<f32>, usize)>,
+    sentence_wait_suggested: Signal<Option<f32>>,
 }
 
 impl engine::Ui for Bridge {
@@ -182,14 +183,14 @@ impl engine::Ui for Bridge {
         });
     }
 
-    fn sentence_wait_suggested(&self, wait: Option<std::time::Duration>, pauses: usize) {
+    fn sentence_wait_suggested(&self, wait: Option<std::time::Duration>) {
         let signal = self.sentence_wait_suggested;
-        rinch::run_on_main_thread(move || signal.set((wait.map(|d| d.as_secs_f32()), pauses)));
+        rinch::run_on_main_thread(move || signal.set(wait.map(|d| d.as_secs_f32())));
     }
 
-    fn heard(&self, text: String, level: f32) {
+    fn heard(&self, text: String) {
         self.mic.heard.update_send(move |h| {
-            h.insert(0, (text, level));
+            h.insert(0, text);
             h.truncate(5);
         });
     }
@@ -202,35 +203,43 @@ pub fn tray_image(status: &Status, theme: TrayTheme) -> TrayIconImage {
 
 /// The tray's tooltip. (The item's title, which Plasma sorts the tray by,
 /// stays "beardictate", so the icon doesn't move as this changes.)
-fn tooltip(status: &Status, hotkey: &str) -> String {
-    let line = state_line(status, hotkey);
+pub fn tooltip(status: &Status, shortcut: &Shortcut) -> String {
+    let line = state_line(status, shortcut.usable());
     match &status.warning {
         Some(warning) => format!("{line}\n\u{26A0} {}", warning.text()),
         None => line,
     }
 }
 
-fn state_line(status: &Status, hotkey: &str) -> String {
+/// What it's doing, and what to do next ([`Press`]).
+fn state_line(status: &Status, shortcut: Option<&str>) -> String {
+    let how = status.press.how(shortcut);
+    let dictating = || {
+        let secs = status.since.map_or(0, |t| t.elapsed().as_secs());
+        format!("Dictating {}:{:02}", secs / 60, secs % 60)
+    };
     match status.state {
-        // "Loading Qwen3.5 4B…", "Switching to Gemma 4 E2B…".
+        // "Loading Qwen3.5 4B…".
         State::Loading => status.detail.clone(),
-        State::Idle => format!("{hotkey} to dictate\n{}", status.detail),
-        State::Asleep => format!("Asleep · say \u{201C}bear, wake up\u{201D} or press {hotkey}\n{}", status.detail),
-        State::MicOff => "Microphone off · turn it on from this menu".into(),
-        // Awake, the hotkey still sends it to sleep (`standby.rs`).
-        State::Reconnecting if status.since.is_some() => format!("{} · press {hotkey} to sleep", status.detail),
-        State::Reconnecting => format!("{} · press {hotkey} to try now", status.detail),
+        State::Idle => format!("{}\n{}", capitalized(&how), status.detail),
+        State::Asleep => format!("Asleep · {how}\n{}", status.detail),
+        State::MicOff => status.press.first(shortcut).unwrap_or_default(),
+        State::Reconnecting => format!("{} · {how}", status.detail),
         State::Listening if status.voice => {
-            let secs = status.since.map_or(0, |t| t.elapsed().as_secs());
-            format!("Listening {}:{:02} · say \u{201C}bear, go to sleep\u{201D} or press {hotkey}\n{}", secs / 60, secs % 60, status.detail)
+            let press = engine::press(shortcut);
+            format!("{} · say \u{201C}bear, go to sleep\u{201D} or {press}\n{}", dictating(), status.detail)
         }
-        State::Listening => {
-            let secs = status.since.map_or(0, |t| t.elapsed().as_secs());
-            format!("Listening {}:{:02} · {hotkey} to stop\n{}", secs / 60, secs % 60, status.detail)
-        }
+        State::Listening => format!("{} · {how}\n{}", dictating(), status.detail),
         State::Cleaning => "Finishing the last sentences…".into(),
-        State::NeedsYou => format!("Needs you: {}", status.detail),
+        State::NeedsYou(Problem::Load) => format!("{}\n{}", status.detail, capitalized(&how)),
+        State::NeedsYou(_) => status.detail.clone(),
     }
+}
+
+/// `text` with its first letter a capital.
+pub fn capitalized(text: &str) -> String {
+    let mut c = text.chars();
+    c.next().map_or_else(String::new, |f| f.to_uppercase().chain(c).collect())
 }
 
 /// The tray's right-click menu for the current state.
@@ -264,6 +273,11 @@ pub fn open_url(url: &str) {
     }
 }
 
+/// Opens the website's help page at `section` (an id in `site/public/help.html`).
+pub fn open_help(section: &str) {
+    open_url(&format!("{}/help.html#{section}", crate::update::site()));
+}
+
 /// Starts the effects that keep tray, settings and hotkey in step. Called
 /// once, from the app's root component.
 pub fn wire(shared: &Shared) {
@@ -271,13 +285,13 @@ pub fn wire(shared: &Shared) {
     let s = shared.clone();
     Effect::new(move || {
         let status = s.status.get();
-        let hotkey = s.hotkey_text.get();
+        let shortcut = s.shortcut.get();
         let theme = s.settings.with(|st| st.tray_theme);
         // An update ready to install adds a menu item.
         let _ = s.updates.phase.get();
         let Some(tray) = tray() else { return };
         let _ = tray.set_icon(&tray_image(&status, theme));
-        let _ = tray.set_tooltip(tooltip(&status, &hotkey));
+        let _ = tray.set_tooltip(tooltip(&status, &shortcut));
         // The menu reads signals of its own; build it untracked so this
         // effect follows the state alone.
         let s = s.clone();
@@ -286,24 +300,24 @@ pub fn wire(shared: &Shared) {
         });
     });
 
-    // Opening a page of models reads the models folder again, to catch
+    // Opening the Models page reads the models folder again, to catch
     // downloads made with `bd models download` or a changed folder.
     let s = shared.clone();
     Effect::new(move || {
         let dir = s.settings.with(|st| st.models_dir.clone());
-        if matches!(s.section.get(), Section::Recognition | Section::Cleanup) {
+        if s.section.get() == Section::Models {
             untracked(|| s.models.refresh(models::store(&dir).as_ref()));
         }
     });
 
-    // While listening, the tooltip's clock ticks.
+    // While dictating, the tooltip's clock ticks.
     fn tick(s: Shared) {
         set_timeout(1000, move || {
             let status = s.status.get();
             if status.state == State::Listening
                 && let Some(tray) = tray()
             {
-                let _ = tray.set_tooltip(tooltip(&status, &s.hotkey_text.get()));
+                let _ = tray.set_tooltip(tooltip(&status, &s.shortcut.get()));
             }
             tick(s);
         });
@@ -328,7 +342,7 @@ pub fn readable(shortcut: &str) -> String {
 /// Every binding is at least two keys (DESIGN.md "Hotkey").
 pub fn check_hotkey(shortcut: &str) -> Result<(), &'static str> {
     let keys = shortcut.split('+').filter(|k| !k.trim().is_empty()).count();
-    if keys < 2 { Err("use at least two keys, e.g. Ctrl+Alt+Space") } else { Ok(()) }
+    if keys < 2 { Err("Use at least two keys, such as Ctrl+Alt+Space.") } else { Ok(()) }
 }
 
 pub fn is_listening(shared: &Shared) -> bool {
@@ -339,21 +353,11 @@ pub fn is_listening(shared: &Shared) -> bool {
 /// the microphone on rather than toggling dictation.
 pub fn main_button(shared: &Shared) -> (&'static str, bool) {
     let status = shared.status.get();
-    match (status.state, status.voice) {
-        (State::Loading, _) => ("Loading…", false),
-        (State::MicOff, _) => ("Turn microphone on", true),
-        (State::Reconnecting, _) if status.since.is_some() => ("Go to sleep", false),
-        (State::Reconnecting, _) => ("Try the microphone now", false),
-        (State::Listening, true) => ("Go to sleep", false),
-        (State::Asleep, _) => ("Wake up", false),
-        (State::Listening, false) => ("Stop dictating", false),
-        _ => ("Start dictating", false),
+    match status.press {
+        _ if status.state == State::Loading => ("Loading…", false),
+        Press::MicOff => ("Turn microphone on", true),
+        press => (press.label(), false),
     }
-}
-
-/// The status window's first line: the same as the tooltip.
-pub fn status_line(shared: &Shared) -> String {
-    tooltip(&shared.status.get(), &shared.hotkey_text.get())
 }
 
 #[cfg(test)]
@@ -371,16 +375,30 @@ mod tests {
 
     #[test]
     fn tooltips_say_what_to_do() {
-        let idle = Status { state: State::Idle, detail: "Post-processing: Qwen3 4B".into(), since: None, voice: false, warning: None };
-        assert_eq!(tooltip(&idle, "Ctrl+Alt+Space"), "Ctrl+Alt+Space to dictate\nPost-processing: Qwen3 4B");
-        let asleep = Status { state: State::Reconnecting, detail: "Reopening".into(), voice: true, ..idle.clone() };
-        assert!(tooltip(&asleep, "F9").contains("press F9 to try now"));
-        let awake = Status { since: Some(std::time::Instant::now()), ..asleep };
-        assert!(tooltip(&awake, "F9").contains("press F9 to sleep"));
+        let idle = Status { state: State::Idle, detail: "Tidying: Qwen3 4B".into(), since: None, voice: false, press: Press::Dictate, mic: false, warning: None };
+        let key = Shortcut::works("Ctrl+Alt+Space".into());
+        assert_eq!(tooltip(&idle, &key), "Press Ctrl+Alt+Space to dictate\nTidying: Qwen3 4B");
         let quiet = Status { warning: Some(engine::Warning::Quiet), ..idle.clone() };
-        assert!(tooltip(&quiet, "Ctrl+Alt+Space").contains("\n\u{26A0} Your microphone is quiet"));
+        assert!(tooltip(&quiet, &key).contains("\n\u{26A0} Your microphone is quiet"));
         let taken = Status { warning: Some(engine::Warning::ShortcutTaken("Ctrl+Space".into())), ..idle };
-        assert!(tooltip(&taken, "Ctrl+Space").contains("Another program is using Ctrl+Space"));
+        assert!(tooltip(&taken, &key).contains("Another program is using Ctrl+Space"));
         assert_eq!(crate::menu::shorten("abcdef", 4), "abc…");
+    }
+
+    /// The page last open, by the key an earlier version saved.
+    #[test]
+    fn the_last_section_is_read_back_and_so_are_the_old_ones() {
+        let dir = std::env::temp_dir().join(format!("bd-section-{}", std::process::id()));
+        let paths = Paths::in_dir(&dir);
+        assert_eq!(Section::load(&paths), Section::General, "the first time");
+        for (section, _) in Section::ALL {
+            section.save(&paths);
+            assert_eq!(Section::load(&paths), section);
+        }
+        for (saved, section) in [("post-processing", Section::Models), ("recognition-model\n", Section::Models), ("gone", Section::General)] {
+            std::fs::write(&paths.settings_section, saved).unwrap();
+            assert_eq!(Section::load(&paths), section, "{saved}");
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -22,7 +22,7 @@ const QUIET: f32 = 0.008;
 /// This many quiet sentences in a row earn a warning.
 const QUIET_RUN: u8 = 3;
 /// What the bear, the tray and Settings say meanwhile.
-pub(super) const QUIET_WARNING: &str = "Your microphone is quiet: turn up its input volume in your system's sound settings, or move closer";
+pub(super) const QUIET_WARNING: &str = "Your microphone is quiet. Turn up its input volume in your system\u{2019}s sound settings, or move closer.";
 
 /// Quiet sentences in a row; whether the notification went out this run,
 /// and whether the warning is showing.
@@ -128,7 +128,7 @@ impl<U: Ui> Worker<U> {
                     self.notifier.notify(
                         "mic-quiet",
                         "Your microphone is quiet",
-                        "Words get missed or misheard. Turn up the microphone's input volume in your system's sound settings, or move closer to it.",
+                        "Turn up its input volume in your system\u{2019}s sound settings, or move closer.",
                     );
                 }
             }
@@ -150,7 +150,7 @@ impl<U: Ui> Worker<U> {
 
     /// The settings to run with now, and the gain to start from.
     pub(super) fn live_config(&self) -> bd_pipeline::PipelineConfig {
-        let mut config = super::pipeline_config(&self.settings, self.starting_gain());
+        let mut config = super::pipeline_config(&self.settings, self.cleanup_template.as_deref(), self.starting_gain());
         config.microphone.clone_from(&self.gain_of);
         config
     }

@@ -143,7 +143,7 @@ impl<U: Ui> Worker<U> {
             self.notifier.notify(
                 "mic",
                 "The microphone is off",
-                "Turn it on from the beardictate menu in the system tray.",
+                "Turn it on from the bear\u{2019}s menu.",
             );
         }
     }

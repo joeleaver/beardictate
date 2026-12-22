@@ -1,4 +1,4 @@
-//! The General page's offer to delete the speech models earlier versions
+//! The Models page's offer to delete the speech models earlier versions
 //! downloaded, which nothing uses now (Parakeet, Nemotron's 560 ms export,
 //! Nano's first export with signed weights).
 
@@ -29,7 +29,7 @@ pub fn old_models(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                             let old = present();
                             let names: Vec<&str> = old.iter().map(|e| e.name.as_str()).collect();
                             let bytes: u64 = old.iter().map(|e| e.files.iter().map(|f| f.size).sum::<u64>()).sum();
-                            format!("Speech models from earlier versions, no longer used: {} ({}).", names.join(", "), size(bytes))
+                            format!("Old speech models you no longer need: {} ({}).", names.join(", "), size(bytes))
                         }} }
                     }
                     if deleting() {
@@ -42,7 +42,7 @@ pub fn old_models(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                                     d.models.delete(store.clone(), &e.id);
                                 }
                             }},
-                            "Delete them"
+                            "Delete"
                         }
                     }
                 }

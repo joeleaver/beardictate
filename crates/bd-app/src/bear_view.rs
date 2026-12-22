@@ -16,7 +16,7 @@ use crate::menu::{Act, Entry};
 
 /// The window's side while it shows only the bear.
 pub const SIDE: f64 = 84.0;
-pub const MENU_WIDTH: f64 = 260.0;
+pub const MENU_WIDTH: f64 = 320.0;
 const ROW: f64 = 30.0;
 const RULE: f64 = 9.0;
 
@@ -145,13 +145,16 @@ pub fn menu(
                 div { key: i, onmouseenter: enter, onmouseleave: leave,
                     match entry.clone() {
                         Entry::Separator => div { style: "height: 1px; margin: 4px 6px; background: rgba(14, 26, 48, 0.12);" },
-                        Entry::Item { label, act: None } => div { class: "bear-row off", span { style: "width: 14px;" } {label} },
-                        Entry::Item { label, act: Some(act) } => div { class: "bear-row live", onclick: move || pick(act), span { style: "width: 14px;" } {label} },
-                        Entry::Check { label, on, act } => div { class: "bear-row live", onclick: move || pick(act),
-                            span { style: "width: 14px;", {if on { "\u{2713}" } else { "" }} } {label}
+                        Entry::Item { label, act: None } => div { class: "bear-row off", span { style: "width: 14px; flex-shrink: 0;" } {label} },
+                        Entry::Item { label, act: Some(act) } => div { class: "bear-row live", onclick: move || pick(act), span { style: "width: 14px; flex-shrink: 0;" } {label} },
+                        Entry::Check { label, on, act: None } => div { class: "bear-row off",
+                            span { style: "width: 14px; flex-shrink: 0;", {if on { "\u{2713}" } else { "" }} } {label}
+                        },
+                        Entry::Check { label, on, act: Some(act) } => div { class: "bear-row live", onclick: move || pick(act),
+                            span { style: "width: 14px; flex-shrink: 0;", {if on { "\u{2713}" } else { "" }} } {label}
                         },
                         Entry::Radio { label, on, act } => div { class: "bear-row live", onclick: move || pick(act),
-                            span { style: "width: 14px;", {if on { "\u{25CF}" } else { "" }} } {label}
+                            span { style: "width: 14px; flex-shrink: 0;", {if on { "\u{25CF}" } else { "" }} } {label}
                         },
                     }
                 }

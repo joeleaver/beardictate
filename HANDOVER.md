@@ -37,6 +37,22 @@ the keyboard from the field just clicked (`window/words_tests.rs`).
 - **Known:** on X11, beardictate's own paste (only when a text can't be typed)
   types "v" into its own fields: the Ctrl of the chord is lost there.
 
+**Merged, not released: Settings reworded and regrouped** (2026-12-22). Six
+pages (DESIGN.md, "Settings window"); one Models page in place of two; the same
+words in the window, menu, tooltip, Bear Pad and notifications.
+
+- **Don't release it without #37**, which makes "Commas and periods next to a
+  closing quotation mark" work with Bear. Without it that setting is shown and
+  does nothing with the default model.
+- **With the next release:** publish the site too. Its help and download
+  pages name the new pages and labels, and Settings opens `help.html#commands`,
+  `help.html#word-breaks` and `download.html#alpha`. The home page still says
+  "post-processing": left as it is on purpose.
+- **On NICO-TOP:** look over every page, scrolled to its end, and the first-run
+  card; the tray's tooltip and menu (Dialog grayed out without Tidy up); a
+  shortcut another program holds (General shows the key with a note under it);
+  a notification.
+
 ## Earlier: 0.1.31 (2026-12-16, site v35)
 
 **0.1.31 is published** (2026-12-16, site v35, from main `abc10e7`, PR #34;
