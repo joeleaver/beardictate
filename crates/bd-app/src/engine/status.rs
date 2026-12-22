@@ -3,7 +3,7 @@
 
 use std::time::Instant;
 
-use super::{Ui, Worker, inject, load, mic_check, mic_recover, mic_silence};
+use super::{Press, Ui, Worker, inject, load, mic_check, mic_recover, mic_silence};
 
 /// What stops it dictating.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +45,10 @@ pub struct Status {
     pub since: Option<Instant>,
     /// Always listening: the hotkey wakes and sends to sleep.
     pub voice: bool,
+    /// What the shortcut, or a click on the bear, does now.
+    pub press: Press,
+    /// Always listening: the microphone is on, or being got back.
+    pub mic: bool,
     /// Something the user should fix, shown on the bear, in the tray's
     /// tooltip and menu and in Settings (a notification alone can be
     /// silenced by the system).
@@ -59,8 +63,8 @@ pub enum ShortcutState {
     Works(String),
     /// Another program holds this one.
     Taken(String),
-    /// There's none to press: the desktop declined it or is still asking,
-    /// or it couldn't be registered.
+    /// There's none known to work: the desktop declined it, is still asking
+    /// or didn't say which it is, or it couldn't be registered.
     Unusable,
 }
 
@@ -120,7 +124,16 @@ impl<U: Ui> Worker<U> {
         let finishing = self.cleaning() && self.reconnecting();
         crate::telemetry::set_dictating(finishing || matches!(state, State::Listening | State::Cleaning));
         let warning = self.warning();
-        self.ui.status(Status { state, detail, since: self.listening_since, voice: self.settings.voice_wake, warning });
+        let mic = self.standby || self.reconnecting();
+        self.ui.status(Status {
+            state,
+            detail,
+            since: self.listening_since,
+            voice: self.settings.voice_wake,
+            press: self.press(),
+            mic,
+            warning,
+        });
         self.pad.look.set(state);
         self.sync_pad();
     }

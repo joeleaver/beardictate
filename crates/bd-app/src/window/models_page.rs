@@ -36,10 +36,11 @@ fn loading_note(status: &Status) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::Press;
 
     #[test]
     fn only_a_load_or_its_failure_is_said() {
-        let note = |state| loading_note(&Status { state, detail: "no such file".into(), since: None, voice: true, warning: None });
+        let note = |state| loading_note(&Status { state, detail: "no such file".into(), since: None, voice: true, press: Press::Nothing, mic: false, warning: None });
         assert_eq!(note(State::Loading).as_deref(), Some("No such file"));
         assert_eq!(note(State::NeedsYou(Problem::Load)).as_deref(), Some("No such file"));
         for state in [State::NeedsYou(Problem::NotDownloaded), State::NeedsYou(Problem::Typing), State::Idle, State::Listening, State::Asleep] {

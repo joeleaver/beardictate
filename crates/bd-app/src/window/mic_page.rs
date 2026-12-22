@@ -151,10 +151,11 @@ pub fn microphone(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::Press;
 
     #[test]
     fn the_banner_says_what_is_wrong_with_the_microphone() {
-        let ok = Status { state: State::Asleep, detail: String::new(), since: None, voice: true, warning: None };
+        let ok = Status { state: State::Asleep, detail: String::new(), since: None, voice: true, press: Press::Wake, mic: true, warning: None };
         assert_eq!(mic_banner(&ok), None);
         let silent = Status { warning: Some(Warning::Silent), ..ok.clone() };
         assert!(mic_banner(&silent).is_some_and(|t| t.starts_with("No sound") && t.ends_with("Microphone.")));

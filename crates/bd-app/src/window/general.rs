@@ -10,6 +10,7 @@ use rinch::hotkey::{CaptureStep, HotkeyCapture};
 use rinch::prelude::*;
 
 use super::modes::modes;
+use crate::engine::Press;
 use crate::settings::TrayTheme;
 use crate::ui::{Shared, change, check_hotkey};
 
@@ -62,7 +63,7 @@ pub(super) fn general(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     let (s1, s2, s3, s4, s5, s6) = (s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone());
     let modes = modes(__scope, s);
     let listening = always_listening(__scope, s);
-    let (settings, shortcut) = (s.settings, s.shortcut);
+    let (settings, shortcut, status) = (s.settings, s.shortcut, s.status);
     let paths = s.paths.clone();
     let login = Signal::new(paths.starts_at_login());
     rsx! {
@@ -72,14 +73,10 @@ pub(super) fn general(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
             div { style: "display: flex; flex-direction: column; gap: 6px;",
                 Text { style: "font-weight: 600;", "Shortcut" }
                 Text { size: "sm", color: "dimmed",
-                    {move || if settings.with(|st| st.voice_wake) {
-                        "Press to start dictating, and again to go to sleep. You can also click the bear or the tray icon."
-                    } else {
-                        "Press to start dictating, and again to stop. You can also click the bear or the tray icon."
-                    }}
+                    {move || shortcut.with(|sc| what_it_does(status.get().press, sc.usable(), settings.with(|st| st.voice_wake)))}
                 }
                 Group {
-                    Kbd { {move || shortcut.with(|sc| sc.key.clone().unwrap_or_else(|| "None".into()))} }
+                    Kbd { {move || shortcut.with(|sc| sc.shown.clone())} }
                     Button { variant: "light", size: "xs", disabled: {move || capturing.get()}, onclick: { let f = start_capture.clone(); move || f() }, "Change…" }
                 }
                 if !note.with(String::is_empty) {
@@ -175,6 +172,16 @@ const MODIFIERS: [(&str, &str, Held); 4] = [
     ("Alt", "AltLeft", |k| k.alt),
     ("Super", "SuperLeft", |k| k.meta),
 ];
+
+/// The line under "Shortcut": what it does, or without one that works what a
+/// click does, or what's to be put right first. `voice`: always listening.
+fn what_it_does(press: Press, key: Option<&str>, voice: bool) -> String {
+    let again = if voice { "again to go to sleep" } else { "again to stop" };
+    press.first(key).unwrap_or_else(|| match key {
+        Some(_) => format!("Press to start dictating, and {again}. You can also click the bear or the tray icon."),
+        None => format!("Click the bear or the tray icon to start dictating, and {again}."),
+    })
+}
 
 /// Feeds a key to the shortcut capture. A key whose event says a modifier
 /// is held that the capture never saw go down (a platform or input that

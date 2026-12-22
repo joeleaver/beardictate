@@ -7,7 +7,7 @@
 //! tried once, so the hotkey stayed dead until a restart, and every
 //! settings change tried and failed again (2026-11-05 telemetry).
 
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use rinch::hotkey::{self, Binding, HotkeyError, HotkeySpec, HotkeyState};
@@ -17,7 +17,7 @@ use rinch::reactive::{Effect, untracked};
 use crate::engine::{Command, ShortcutState};
 use crate::engine_send;
 use crate::settings::Settings;
-use crate::ui::{Shared, check_hotkey, readable};
+use crate::ui::{Shared, capitalized, check_hotkey, readable};
 
 /// How long to wait before trying a taken shortcut again: soon at first
 /// (a program still starting up, or our previous copy still quitting),
@@ -32,9 +32,10 @@ fn retry_after_ms(tries: u32) -> u32 {
 /// The shortcut as the window, the menu and the tooltip show it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shortcut {
-    /// As people write it; `None` when there's none.
-    pub key: Option<String>,
-    /// Whether pressing it does something.
+    /// What Settings shows for it: the keys as people write them, or that
+    /// there are none, or that they aren't known.
+    pub shown: String,
+    /// Whether `shown` is keys that do something when pressed.
     pub works: bool,
     /// What's wrong with it, or who chose it; empty for nothing to say.
     pub note: String,
@@ -43,52 +44,110 @@ pub struct Shortcut {
 impl Shortcut {
     /// One that works, with nothing to say about it.
     pub fn works(key: String) -> Self {
-        Shortcut { key: Some(key), works: true, note: String::new() }
+        Shortcut { shown: key, works: true, note: String::new() }
     }
 
-    fn broken(key: Option<String>, note: String) -> Self {
-        Shortcut { key, works: false, note }
+    fn broken(shown: impl Into<String>, note: impl Into<String>) -> Self {
+        Shortcut { shown: shown.into(), works: false, note: note.into() }
     }
 
-    /// The shortcut to tell people to press, if there's one that works.
+    /// The shortcut to tell people to press, if there's one known to work.
     pub fn usable(&self) -> Option<&str> {
-        self.key.as_deref().filter(|_| self.works)
+        self.works.then_some(self.shown.as_str())
     }
 
     /// The same for the engine; `taken`: another program holds it.
-    fn for_engine(&self, taken: bool) -> ShortcutState {
-        match (self.usable(), &self.key) {
-            (Some(key), _) => ShortcutState::Works(key.to_string()),
-            (None, Some(key)) if taken => ShortcutState::Taken(key.clone()),
-            _ => ShortcutState::Unusable,
+    pub fn for_engine(&self, taken: bool) -> ShortcutState {
+        match self.usable() {
+            Some(key) => ShortcutState::Works(key.to_string()),
+            None if taken => ShortcutState::Taken(self.shown.clone()),
+            None => ShortcutState::Unusable,
         }
     }
 
     /// What `b`, for the shortcut `wanted`, comes to.
-    fn bound(b: &Binding, wanted: &str) -> Self {
+    pub fn bound(b: &Binding, wanted: &str) -> Self {
         let wanted = readable(wanted);
         match b {
             Binding::Exact(sc) => Self::works(readable(&sc.to_string())),
+            Binding::Pending => Self::broken(wanted, "Your desktop is asking you to approve this shortcut."),
+            Binding::Declined => Self::broken("None", "Your desktop declined the shortcut."),
             // The desktop (a Wayland portal) keeps its own shortcut: say where
             // to change it when it isn't the one chosen here.
-            Binding::SystemChosen { description: Some(d) } if !d.trim().is_empty() && !d.eq_ignore_ascii_case(&wanted) => Shortcut {
-                note: format!("Your desktop set this shortcut to {d}. Change it in your desktop\u{2019}s shortcut settings."),
-                ..Self::works(d.clone())
+            Binding::SystemChosen { description } => match description.as_deref().and_then(described) {
+                Some(key) if key.eq_ignore_ascii_case(&wanted) => Self::works(wanted),
+                Some(key) => Shortcut {
+                    note: format!("Your desktop set this shortcut to {key}. Change it in your desktop\u{2019}s shortcut settings."),
+                    ..Self::works(key)
+                },
+                None => Self::unknown(),
             },
-            Binding::Pending => Self::broken(Some(wanted), "Your desktop is asking you to approve this shortcut.".into()),
-            Binding::Declined => Self::broken(None, "Your desktop declined the shortcut. Click the bear to dictate.".into()),
-            _ => Self::works(wanted),
+            _ => Self::unknown(),
         }
     }
 
+    /// The desktop gave no keys. KDE and GNOME do that when none are
+    /// assigned (KDE's dialog turned down, at the next start), Hyprland
+    /// always, GNOME also for more than two: there may be one or not.
+    fn unknown() -> Self {
+        Self::broken("Not known", "Your desktop didn\u{2019}t say which keys it uses, if any. Look in your desktop\u{2019}s shortcut settings.")
+    }
+
     /// What `wanted` failing to register comes to.
-    fn failed(wanted: &str, e: &HotkeyError) -> Self {
+    pub fn failed(wanted: &str, e: &HotkeyError) -> Self {
         let key = readable(wanted);
         let note = match e {
             HotkeyError::Conflict(_) => format!("Another program is using {key}. Choose a different shortcut, or close that program."),
             e => format!("This shortcut couldn\u{2019}t be set: {e}"),
         };
-        Self::broken(Some(key), note)
+        Self::broken(key, note)
+    }
+}
+
+/// The keys in a desktop's description of a shortcut; `None` if it's blank.
+/// KDE gives the keys alone ("Meta+Z"), GNOME a sentence in the user's
+/// language with its own spelling in it ("Press <ctrl>grave").
+fn described(text: &str) -> Option<String> {
+    let text = text.trim();
+    let mut rest = text.find('<').map_or("", |at| &text[at..]);
+    let mut keys = String::new();
+    while let Some((modifier, after)) = rest.strip_prefix('<').and_then(|r| r.split_once('>')) {
+        keys += &capitalized(modifier);
+        keys.push('+');
+        rest = after;
+    }
+    let end = rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '_').unwrap_or(rest.len());
+    if keys.is_empty() || end == 0 {
+        // Not GNOME's spelling: as it is.
+        let text = text.strip_prefix("Press ").unwrap_or(text);
+        return (!text.is_empty()).then(|| text.to_string());
+    }
+    let key = &rest[..end];
+    Some(keys + &if key == "grave" { "`".to_string() } else { capitalized(key) })
+}
+
+/// The tries at a taken shortcut: one timer at most, for whichever is wanted
+/// when it goes off.
+#[derive(Default)]
+struct Retry {
+    armed: bool,
+    tries: u32,
+    /// The shortcut found taken at the last attempt.
+    taken: Option<String>,
+}
+
+impl Retry {
+    /// `wanted` is taken: how long to set a timer for, unless one is set.
+    fn found_taken(&mut self, wanted: &str) -> Option<u32> {
+        self.taken = Some(wanted.to_string());
+        (!std::mem::replace(&mut self.armed, true)).then(|| retry_after_ms(self.tries))
+    }
+
+    /// The timer went off: the shortcut to try, if one is still taken.
+    fn due(&mut self) -> Option<String> {
+        self.armed = false;
+        self.tries += 1;
+        self.taken.take()
     }
 }
 
@@ -97,9 +156,7 @@ struct Wiring {
     shown: Signal<Shortcut>,
     settings: Signal<Settings>,
     slot: Rc<RefCell<Option<hotkey::Hotkey>>>,
-    /// A retry is waiting on a timer (only ever one).
-    retry_armed: Rc<Cell<bool>>,
-    tries: Rc<Cell<u32>>,
+    retry: Rc<RefCell<Retry>>,
 }
 
 /// Registers the dictation hotkey and rebinds it when the setting changes.
@@ -108,8 +165,7 @@ pub fn wire_hotkey(shared: &Shared) {
         shown: shared.shortcut,
         settings: shared.settings,
         slot: Rc::new(RefCell::new(None)),
-        retry_armed: Rc::new(Cell::new(false)),
-        tries: Rc::new(Cell::new(0)),
+        retry: Rc::default(),
     };
     // Only the shortcut itself matters here: the engine saves the settings
     // for other reasons (the microphone going away, say), and each save
@@ -121,7 +177,7 @@ pub fn wire_hotkey(shared: &Shared) {
     Effect::new(move || {
         let shortcut = wanted.get();
         untracked(|| {
-            w.tries.set(0);
+            w.retry.borrow_mut().tries = 0;
             w.apply(&shortcut);
         });
     });
@@ -134,8 +190,9 @@ impl Wiring {
 
     /// Makes the hotkey `wanted`: rebinds a registered one, or registers.
     fn apply(&self, wanted: &str) {
+        self.retry.borrow_mut().taken = None;
         if let Err(why) = check_hotkey(wanted) {
-            self.show(Shortcut::broken(None, why.into()), false);
+            self.show(Shortcut::broken("None", why), false);
             return;
         }
         let result = {
@@ -168,7 +225,7 @@ impl Wiring {
             }
         }) {
             Ok(hk) => {
-                let tries = self.tries.replace(0);
+                let tries = std::mem::take(&mut self.retry.borrow_mut().tries);
                 tracing::info!(backend = ?hotkey::backend(), binding = ?hk.binding(), tries, "hotkey registered");
                 self.show(Shortcut::bound(&hk.binding(), wanted), false);
                 let w = self.clone();
@@ -180,7 +237,7 @@ impl Wiring {
     }
 
     fn failed(&self, wanted: &str, e: &HotkeyError) {
-        let tries = self.tries.get();
+        let tries = self.retry.borrow().tries;
         // Logged once per shortcut, not every retry.
         if tries == 0 {
             tracing::warn!("hotkey {wanted}: {e}");
@@ -190,24 +247,19 @@ impl Wiring {
         let taken = matches!(e, HotkeyError::Conflict(_));
         self.show(Shortcut::failed(wanted, e), taken);
         if taken {
-            self.retry(wanted.to_string());
+            self.retry(wanted);
         }
     }
 
-    /// Tries a taken shortcut again later, while it's still the one wanted.
-    fn retry(&self, wanted: String) {
-        if self.retry_armed.replace(true) {
-            return;
-        }
-        let delay = retry_after_ms(self.tries.get());
+    /// Tries a taken shortcut again later.
+    fn retry(&self, wanted: &str) {
+        let Some(delay) = self.retry.borrow_mut().found_taken(wanted) else { return };
         let w = self.clone();
         set_timeout(delay, move || {
-            w.retry_armed.set(false);
-            if w.wanted() != wanted {
-                return; // A new shortcut was chosen; its own attempt ran.
+            let due = w.retry.borrow_mut().due();
+            if let Some(wanted) = due {
+                w.apply(&wanted);
             }
-            w.tries.set(w.tries.get() + 1);
-            w.apply(&wanted);
         });
     }
 }
@@ -224,35 +276,82 @@ mod tests {
         assert_eq!(retry_after_ms(1000), 30_000);
     }
 
+    /// A second taken shortcut chosen while the first one's timer runs is
+    /// what that timer tries; one that works needs no try.
     #[test]
-    fn the_key_and_what_to_say_about_it_are_apart() {
-        let wanted = "Ctrl+Backquote";
-        let system = |d: Option<&str>| Shortcut::bound(&Binding::SystemChosen { description: d.map(Into::into) }, wanted);
-        for same in [None, Some("Ctrl+`"), Some("ctrl+`"), Some("")] {
-            assert_eq!(system(same), Shortcut::works("Ctrl+`".into()), "{same:?}");
-        }
-        let other = system(Some("Meta+Z"));
-        assert_eq!(other.usable(), Some("Meta+Z"));
-        assert!(other.note.contains("Meta+Z"), "{}", other.note);
+    fn the_shortcut_last_found_taken_is_the_one_tried_again() {
+        let mut r = Retry::default();
+        assert_eq!(r.found_taken("Ctrl+Space"), Some(5_000));
+        assert_eq!(r.found_taken("Ctrl+Alt+D"), None, "one timer");
+        assert_eq!(r.due().as_deref(), Some("Ctrl+Alt+D"));
+        assert_eq!(r.found_taken("Ctrl+Alt+D"), Some(5_000), "and again");
+        r.taken = None; // It was changed, and works.
+        assert_eq!(r.due(), None);
+        assert!(!r.armed);
+    }
 
-        // Not to be pressed yet, or at all.
-        let pending = Shortcut::bound(&Binding::Pending, wanted);
-        assert_eq!((pending.key.as_deref(), pending.usable()), (Some("Ctrl+`"), None));
-        let declined = Shortcut::bound(&Binding::Declined, wanted);
-        assert_eq!((declined.key.as_deref(), declined.usable()), (None, None));
-        let taken = Shortcut::failed(wanted, &HotkeyError::Conflict(wanted.into()));
-        assert_eq!((taken.key.as_deref(), taken.usable()), (Some("Ctrl+`"), None));
-        let refused = Shortcut::failed(wanted, &HotkeyError::Platform("no".into()));
-        assert_eq!((refused.key.as_deref(), refused.usable()), (Some("Ctrl+`"), None));
-        // What the engine hears of each.
-        assert_eq!(system(None).for_engine(false), ShortcutState::Works("Ctrl+`".into()));
-        assert_eq!(other.for_engine(false), ShortcutState::Works("Meta+Z".into()));
-        assert_eq!(taken.for_engine(true), ShortcutState::Taken("Ctrl+`".into()));
-        for s in [&pending, &declined, &refused] {
-            assert_eq!(s.for_engine(false), ShortcutState::Unusable, "{s:?}");
+    const WANTED: &str = "Ctrl+Backquote";
+
+    fn system(description: Option<&str>) -> Shortcut {
+        Shortcut::bound(&Binding::SystemChosen { description: description.map(Into::into) }, WANTED)
+    }
+
+    #[test]
+    fn the_keys_and_what_to_say_about_them_are_apart() {
+        for same in ["Ctrl+`", "ctrl+`", "Press <ctrl>grave", "Dr\u{FC}cken Sie <Control>grave"] {
+            let same = system(Some(same));
+            assert!(same.usable().is_some_and(|k| k.ends_with("+`")), "{same:?}");
         }
-        for s in [pending, declined, taken, refused] {
+        assert_eq!(system(Some("Press <ctrl>grave")), Shortcut::works("Ctrl+`".into()));
+        for (says, key) in [("Meta+Z", "Meta+Z"), ("Meta+Page Up", "Meta+Page Up"), ("Press <super><shift>z or <alt>b", "Super+Shift+Z"), ("Ctrl+<", "Ctrl+<"), ("Press F9", "F9")] {
+            let other = system(Some(says));
+            assert_eq!(other.usable(), Some(key));
+            assert!(other.note.contains(key), "{}", other.note);
+        }
+        // Not to be pressed yet, or at all.
+        let conflict = HotkeyError::Conflict(WANTED.into());
+        for (s, shown) in [
+            (Shortcut::bound(&Binding::Pending, WANTED), "Ctrl+`"),
+            (Shortcut::bound(&Binding::Declined, WANTED), "None"),
+            (Shortcut::failed(WANTED, &conflict), "Ctrl+`"),
+            (Shortcut::failed(WANTED, &HotkeyError::Platform("no".into())), "Ctrl+`"),
+        ] {
+            assert_eq!((s.shown.as_str(), s.usable()), (shown, None));
             assert!(!s.note.is_empty(), "{s:?} says why");
+        }
+    }
+
+    /// There may be keys or not: none are named, nor said to be missing.
+    #[test]
+    fn keys_the_desktop_does_not_name_are_not_known() {
+        for blank in [None, Some(""), Some("  ")] {
+            let s = system(blank);
+            assert_eq!((s.usable(), s.shown.as_str()), (None, "Not known"), "{blank:?}");
+            assert!(s.note.contains("if any"), "{}", s.note);
+        }
+    }
+
+    /// The window and the engine hear of it together.
+    #[test]
+    fn what_became_of_it_reaches_the_engine() {
+        let sent = crate::engine_sent();
+        let w = Wiring {
+            shown: Signal::new(Shortcut::works("Ctrl+`".into())),
+            settings: Signal::new(Settings::default()),
+            slot: Rc::default(),
+            retry: Rc::default(),
+        };
+        let taken = Shortcut::failed(WANTED, &HotkeyError::Conflict(WANTED.into()));
+        for (s, is_taken, state) in [
+            (system(Some("Meta+Z")), false, ShortcutState::Works("Meta+Z".into())),
+            (taken, true, ShortcutState::Taken("Ctrl+`".into())),
+            (system(None), false, ShortcutState::Unusable),
+            (Shortcut::bound(&Binding::Pending, WANTED), false, ShortcutState::Unusable),
+        ] {
+            w.show(s.clone(), is_taken);
+            assert_eq!(w.shown.get(), s);
+            let Ok(Command::Shortcut(told)) = sent.try_recv() else { panic!("the engine wasn't told of {s:?}") };
+            assert_eq!(told, state);
         }
     }
 }

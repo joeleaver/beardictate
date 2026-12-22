@@ -10,7 +10,7 @@ use rinch::testing::TestApp;
 use super::general::general;
 use super::models_page::models_page;
 use super::writing::writing;
-use crate::engine::{Command, Problem, State, Status};
+use crate::engine::{Command, Press, Problem, State, Status};
 use crate::hotkey_wiring::Shortcut;
 use crate::models::{ModelState, catalog};
 use crate::settings::{Paths, Settings};
@@ -184,9 +184,15 @@ fn the_shortcut_and_what_is_wrong_with_it_are_shown_apart() {
     page.shared.shortcut.set(Shortcut::works("Ctrl+`".into()));
     page.app.settle();
     assert_eq!(key(&page), "Ctrl+`");
-    page.shared.shortcut.set(Shortcut { key: None, works: false, note: "Your desktop declined the shortcut.".into() });
+    assert!(page.says("Press to start dictating, and again to go to sleep. You can also click the bear or the tray icon."));
+    page.shared.status.update(|st| st.press = Press::MicOff);
+    page.app.settle();
+    assert!(page.says("Microphone off · turn it on from the bear\u{2019}s menu") && !page.says("Press to start"));
+    page.shared.status.update(|st| st.press = Press::Wake);
+    page.shared.shortcut.set(Shortcut { shown: "None".into(), works: false, note: "Your desktop declined the shortcut.".into() });
     page.app.settle();
     assert_eq!(key(&page), "None");
+    assert!(page.says("Click the bear or the tray icon to start dictating, and again to go to sleep."));
     assert!(page.says("Your desktop declined the shortcut."));
 }
 
@@ -212,7 +218,7 @@ fn a_model_file_of_ones_own_is_used_by_its_button() {
 #[test]
 fn the_models_page_says_why_they_did_not_load() {
     let mut page = Page::open(models_page, |_| ());
-    let status = |state| Status { state, detail: "no such file".into(), since: None, voice: false, warning: None };
+    let status = |state| Status { state, detail: "no such file".into(), since: None, voice: false, press: Press::RetryLoad, mic: false, warning: None };
     page.shared.status.set(status(State::NeedsYou(Problem::Load)));
     page.app.settle();
     assert!(page.says("No such file"));

@@ -8,7 +8,7 @@ use rinch::prelude::*;
 use rinch::reactive::{Effect, untracked};
 use rinch::tray::TrayIconImage;
 
-use crate::engine::{self, State, Status};
+use crate::engine::{self, Press, Problem, State, Status};
 use crate::hotkey_wiring::Shortcut;
 use crate::icon::{self, Taskbar};
 use crate::settings::{Paths, Settings, TrayTheme};
@@ -123,7 +123,7 @@ impl Shared {
             section: Signal::new(Section::load(&paths)),
             paths,
             shortcut: Signal::new(Shortcut::works(readable(&settings.hotkey))),
-            status: Signal::new(Status { state: State::Loading, detail: "Starting…".into(), since: None, voice: false, warning: None }),
+            status: Signal::new(Status { state: State::Loading, detail: "Starting…".into(), since: None, voice: false, press: Press::Nothing, mic: false, warning: None }),
             settings: Signal::new(settings),
             models,
             mic: MicView {
@@ -203,7 +203,7 @@ pub fn tray_image(status: &Status, theme: TrayTheme) -> TrayIconImage {
 
 /// The tray's tooltip. (The item's title, which Plasma sorts the tray by,
 /// stays "beardictate", so the icon doesn't move as this changes.)
-fn tooltip(status: &Status, shortcut: &Shortcut) -> String {
+pub fn tooltip(status: &Status, shortcut: &Shortcut) -> String {
     let line = state_line(status, shortcut.usable());
     match &status.warning {
         Some(warning) => format!("{line}\n\u{26A0} {}", warning.text()),
@@ -211,13 +211,9 @@ fn tooltip(status: &Status, shortcut: &Shortcut) -> String {
     }
 }
 
-/// What the tooltip and the Bear Pad say with the microphone turned off.
-pub const MIC_OFF: &str = "Microphone off · turn it on from the bear\u{2019}s menu";
-
-/// What it's doing, and what to do next: with the shortcut, or without one
-/// that works by a click on the bear (the tray's icon is one too).
+/// What it's doing, and what to do next ([`Press`]).
 fn state_line(status: &Status, shortcut: Option<&str>) -> String {
-    let press = shortcut.map_or_else(|| "click the bear".to_string(), |sc| format!("press {sc}"));
+    let how = status.press.how(shortcut);
     let dictating = || {
         let secs = status.since.map_or(0, |t| t.elapsed().as_secs());
         format!("Dictating {}:{:02}", secs / 60, secs % 60)
@@ -225,17 +221,17 @@ fn state_line(status: &Status, shortcut: Option<&str>) -> String {
     match status.state {
         // "Loading Qwen3.5 4B…".
         State::Loading => status.detail.clone(),
-        State::Idle => format!("{} to dictate\n{}", capitalized(&press), status.detail),
-        State::Asleep => format!("Asleep · say \u{201C}bear, wake up\u{201D} or {press}\n{}", status.detail),
-        State::MicOff => MIC_OFF.into(),
-        // Awake, the hotkey still sends it to sleep (`standby.rs`).
-        State::Reconnecting if status.since.is_some() => format!("{} · {press} to go to sleep", status.detail),
-        State::Reconnecting => format!("{} · {press} to try again", status.detail),
+        State::Idle => format!("{}\n{}", capitalized(&how), status.detail),
+        State::Asleep => format!("Asleep · {how}\n{}", status.detail),
+        State::MicOff => status.press.first(shortcut).unwrap_or_default(),
+        State::Reconnecting => format!("{} · {how}", status.detail),
         State::Listening if status.voice => {
+            let press = engine::press(shortcut);
             format!("{} · say \u{201C}bear, go to sleep\u{201D} or {press}\n{}", dictating(), status.detail)
         }
-        State::Listening => format!("{} · {press} to stop\n{}", dictating(), status.detail),
+        State::Listening => format!("{} · {how}\n{}", dictating(), status.detail),
         State::Cleaning => "Finishing the last sentences…".into(),
+        State::NeedsYou(Problem::Load) => format!("{}\n{}", status.detail, capitalized(&how)),
         State::NeedsYou(_) => status.detail.clone(),
     }
 }
@@ -357,15 +353,10 @@ pub fn is_listening(shared: &Shared) -> bool {
 /// the microphone on rather than toggling dictation.
 pub fn main_button(shared: &Shared) -> (&'static str, bool) {
     let status = shared.status.get();
-    match (status.state, status.voice) {
-        (State::Loading, _) => ("Loading…", false),
-        (State::MicOff, _) => ("Turn microphone on", true),
-        (State::Reconnecting, _) if status.since.is_some() => ("Go to sleep", false),
-        (State::Reconnecting, _) => ("Try the microphone again", false),
-        (State::Listening, true) => ("Go to sleep", false),
-        (State::Asleep, _) => ("Wake up", false),
-        (State::Listening, false) => ("Stop dictating", false),
-        _ => ("Start dictating", false),
+    match status.press {
+        _ if status.state == State::Loading => ("Loading…", false),
+        Press::MicOff => ("Turn microphone on", true),
+        press => (press.label(), false),
     }
 }
 
@@ -384,40 +375,14 @@ mod tests {
 
     #[test]
     fn tooltips_say_what_to_do() {
-        let idle = Status { state: State::Idle, detail: "Tidying: Qwen3 4B".into(), since: None, voice: false, warning: None };
+        let idle = Status { state: State::Idle, detail: "Tidying: Qwen3 4B".into(), since: None, voice: false, press: Press::Dictate, mic: false, warning: None };
         let key = Shortcut::works("Ctrl+Alt+Space".into());
         assert_eq!(tooltip(&idle, &key), "Press Ctrl+Alt+Space to dictate\nTidying: Qwen3 4B");
-        let asleep = Status { state: State::Reconnecting, detail: "Reopening".into(), voice: true, ..idle.clone() };
-        assert!(tooltip(&asleep, &key).contains("press Ctrl+Alt+Space to try again"));
-        let awake = Status { since: Some(std::time::Instant::now()), ..asleep };
-        assert!(tooltip(&awake, &key).contains("press Ctrl+Alt+Space to go to sleep"));
         let quiet = Status { warning: Some(engine::Warning::Quiet), ..idle.clone() };
         assert!(tooltip(&quiet, &key).contains("\n\u{26A0} Your microphone is quiet"));
         let taken = Status { warning: Some(engine::Warning::ShortcutTaken("Ctrl+Space".into())), ..idle };
         assert!(tooltip(&taken, &key).contains("Another program is using Ctrl+Space"));
         assert_eq!(crate::menu::shorten("abcdef", 4), "abc…");
-    }
-
-    /// No shortcut works: every line that names one says to click instead.
-    #[test]
-    fn without_a_shortcut_tooltips_say_to_click_the_bear() {
-        let idle = Status { state: State::Idle, detail: "Tidying: off".into(), since: None, voice: false, warning: None };
-        let none = Shortcut { key: None, works: false, note: "Your desktop declined the shortcut.".into() };
-        assert_eq!(tooltip(&idle, &none), "Click the bear to dictate\nTidying: off");
-        // One another program holds is no use either.
-        let taken = Shortcut { key: Some("Ctrl+Space".into()), ..none.clone() };
-        assert_eq!(tooltip(&idle, &taken), "Click the bear to dictate\nTidying: off");
-        let since = Some(std::time::Instant::now());
-        for (state, since, voice) in [
-            (State::Listening, since, false),
-            (State::Listening, since, true),
-            (State::Asleep, None, true),
-            (State::Reconnecting, None, true),
-            (State::Reconnecting, since, true),
-        ] {
-            let line = tooltip(&Status { state, since, voice, ..idle.clone() }, &none);
-            assert!(line.contains("click the bear") && !line.contains("declined"), "{state:?}: {line}");
-        }
     }
 
     /// The page last open, by the key an earlier version saved.

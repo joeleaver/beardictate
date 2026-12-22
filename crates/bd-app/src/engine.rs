@@ -47,6 +47,9 @@ mod mic_test_tests;
 mod mic_stream;
 mod pad;
 mod pauses;
+mod press;
+#[cfg(test)]
+mod press_tests;
 mod standby;
 mod status;
 #[cfg(test)]
@@ -55,6 +58,7 @@ mod unasked_tests;
 mod wake_tests;
 #[cfg(test)]
 mod walk_tests;
+pub use press::{Press, press};
 pub use status::{Problem, ShortcutState, State, Status, Warning};
 use mic_recover::Why;
 use inject::{Injected, TypeJob, spawn_injector};

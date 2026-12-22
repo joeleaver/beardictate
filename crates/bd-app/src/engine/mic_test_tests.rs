@@ -10,7 +10,7 @@ use bd_pipeline::Event;
 
 use super::State::{Asleep, Listening, MicOff, Reconnecting};
 use super::inject::TypeJob;
-use super::mic_rig::{AFTER, BUILT_IN, PAUSE, ROOM, Rig, SPEECH, TEST, USB, hotkey};
+use super::mic_rig::{AFTER, BUILT_IN, PAUSE, ROOM, Rig, SPEECH, TEST, USB, hotkey, off};
 use crate::mic::fake;
 use crate::settings::Settings;
 
@@ -205,6 +205,9 @@ fn a_refused_test_says_what_to_do() {
     assert_eq!(rig.w.why_untestable(), "Download the speech model in Settings.");
     rig.begin_load();
     rig.fail_load();
+    assert_eq!(rig.w.why_untestable(), "The speech model didn\u{2019}t load: no room for the model");
+    // The menu doesn't offer the microphone until they load.
+    rig.w.apply(off(rig.w.settings.clone()));
     assert_eq!(rig.w.why_untestable(), "The speech model didn\u{2019}t load: no room for the model");
 }
 

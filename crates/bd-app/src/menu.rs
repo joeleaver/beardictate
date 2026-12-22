@@ -6,7 +6,7 @@ use rinch::menu::{Menu, MenuItem};
 use rinch::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{self, Problem, State, Warning};
+use crate::engine::{self, Press, State, Warning};
 use crate::settings::Destination;
 use crate::engine_send;
 use crate::ui::{Section, Shared, capitalized, change};
@@ -70,18 +70,12 @@ pub fn entries(shared: &Shared) -> Vec<Entry> {
         let label = shortcut.usable().map_or_else(|| label.to_string(), |sc| format!("{label}   ({sc})"));
         item(label, Some(Act::Toggle))
     };
-    let mut out = vec![match status.state {
-        State::Loading => item(status.detail.clone(), None),
-        State::Listening if status.voice => toggle("Go to sleep"),
-        State::Asleep => toggle("Wake up"),
-        State::MicOff => item("Microphone off", None),
-        State::Reconnecting if status.since.is_some() => toggle("Go to sleep"),
-        State::Reconnecting => item("Try the microphone again", Some(Act::Toggle)),
-        State::Listening => toggle("Stop dictating"),
-        // Loading again wouldn't help.
-        State::NeedsYou(Problem::Typing) => item("Start dictating", None),
-        State::NeedsYou(Problem::NotDownloaded | Problem::Load) => item("Try again", Some(Act::Toggle)),
-        State::Idle | State::Cleaning => toggle("Start dictating"),
+    let press = status.press;
+    let mut out = vec![match press {
+        Press::Nothing if status.state == State::Loading => item(status.detail.clone(), None),
+        Press::Nothing | Press::MicOff => item(press.label(), None),
+        Press::RetryMic | Press::RetryLoad | Press::Download => item(press.label(), Some(Act::Toggle)),
+        Press::Dictate | Press::Stop | Press::Wake | Press::Sleep => toggle(press.label()),
     }];
     if matches!(status.state, State::NeedsYou(_)) {
         out.push(item(capitalized(&shorten(&status.detail, 70)), None));
@@ -95,8 +89,9 @@ pub fn entries(shared: &Shared) -> Vec<Entry> {
         Some(Warning::Quiet) => out.push(item("\u{26A0} Your microphone is quiet\u{2026}", Some(Act::MicrophoneSettings))),
         None => {}
     }
-    if status.voice && status.state != State::Loading {
-        let on = status.state != State::MicOff;
+    // (Models that didn't load leave it nothing to turn on for.)
+    let on = status.mic;
+    if status.state != State::Loading && (on || press == Press::MicOff) {
         let label = if on { "Turn microphone off" } else { "Turn microphone on" };
         out.push(item(label, Some(Act::Microphone { on: !on })));
     }
@@ -200,8 +195,6 @@ pub fn shorten(text: &str, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::engine::Status;
-    use crate::hotkey_wiring::Shortcut;
     use crate::settings::{Paths, Settings};
     use crate::update::Updates;
 
@@ -210,35 +203,6 @@ mod tests {
         let paths = Paths::in_dir(&std::env::temp_dir().join("bd-menu-tests"));
         let updates = Updates::spawn(paths.updates.clone(), false, None);
         Shared::new(paths, settings, updates)
-    }
-
-    fn at(s: &Shared, state: State, detail: &str) -> Entry {
-        s.status.set(Status { state, detail: detail.into(), since: None, voice: false, warning: None });
-        entries(s).swap_remove(0)
-    }
-
-    /// What the first entry does depends on which problem it is, whatever
-    /// its text says.
-    #[test]
-    fn only_a_load_that_failed_can_be_tried_again() {
-        let s = shared(Settings::default());
-        for detail in ["", "Can't type", "no such file"] {
-            assert_eq!(at(&s, State::NeedsYou(Problem::Typing), detail), item("Start dictating", None));
-            for problem in [Problem::Load, Problem::NotDownloaded] {
-                assert_eq!(at(&s, State::NeedsYou(problem), detail), item("Try again", Some(Act::Toggle)));
-            }
-        }
-    }
-
-    #[test]
-    fn a_shortcut_is_named_only_while_it_works() {
-        let s = shared(Settings::default());
-        s.shortcut.set(Shortcut::works("Ctrl+`".into()));
-        assert_eq!(at(&s, State::Idle, ""), item("Start dictating   (Ctrl+`)", Some(Act::Toggle)));
-        s.shortcut.set(Shortcut { key: Some("Ctrl+`".into()), works: false, note: "taken".into() });
-        assert_eq!(at(&s, State::Idle, ""), item("Start dictating", Some(Act::Toggle)));
-        s.shortcut.set(Shortcut { key: None, works: false, note: "declined".into() });
-        assert_eq!(at(&s, State::Asleep, ""), item("Wake up", Some(Act::Toggle)));
     }
 
     #[test]
