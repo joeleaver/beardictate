@@ -240,8 +240,13 @@ impl Pad {
 
     /// The pad's text without the live line.
     pub(crate) fn settled(&self) -> String {
+        self.text_before(self.spans.len())
+    }
+
+    /// The joined text before span `i`, before anything `i` takes back.
+    pub(crate) fn text_before(&self, i: usize) -> String {
         let mut acc = String::new();
-        for span in &self.spans {
+        for span in &self.spans[..i] {
             let (back, delta) = join(&acc, span.text());
             for _ in 0..back {
                 acc.pop();
@@ -294,13 +299,11 @@ impl Pad {
         }
         let full = raw.chars().count() >= BATCH_CHARS;
         let (end, raw) = if all || (full && finished.is_none()) { (end, raw) } else { finished? };
-        let before = self.settled();
-        let before = &before[..self.prefix_len(start).min(before.len())];
         Some(Batch {
             start,
             spans: self.spans[start..end].to_vec(),
             raw: raw.trim_end_matches([' ', '\t']).to_string(),
-            context: last_paragraphs(before, CONTEXT_PARAGRAPHS).to_string(),
+            context: last_paragraphs(&self.text_before(start), CONTEXT_PARAGRAPHS).to_string(),
         })
     }
 
@@ -315,25 +318,6 @@ impl Pad {
         let cleaned = cleaned.trim_end_matches([' ', '\t']).to_string();
         self.spans.splice(batch.start..end, [Span { segs, cleaned: Some(cleaned) }]);
         true
-    }
-
-    /// The joined text before span `i`.
-    pub(crate) fn text_before(&self, i: usize) -> String {
-        let all = self.settled();
-        all[..self.prefix_len(i).min(all.len())].to_string()
-    }
-
-    /// Bytes of the joined text before span `i`.
-    fn prefix_len(&self, i: usize) -> usize {
-        let mut acc = String::new();
-        for span in &self.spans[..i] {
-            let (back, delta) = join(&acc, span.text());
-            for _ in 0..back {
-                acc.pop();
-            }
-            acc.push_str(&delta);
-        }
-        acc.len()
     }
 }
 

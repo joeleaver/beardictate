@@ -3,6 +3,8 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use crate::end_mark::{MARKS, replacing};
+
 /// Marks after which the next segment follows without a space. Not the
 /// straight `"`, which opens and closes alike.
 pub(crate) const OPENERS: &[char] = &['\u{201C}', '\u{2018}', '\u{00AB}', '(', '['];
@@ -13,10 +15,6 @@ pub(crate) const OPENERS: &[char] = &['\u{201C}', '\u{2018}', '\u{00AB}', '(', '
 const ATTACHED: &[char] = &[
     '\u{201D}', '\u{2019}', '\u{00BB}', ')', ']', ',', '.', ';', ':', '!', '?', '\u{2026}',
 ];
-
-/// The marks a spoken punctuation command makes, or the recognizer puts
-/// at a word's end.
-const MARKS: &[char] = &[',', '.', ';', ':', '!', '?', '\u{2026}'];
 
 /// Our own output for the current passage: what has been delivered, kept to
 /// a bounded tail for the cleanup model's context. Never read back from the
@@ -203,9 +201,14 @@ pub fn join(before: &str, segment: &str) -> (usize, String) {
     if segment.trim().is_empty() && !segment.contains('\n') {
         return (0, String::new());
     }
+    let ends_open = segment.ends_with('\n') || segment.ends_with(OPENERS);
+    let trail = if ends_open { "" } else { " " };
     let first = segment.chars().next().unwrap_or(' ');
     // A mark said on its own ("…so necessary" and then "exclamation
     // point"): it takes the place of the one the recognizer put there.
+    if let Some(r) = replacing(before, segment) {
+        return (r.take_back, format!("{}{}{trail}", r.lead, &segment[r.said..]));
+    }
     if MARKS.contains(&first) {
         let ending = before.trim_end_matches(' ');
         if ending.ends_with(MARKS) {
@@ -223,8 +226,6 @@ pub fn join(before: &str, segment: &str) -> (usize, String) {
         // Text that doesn't end in our space (it was taken back, or erased).
         Some(_) => (0, " "),
     };
-    let ends_open = segment.ends_with('\n') || segment.ends_with(OPENERS);
-    let trail = if ends_open { "" } else { " " };
     (take_back, format!("{lead}{segment}{trail}"))
 }
 
@@ -246,8 +247,20 @@ mod tests {
         assert_eq!(join("Is it working. ", "?"), (2, "? ".into()));
         assert_eq!(join("Wait, ", "\u{2026}"), (2, "\u{2026} ".into()));
         assert_eq!(join("So necessary ", ","), (1, ", ".into()));
-        // Inside a closed quote, the mark stays outside it.
-        assert_eq!(join("\u{201C}Go.\u{201D} ", "!"), (1, "! ".into()));
+    }
+
+    #[test]
+    fn a_mark_said_after_a_quotation_replaces_the_one_inside_it() {
+        assert_eq!(join("“the end.” ", "?"), (3, "”? ".into()));
+        assert_eq!(join("“the end,” ", "!"), (3, "”! ".into()));
+        assert_eq!(join("\"the end.\" ", "\u{2026}"), (3, "\"\u{2026} ".into()));
+        // A comma or period goes where the old one was, inside or not.
+        assert_eq!(join("“he said ‘go.’” ", ", and left."), (4, ",’” and left. ".into()));
+        assert_eq!(join("“the end”. ", ", and left."), (2, ", and left. ".into()));
+        // What the quotation says itself stays.
+        assert_eq!(join("“Who?” ", ","), (1, ", ".into()));
+        assert_eq!(join("“I thought...” ", "?"), (1, "? ".into()));
+        assert_eq!(join("“the end.” ", "She left."), (0, "She left. ".into()));
     }
 
     #[test]

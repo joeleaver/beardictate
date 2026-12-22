@@ -203,8 +203,12 @@ places them after the model and the guardrail, so the setting works with every
 model; Bear's prompt doesn't carry it (`placement/`). *Inside* moves one that
 follows a closing mark inside it, never doubling up. *Logical* moves one out
 only where the words before the quote show it's a fragment (she called it “the
-end”); dialog and doubtful cases stay as the model wrote them. Text that isn't
-tidied, or falls back to the dictation, is left as it was.
+end”), by naming words directly before it; dialog and doubtful cases stay as
+the model wrote them, and so does a single mark that could be an apostrophe.
+Text that isn't tidied, or falls back to the dictation, is left as it was. A
+mark said afterwards takes the place of the one inside the quotation
+(`end_mark.rs`): a comma or period goes where that one was, any other mark
+after the quotation (“the end”?).
 
 Model plan, from the 2026-10-14 bench (on a heavily loaded box — speed numbers
 unreliable, quality findings stand):

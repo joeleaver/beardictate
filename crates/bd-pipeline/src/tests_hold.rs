@@ -8,11 +8,17 @@ use super::*;
 /// One stream across the utterances. Each line is the stream's whole text
 /// after each piece of that utterance; holding gives its last, and the
 /// stream finishes as it was.
-struct Stream {
+pub(super) struct Stream {
     lines: Vec<Vec<&'static str>>,
     line: usize,
     fed: usize,
     text: &'static str,
+}
+
+impl Stream {
+    pub(super) fn new(lines: Vec<Vec<&'static str>>) -> Stream {
+        Stream { lines, line: 0, fed: 0, text: "" }
+    }
 }
 
 impl StreamingAsr for Stream {
@@ -44,7 +50,7 @@ impl StreamingAsr for Stream {
 fn rig(lines: Vec<Vec<&'static str>>, config: PipelineConfig, contexts: Option<Arc<Mutex<Vec<String>>>>) -> Pipeline {
     let parts = Parts {
         segmenter: Box::new(LiveChunks),
-        asr: Recognizer::Live(Box::new(Stream { lines, line: 0, fed: 0, text: "" })),
+        asr: Recognizer::Live(Box::new(Stream::new(lines))),
         cleanup: contexts.map(|contexts| Box::new(FakeCleanup { contexts, gate: None }) as Box<dyn Cleanup>),
         focus: None,
     };

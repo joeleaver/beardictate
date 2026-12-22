@@ -118,9 +118,10 @@ fn apostrophes_are_not_closing_marks() {
             // The one that can't be an apostrophe closes.
             ("‘The dogs’ dinner is home’, he said.", "‘The dogs’ dinner is home,’ he said."),
             ("'The dogs' dinner is home', he said.", "'The dogs' dinner is home,' he said."),
-            ("‘I fed the dogs’, he said.", "‘I fed the dogs,’ he said."),
             ("‘Goin’ home’, he said.", "‘Goin’ home,’ he said."),
-            // Either could: left.
+            // It could be one, or either could: left.
+            ("‘I fed the dogs’, he said.", "‘I fed the dogs’, he said."),
+            ("‘Give me tha’, mate’, he said.", "‘Give me tha’, mate’, he said."),
             ("‘I fed the dogs’, said the boys’ mother.", "‘I fed the dogs’, said the boys’ mother."),
         ],
     );
@@ -140,6 +141,8 @@ fn logical_moves_them_out_of_fragments() {
             ("“She called it ‘the end.’”", "“She called it ‘the end’.”"),
             ("He called it “the ‘end.’”", "He called it “the ‘end’”."),
             ("She called it “the end”.", "She called it “the end”."),
+            ("They nicknamed him “the bear.”", "They nicknamed him “the bear”."),
+            ("She called him “sir,” and he noted it.", "She called him “sir”, and he noted it."),
         ],
     );
 }
@@ -156,6 +159,12 @@ fn logical_leaves_dialog_and_doubt() {
         "He called out to her “come back.”",
         "He called the dog and shouted “come here.”",
         "She called it “the end,” he said.",
+        "She called him “sir,” he noted.",
+        "She called him “sir,”",
+        "She called softly “come back.”",
+        "A boy named Tom mumbled “go home.”",
+        "The mean old man barked “get out.”",
+        "She called the boy “come here.”",
         "“Go home.”",
         "Some say “perhaps.”",
         "He called it “the end. I mean it.”",
@@ -187,6 +196,11 @@ fn an_open_quotation_carries_over_paragraphs_and_segments() {
         assert_eq!(place(&format!("{context} end{close}"), &format!(", and {open}so{close}."), Inside), format!(", and {open}so.{close}"));
         assert_eq!(place(&format!("{context} end,"), &format!("{close}. So."), Inside), format!("{close}. So."));
     }
+    // Still open at the end of the paragraph or text: an apostrophe.
+    for text in ["‘I was only jokin’, mate.\n\n‘Then he left.’", "“'Ave you been drinkin', mate?”", "“'E was drinkin', mate.”", "“'Course it's the dogs', mate.”"] {
+        assert_eq!(place("", text, Inside), text);
+    }
+    assert_eq!(place("‘It was", "the girls’, not ours.", Inside), "the girls’, not ours.");
     // Nothing open before: an apostrophe.
     assert_eq!(place("It was", "the dogs', not mine.", Inside), "the dogs', not mine.");
     assert_eq!(place("‘Go.’ It was", "the dogs’, not mine.", Inside), "the dogs’, not mine.");

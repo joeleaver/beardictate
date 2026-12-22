@@ -18,6 +18,7 @@ use super::wake::NAMES;
 use super::{Finisher, MAX_ERASABLE, Typed};
 use crate::Event;
 use crate::compose::join;
+use crate::end_mark::closing_taken;
 
 /// The utterance being typed live.
 pub(super) struct Typing {
@@ -56,7 +57,7 @@ impl Finisher {
             if self.typed.len() == MAX_ERASABLE {
                 self.typed.remove(0);
             }
-            self.typed.push(Typed { id, text, quote_before, at: std::time::Instant::now() });
+            self.typed.push(Typed { id, text, closing: closing_taken(base, take_back), quote_before, at: std::time::Instant::now() });
         }
     }
 

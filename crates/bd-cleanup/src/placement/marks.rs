@@ -116,7 +116,7 @@ fn pair(glyphs: &mut [Glyph], open: char, close: char) {
         let opens = i < glyphs.len() && !glyphs[i].own && glyphs[i].c == open && is_opening(glyphs, i);
         if i == glyphs.len() || opens || glyphs[i].c == '\n' {
             if let Some(at) = opened.take()
-                && let Some(end) = closing(glyphs, &found)
+                && let Some(end) = closing(glyphs, at, &found)
             {
                 glyphs[at].role = Role::Open;
                 glyphs[end].role = Role::Close(Some(at));
@@ -163,25 +163,36 @@ fn has_elided_start(glyphs: &[Glyph], i: usize) -> bool {
     ELIDED_START.contains(&word.as_str()) || (year.len() == 2 && year.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Which of the marks `found` after an opening one closes it: the first
-/// that can't be an apostrophe (or inches), else the only one there is.
-fn closing(glyphs: &[Glyph], found: &[usize]) -> Option<usize> {
-    let sure = found.iter().find(|&&i| !may_be_apostrophe(glyphs, i)).copied();
-    sure.or(if let [only] = found { Some(*only) } else { None })
+/// Which of the marks `found` after the opening one at `open` closes it, if
+/// that's plain: the first right after a mark (“…home.’”), or the only one
+/// after a word it can't be the apostrophe of. The quotation may go on past
+/// this text, so being the only one there is isn't enough, but for `"`.
+fn closing(glyphs: &[Glyph], open: usize, found: &[usize]) -> Option<usize> {
+    let sure: Vec<usize> = found.iter().copied().filter(|&i| !may_be_apostrophe(glyphs, open, i)).collect();
+    if glyphs[open].c == '"' {
+        return sure.first().copied().or(if let [only] = found { Some(*only) } else { None });
+    }
+    match sure[..] {
+        [only] => Some(only),
+        _ => sure.into_iter().find(|&i| ",.;:?!\u{2026}".contains(glyphs[i - 1].c)),
+    }
 }
 
-/// The dogs' dinner, goin', o', 6' 2".
-fn may_be_apostrophe(glyphs: &[Glyph], i: usize) -> bool {
-    if i > 0 && glyphs[i - 1].c.is_ascii_digit() {
-        return true;
+/// The dogs' dinner, goin', o', 6' 2". A number quoted by itself (‘1984’)
+/// is no measurement.
+fn may_be_apostrophe(glyphs: &[Glyph], open: usize, i: usize) -> bool {
+    if glyphs[i - 1].c.is_ascii_digit() {
+        return !glyphs[open + 1..i].iter().all(|g| g.c.is_ascii_digit());
     }
     let word = word_before(&glyphs[..i]);
     glyphs[i].c != '"' && (word.ends_with(['s', 'x', 'z']) || word.ends_with("in") || ELIDED_END.contains(&word.as_str()))
 }
 
-/// The letters and digits `glyphs` ends in, in lower case.
+/// The word `glyphs` ends in, in lower case, with the apostrophes inside it.
 fn word_before(glyphs: &[Glyph]) -> String {
-    let from = glyphs.iter().rposition(|g| !g.c.is_alphanumeric()).map_or(0, |p| p + 1);
+    let letter = |i: usize| glyphs.get(i).is_some_and(|g| g.c.is_alphanumeric());
+    let inner = |i: usize| matches!(glyphs[i].c, '\'' | '\u{2019}') && i > 0 && letter(i - 1) && letter(i + 1);
+    let from = (0..glyphs.len()).rfind(|&i| !letter(i) && !inner(i)).map_or(0, |p| p + 1);
     glyphs[from..].iter().map(|g| g.c).collect::<String>().to_lowercase()
 }
 

@@ -66,10 +66,9 @@ impl Finisher {
         // Handled in order, everything said before it is on the page: the
         // last of that goes, as "scratch that" would take it.
         let Some(last) = self.typed.pop() else { return self.emit(Event::ScratchTooLate) };
-        self.composer.retract(&last.text);
         self.tidy_void(&[last.id]);
         self.quote_open = last.quote_before;
-        self.emit(Event::Erase { id: last.id, text: last.text, scratch: true });
+        self.erase_typed(last);
     }
 
     /// Replaces the last typed pieces, `old` (which must be what's there),

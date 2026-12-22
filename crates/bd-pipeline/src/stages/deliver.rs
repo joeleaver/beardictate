@@ -10,6 +10,7 @@ use crossbeam_channel::Receiver;
 use super::pace::BACKLOG;
 use super::{Finisher, Heard, InFlight, Item, MAX_ERASABLE, Pending, Typed};
 use crate::compose::single_return_paragraphs;
+use crate::end_mark::closing_taken;
 use crate::{Event, Stage};
 
 impl Finisher {
@@ -39,14 +40,7 @@ impl Finisher {
         let base = self.composer.context().to_string();
         let text = self.join_on(&base, &text, list);
         let (take_back, text) = self.composer.append(&text);
-        if take_back > 0
-            && let Some(last) = self.typed.last_mut()
-        {
-            // That space is gone from the page, so "scratch that" mustn't count it.
-            for _ in 0..take_back {
-                last.text.pop();
-            }
-        }
+        self.typed_taken_back(self.typed.len(), take_back);
         if self.types_live() {
             self.typed_live(p.id, p.quote_before, &base, take_back, text);
             if list {
@@ -60,7 +54,7 @@ impl Finisher {
             if self.typed.len() == MAX_ERASABLE {
                 self.typed.remove(0);
             }
-            self.typed.push(Typed { id: p.id, text: text.clone(), quote_before: p.quote_before, at: Instant::now() });
+            self.typed.push(Typed { id: p.id, text: text.clone(), closing: closing_taken(&base, take_back), quote_before: p.quote_before, at: Instant::now() });
             self.emit(Event::Text { id: p.id, take_back, text, commanded, cleanup });
         }
     }

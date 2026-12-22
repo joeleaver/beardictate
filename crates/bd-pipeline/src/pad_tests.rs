@@ -131,3 +131,12 @@ fn clear_undoes_and_take_empties_for_good() {
     assert!(p.is_empty());
     assert_eq!(p.undo(false), None);
 }
+
+#[test]
+fn text_before_a_mark_that_takes_the_last_one_back() {
+    let mut pad = Pad::default();
+    pad.push(1, "She called it “the end.”".into(), false);
+    pad.push(2, "…".into(), false);
+    assert_eq!(pad.settled(), "She called it “the end”… ");
+    assert_eq!(pad.text_before(1), "She called it “the end.” ");
+}
