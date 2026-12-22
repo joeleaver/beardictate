@@ -55,7 +55,7 @@ mod unasked_tests;
 mod wake_tests;
 #[cfg(test)]
 mod walk_tests;
-pub use status::{State, Status, Warning};
+pub use status::{Problem, State, Status, Warning};
 use mic_recover::Why;
 use inject::{Injected, TypeJob, spawn_injector};
 
@@ -110,15 +110,15 @@ pub trait Ui: Send + 'static {
     fn meter(&self, _level: f32) {}
     /// The microphone gain now in use (a factor, 1 and up).
     fn gain(&self, _gain: f32) {}
-    /// During a microphone test: what was heard, and how loud it came in.
-    fn heard(&self, _text: String, _level: f32) {}
+    /// During a microphone test: what was heard.
+    fn heard(&self, _text: String) {}
     /// A microphone test began, or ended.
     fn testing(&self, _on: bool) {}
     /// A choice from the bear's menu on screen.
     fn act(&self, _act: crate::menu::Act) {}
-    /// The sentence wait suggested from the user's own pauses, and how many
-    /// it's from; `None` until there are enough.
-    fn sentence_wait_suggested(&self, _wait: Option<Duration>, _pauses: usize) {}
+    /// The sentence wait suggested from the user's own pauses; `None` until
+    /// there are enough.
+    fn sentence_wait_suggested(&self, _wait: Option<Duration>) {}
 }
 
 pub struct Engine {
@@ -244,7 +244,7 @@ struct Worker<U> {
     /// The Microphone page's test is on; it started a dictation to listen.
     testing: bool,
     test_dictation: bool,
-    /// What the status says while models load: which, and whether a switch.
+    /// What the status says while models load: which.
     loading_detail: String,
     /// Dictations ended (`end_session`) that the pipeline hasn't said the
     /// end of yet: the next can start, and end, before then.
@@ -253,9 +253,9 @@ struct Worker<U> {
     type_text: Sender<TypeJob>,
     injected: Receiver<Injected>,
     injector_error: Option<String>,
-    /// Text left on the clipboard for want of typing: how many characters,
-    /// and when (see `inject.rs`).
-    on_clipboard: Option<(usize, Instant)>,
+    /// When text was left on the clipboard for want of typing (see
+    /// `inject.rs`).
+    on_clipboard: Option<Instant>,
     /// Another program holds the shortcut (as people write it).
     shortcut_taken: Option<String>,
     settings_mtime: Option<SystemTime>,

@@ -1,8 +1,9 @@
-//! Where dictated words go (the General page), and the Post-processing
-//! page's switches: whether they're tidied up, and with fiction's dialog.
+//! Where dictated words go (the General page), and the switches at the top
+//! of Writing: whether they're tidied up, and with fiction's dialog.
 
 use rinch::prelude::*;
 
+use crate::models;
 use crate::settings::Destination;
 use crate::ui::{Shared, change};
 
@@ -16,10 +17,10 @@ pub fn modes(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     }
 }
 
-/// Tidy up and Dialog, on the Post-processing page.
+/// Tidy up and Dialog, on the Writing page.
 pub fn switches(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     let (b, c, e) = (s.clone(), s.clone(), s.clone());
-    let settings = s.settings;
+    let (settings, states) = (s.settings, s.models.states);
     rsx! {
         div { style: "display: flex; flex-direction: column; gap: 8px;",
             Switch {
@@ -27,6 +28,9 @@ pub fn switches(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                 description: TIDY,
                 checked_fn: move || b.settings.with(|st| st.tidy),
                 onchange: move || change(&c, |st| st.tidy = !st.tidy),
+            }
+            if settings.with(|st| st.tidy && states.with(|m| !models::can_tidy(&st.cleanup, m))) {
+                Text { size: "sm", style: "padding-left: 52px;", "Tidy up needs a tidying model. Download one on the Models page." }
             }
             Switch {
                 label: "Dialog",
@@ -41,16 +45,16 @@ pub fn switches(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
 
 fn description(destination: Destination) -> &'static str {
     match destination {
-        Destination::App => "Typed where your cursor is as you say them, in whatever app you're using.",
-        Destination::Pad => "Your words appear in a floating pad as you say them. Edit by voice (\u{201C}bear, change Smith to Smythe\u{201D}, \u{201C}bear, undo\u{201D}) and say \u{201C}bear, send it\u{201D} to type it all where your cursor is.",
+        Destination::App => "Types at your cursor as you speak.",
+        Destination::Pad => "Collects your words in a floating window until you say \u{201C}bear, send it\u{201D}, which types them at your cursor.",
     }
 }
 
 /// What "Dialog" adds to tidying.
-const DIALOG: &str = "For fiction: what your characters say goes in quotation marks, and a new speaker starts a new paragraph. Off, the only quotation marks are the ones you dictate (\u{201C}open quote\u{201D}, \u{201C}end quote\u{201D}). Needs Tidy up.";
+const DIALOG: &str = "For fiction. Puts what characters say in quotation marks. Needs Tidy up.";
 
 /// What "Tidy up" does, wherever the words go.
-const TIDY: &str = "Fillers out, sentences mended, punctuation and capitals fixed. Your words still appear as you say them; when you pause, the sentence (in the Bear Pad, the paragraph) is tidied in place, unless you've moved on to another app. Spoken commands work either way.";
+const TIDY: &str = "Removes filler words and false starts, and fixes punctuation and capitals, each time you pause.";
 
 fn choice(__scope: &mut RenderScope, s: &Shared, destination: Destination) -> NodeHandle {
     let (a, b) = (s.clone(), s.clone());

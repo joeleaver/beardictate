@@ -69,13 +69,13 @@ impl<U: Ui> Worker<U> {
     /// Why a test can't start now, for the notification.
     fn why_untestable(&self) -> String {
         if self.settings.voice_wake && !self.settings.microphone_on {
-            "The microphone is off. Turn it on from the beardictate menu in the system tray, then test it.".into()
+            "Turn the microphone on from the bear\u{2019}s menu, then test it.".into()
         } else if let Some(e) = &self.load_error {
-            format!("The speech models didn't load: {e}")
+            format!("The speech model didn\u{2019}t load: {e}")
         } else if self.loading.is_some() || self.pipeline.is_none() {
-            "The speech models are still loading. Test the microphone once they have.".into()
+            "The speech model is still loading. Try again in a moment.".into()
         } else {
-            "The microphone didn't start. beardictate keeps trying: check that it's plugged in, or pick another above.".into()
+            "The microphone didn't start. Check that it\u{2019}s plugged in, or choose another.".into()
         }
     }
 

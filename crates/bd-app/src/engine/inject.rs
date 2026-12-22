@@ -13,6 +13,7 @@ use serde_json::json;
 
 use super::{Ui, Worker};
 use crate::settings::Paths;
+use crate::ui::capitalized;
 
 /// Work for the typing thread.
 pub(super) enum TypeJob {
@@ -51,9 +52,8 @@ const GATHER_FOR: Duration = Duration::from_secs(120);
 pub(super) enum Injected {
     /// Typing works; the backend's name.
     Ready(&'static str),
-    /// Text couldn't be typed and is on the clipboard (why, and how many
-    /// characters are there now).
-    LeftOnClipboard(String, usize),
+    /// Text couldn't be typed, for this reason, and is on the clipboard.
+    LeftOnClipboard(String),
     /// Text typed again after some was left on the clipboard.
     TypingAgain,
     /// "Scratch that" couldn't take the text back.
@@ -115,9 +115,8 @@ pub(super) fn spawn_injector(paths: &Paths) -> (Sender<TypeJob>, Receiver<Inject
                                     }
                                     _ => text,
                                 };
-                                let chars = all.trim().chars().count();
                                 gathered = Some((all, Instant::now()));
-                                Some(Injected::LeftOnClipboard(reason, chars))
+                                Some(Injected::LeftOnClipboard(reason))
                             }
                             Ok(_) => gathered.take().map(|_| Injected::TypingAgain),
                             Err(e) => Some(Injected::Failed(e.to_string())),
@@ -166,16 +165,13 @@ fn note_typed<E: std::fmt::Display>(text: &str, typed: &Typed, backend: &str, ou
 /// again first.
 const CLIPBOARD_WARNING_FOR: Duration = Duration::from_secs(120);
 
-/// What the bear, the tray and Settings say about `chars` characters left
-/// on the clipboard.
-pub(super) fn clipboard_warning(chars: usize) -> String {
-    format!("Couldn't type your last words ({chars} characters): they're on the clipboard, press Ctrl+V to paste them")
-}
+/// What the bear, the tray and Settings say meanwhile.
+pub(super) const CLIPBOARD_WARNING: &str = "Your last words weren\u{2019}t typed. Press Ctrl+V to paste them.";
 
 impl<U: Ui> Worker<U> {
     /// On the engine's tick: the clipboard warning goes after a while.
     pub(super) fn expire_clipboard_warning(&mut self) {
-        if self.on_clipboard.is_some_and(|(_, at)| at.elapsed() >= CLIPBOARD_WARNING_FOR) {
+        if self.on_clipboard.is_some_and(|at| at.elapsed() >= CLIPBOARD_WARNING_FOR) {
             self.on_clipboard = None;
             self.publish();
         }
@@ -197,11 +193,11 @@ impl<U: Ui> Worker<U> {
                     self.publish();
                 }
             }
-            Injected::LeftOnClipboard(reason, chars) => {
-                self.notifier.notify("clipboard", "Text is on the clipboard", &format!("Couldn't type it ({reason}). Press Ctrl+V to paste."));
+            Injected::LeftOnClipboard(reason) => {
+                self.notifier.notify("clipboard", "Your last words weren\u{2019}t typed", &format!("Press Ctrl+V to paste them. {}.", capitalized(&reason)));
                 // Notifications can be silenced (Windows did for a tester):
                 // the bear, the tray and Settings say so too.
-                self.on_clipboard = Some((chars, Instant::now()));
+                self.on_clipboard = Some(Instant::now());
                 self.publish();
             }
             Injected::TypingAgain => {
@@ -210,11 +206,11 @@ impl<U: Ui> Worker<U> {
                 }
             }
             Injected::NotErased(reason) => {
-                self.notifier.notify("erase", "Couldn't scratch that", &format!("The text is still there ({reason})."));
+                self.notifier.notify("erase", "Couldn\u{2019}t remove the text", &capitalized(&reason));
             }
             Injected::Failed(e) => {
                 self.notifier.notify("inject", "Couldn't type the text", &e);
-                self.injector_error = Some(format!("Can't type into other windows: {e}"));
+                self.injector_error = Some(format!("Can\u{2019}t type into other apps: {e}"));
                 self.publish();
             }
         }

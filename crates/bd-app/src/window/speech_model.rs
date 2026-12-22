@@ -1,47 +1,35 @@
-//! The Recognition model page: which speech recognizer turns speech into
-//! words, what each is good at, and downloading or deleting each one's
-//! models. Choosing one loads it, as choosing a post-processing model does;
-//! one not downloaded can't be chosen until it is.
+//! Models › Speech model: which speech recognizer turns speech into words,
+//! what each is good at, and downloading or deleting each one's models.
+//! Choosing one loads it, as choosing a tidying model does; one not
+//! downloaded can't be chosen until it is.
 
 use bd_pipeline::setup::SpeechRecognizer;
 use rinch::prelude::*;
 
-use crate::models::{self, ModelState, combined, recognizer_models, size};
-use crate::ui::{self, Shared, change};
-
-/// What the window calls it.
-pub fn name(recognizer: SpeechRecognizer) -> &'static str {
-    match recognizer {
-        SpeechRecognizer::Nemotron => "Nemotron Speech Streaming",
-        SpeechRecognizer::Nano => "Cohere Transcribe 2 Nano",
-    }
-}
+use crate::models::{self, ModelState, combined, recognizer_models, recognizer_name, size};
+use crate::ui::{Shared, change};
 
 /// What it's good at, and who made it.
 fn about(recognizer: SpeechRecognizer) -> (&'static str, &'static str) {
     match recognizer {
         SpeechRecognizer::Nemotron => (
-            "Words appear on the page as you speak. Works the processor harder.",
-            "By NVIDIA, under the NVIDIA Open Model License",
+            "Words appear as you speak. Uses more of your processor.",
+            "NVIDIA · NVIDIA Open Model License",
         ),
         SpeechRecognizer::Nano => (
-            "More accurate, and uses much less of the processor. A sentence\u{2019}s words appear when you pause, not as you speak.",
-            "By Cohere Labs, under the Apache 2.0 license",
+            "More accurate and uses less of your processor. Words appear when you pause.",
+            "Cohere Labs · Apache-2.0",
         ),
     }
 }
 
-pub fn recognition_page(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
+pub(super) fn speech_model(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     let rows: Vec<NodeHandle> = SpeechRecognizer::ALL.into_iter().map(|r| row(__scope, s, r)).collect();
-    let status = s.clone();
     rsx! {
-        div { style: "display: flex; flex-direction: column; gap: 18px;",
-            Title { order: 3, "Recognition model" }
-            Text { size: "sm", color: "dimmed",
-                "The model that turns your speech into words, on your computer. Download one to choose it; the new one loads when you do."
-            }
-            div { style: "display: flex; flex-direction: column; gap: 8px;", {rows} }
-            Text { size: "sm", color: "dimmed", {move || ui::status_line(&status)} }
+        div { style: "display: flex; flex-direction: column; gap: 8px;",
+            Text { style: "font-weight: 600;", "Speech model" }
+            Text { size: "sm", color: "dimmed", "Turns your speech into words on your computer. Download a model to choose it." }
+            {rows}
         }
     }
 }
@@ -63,7 +51,7 @@ fn row(__scope: &mut RenderScope, s: &Shared, recognizer: SpeechRecognizer) -> N
             div { style: "flex: 1; min-width: 0;",
                 Radio {
                     name: "recognizer",
-                    label: name(recognizer),
+                    label: recognizer_name(recognizer),
                     description: details.clone(),
                     disabled: {move || state() != ModelState::Installed},
                     checked_fn: move || settings.with(|st| st.recognizer == recognizer),
@@ -108,7 +96,7 @@ fn row(__scope: &mut RenderScope, s: &Shared, recognizer: SpeechRecognizer) -> N
                 other => {
                     let dl = dl.clone();
                     let (label, note) = match &other {
-                        ModelState::Partial(bytes) => ("Resume", format!("{} so far", size(*bytes))),
+                        ModelState::Partial(bytes) => ("Resume", format!("{} downloaded", size(*bytes))),
                         ModelState::Failed(why) => ("Try again", why.clone()),
                         _ => ("Download", String::new()),
                     };

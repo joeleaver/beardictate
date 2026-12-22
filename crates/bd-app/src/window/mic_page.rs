@@ -24,7 +24,7 @@ fn db(level: f32) -> f32 {
 fn mic_banner(st: &Status) -> Option<String> {
     match (&st.warning, st.state) {
         (_, State::Reconnecting) => Some(st.detail.clone()),
-        (Some(w @ (Warning::Quiet | Warning::Silent)), _) => Some(format!("{}.", w.text())),
+        (Some(w @ (Warning::Quiet | Warning::Silent)), _) => Some(w.text()),
         _ => None,
     }
 }
@@ -75,7 +75,7 @@ pub fn microphone(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     ends_on_leaving(__scope, section);
     let status = s.status;
     let manual_db = Signal::new(f64::from(s.settings.with(|st| st.mic_gain_db)));
-    let (s1, s2, s3, s4, s5, s6) = (s.clone(), s.clone(), s.clone(), s.clone(), s.clone(), s.clone());
+    let (s1, s2, s3, s4, s5) = (s.clone(), s.clone(), s.clone(), s.clone(), s.clone());
     rsx! {
         div { style: "display: flex; flex-direction: column; gap: 18px;",
             Title { order: 3, "Microphone" }
@@ -83,16 +83,12 @@ pub fn microphone(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                 Text { size: "sm", {move || status.with(|st| mic_banner(st).map(|t| format!("\u{26A0} {t}")).unwrap_or_default())} }
             }
             Select {
-                label: "Microphone",
                 data: data,
                 value_fn: move || s1.settings.with(|st| if st.microphone.is_empty() { DEFAULT_MIC.to_string() } else { st.microphone.clone() }),
                 onchange: move |v: String| change(&s2, |st| st.microphone = if v == DEFAULT_MIC { String::new() } else { v }),
             }
             div { style: "display: flex; flex-direction: column; gap: 6px;",
-                div { style: "display: flex; justify-content: space-between; align-items: baseline;",
-                    Text { style: "font-weight: 600;", "Input level" }
-                    Text { size: "sm", color: "dimmed", {move || format!("{:.0} dBFS", db(mic.level.get()))} }
-                }
+                Text { style: "font-weight: 600;", "Input level" }
                 // Too quiet below -40 dBFS, good to -12, too loud past -6.
                 div { style: "position: relative; height: 12px; border-radius: 6px; overflow: hidden; background: linear-gradient(to right, #f1c4c4 0%, #f1c4c4 33%, #c9ecd2 33%, #c9ecd2 80%, #f6e1b5 80%, #f6e1b5 90%, #f1c4c4 90%);",
                     div { style: {move || format!("height: 100%; width: {:.0}%; background: rgba(36, 89, 184, 0.75); transition: width 80ms linear;", meter_pct(mic.level.get()))} }
@@ -100,21 +96,21 @@ pub fn microphone(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                 div { style: "display: flex; justify-content: space-between; font-size: 11px; color: var(--rinch-color-dimmed);",
                     span { "too quiet" } span { "good" } span { "too loud" }
                 }
-                Text { size: "xs", color: "dimmed", "Speak normally: the bar should sit in the green. It moves while the microphone is open (dictating, always listening, or during a test)." }
+                Text { size: "xs", color: "dimmed", "Speak normally. The bar should reach the green part. It moves only while the microphone is on." }
             }
             div { style: "display: flex; flex-direction: column; gap: 8px;",
                 Switch {
-                    label: "Adjust the gain automatically",
-                    description: "Learns from what you say, like a call app, and keeps it there; silence and background noise don't change it.",
+                    label: "Boost the volume automatically",
+                    description: "Makes a quiet microphone louder, based on how loudly you speak.",
                     checked_fn: move || s3.settings.with(|st| st.auto_gain),
                     onchange: move || change(&s4, |st| st.auto_gain = !st.auto_gain),
                 }
                 if settings.with(|st| st.auto_gain) {
-                    Text { size: "sm", color: "dimmed", {move || format!("Gain now: +{:.0} dB", db(mic.gain.get()))} }
+                    Text { size: "sm", color: "dimmed", {move || format!("Current boost: +{:.0} dB", db(mic.gain.get()))} }
                 } else {
                     div { style: "display: flex; flex-direction: column; gap: 4px;",
                         div { style: "display: flex; justify-content: space-between;",
-                            Text { size: "sm", "Gain" }
+                            Text { size: "sm", "Volume boost" }
                             Text { size: "sm", color: "dimmed", {move || format!("+{:.0} dB", manual_db.get())} }
                         }
                         Slider {
@@ -139,23 +135,14 @@ pub fn microphone(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                                 mic.heard.set(Vec::new());
                             }
                         },
-                        {move || if mic.testing.get() { "Stop the test" } else { "Test the microphone" }}
+                        {move || if mic.testing.get() { "Stop test" } else { "Test microphone" }}
                     }
-                    Text { size: "sm", color: "dimmed", {move || if mic.testing.get() { "Say a sentence or two. Nothing is typed while testing." } else { "" }} }
+                    Text { size: "sm", color: "dimmed", {move || if mic.testing.get() { "Say a sentence. Nothing is typed during the test." } else { "" }} }
                 }
-                for (i, (text, level)) in mic.heard.get().into_iter().enumerate() {
-                    let shown = if text.trim().is_empty() { "(nothing recognized)".to_string() } else { text.clone() };
-                    div { key: format!("{i}:{text}"), style: "display: flex; gap: 10px; align-items: baseline;",
-                        Text { size: "xs", color: "dimmed", style: "width: 64px; flex: none;", {format!("{:.0} dBFS", db(level))} }
-                        Text { size: "sm", {shown} }
-                    }
+                for (i, text) in mic.heard.get().into_iter().enumerate() {
+                    let shown = if text.trim().is_empty() { "No words heard".to_string() } else { text.clone() };
+                    div { key: format!("{i}:{text}"), Text { size: "sm", {shown} } }
                 }
-            }
-            Switch {
-                label: "Keep the microphone open between dictations",
-                description: "When Always listening is off: your first word is never clipped, but the desktop shows the microphone as in use all the time.",
-                checked_fn: move || s6.settings.with(|st| st.keep_mic_open),
-                onchange: {let s = s6.clone(); move || change(&s, |st| st.keep_mic_open = !st.keep_mic_open)},
             }
         }
     }
@@ -170,10 +157,10 @@ mod tests {
         let ok = Status { state: State::Asleep, detail: String::new(), since: None, voice: true, warning: None };
         assert_eq!(mic_banner(&ok), None);
         let silent = Status { warning: Some(Warning::Silent), ..ok.clone() };
-        assert!(mic_banner(&silent).is_some_and(|t| t.contains("sends no sound")));
+        assert!(mic_banner(&silent).is_some_and(|t| t.starts_with("No sound") && t.ends_with("Microphone.")));
         let reopening = Status { state: State::Reconnecting, detail: "reopening it…".into(), ..ok.clone() };
         assert_eq!(mic_banner(&reopening).as_deref(), Some("reopening it…"));
-        let clipboard = Status { warning: Some(Warning::Clipboard(3)), ..ok };
+        let clipboard = Status { warning: Some(Warning::Clipboard), ..ok };
         assert_eq!(mic_banner(&clipboard), None, "not a microphone problem");
     }
 }

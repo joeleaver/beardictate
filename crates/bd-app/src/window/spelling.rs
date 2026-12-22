@@ -14,11 +14,11 @@ pub fn spelling(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     rsx! {
         div { style: "display: flex; flex-direction: column; gap: 6px;",
             Text { style: "font-weight: 600;", "Spelling" }
-            Text { size: "sm", color: "dimmed", "Speech recognition sometimes writes British spelling, even mid-sentence. This makes common words one or the other. Your special words keep their own spelling." }
+            Text { size: "sm", color: "dimmed", "Applies to common words. Special words keep the spelling you gave them." }
             Select {
                 data: vec![
-                    SelectOption::new("american", "American: color, center, realize, traveled"),
-                    SelectOption::new("british", "British: colour, centre, realise, travelled"),
+                    SelectOption::new("american", "American: color, center"),
+                    SelectOption::new("british", "British: colour, centre"),
                 ],
                 value_fn: move || key(a.settings.with(|st| st.spelling)).to_string(),
                 onchange: move |v: String| change(&b, |st| st.spelling = from_key(&v)),

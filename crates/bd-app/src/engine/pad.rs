@@ -214,11 +214,13 @@ impl<U: Ui> Worker<U> {
         } else if self.standby && self.silence.showing() {
             super::mic_silence::REOPENING.to_string()
         } else if self.listening_since.is_some() {
-            "Listening · \u{201C}bear, send it\u{201D} types this".to_string()
+            "Dictating · say \u{201C}bear, send it\u{201D} to type this".to_string()
         } else if self.standby {
-            "Asleep · \u{201C}bear, wake up\u{201D}".to_string()
+            "Asleep · say \u{201C}bear, wake up\u{201D}".to_string()
+        } else if self.shortcut_taken.is_some() {
+            "Click the bear to dictate".to_string()
         } else {
-            format!("Not listening · {} to dictate", self.settings.hotkey)
+            format!("Press {} to dictate", crate::ui::readable(&self.settings.hotkey))
         }
     }
 }
@@ -232,7 +234,7 @@ fn look_name(state: State) -> &'static str {
         State::Reconnecting => "reconnecting",
         State::Listening => "listening",
         State::Cleaning => "cleaning",
-        State::NeedsYou => "needs-you",
+        State::NeedsYou(_) => "needs-you",
     }
 }
 

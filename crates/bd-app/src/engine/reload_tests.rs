@@ -12,9 +12,10 @@ use super::load::Loader;
 use super::loader::Load;
 use super::loader::testing::refuse;
 use super::mic_rig::{ROOM, Rig, SPEECH, USB, hotkey, loaded, off, settings};
-use super::{State, mic_rig};
+use super::{Problem, State, mic_rig};
 use crate::mic::fake;
 use crate::settings::Settings;
+use bd_pipeline::setup::SpeechRecognizer;
 
 /// Bounds every wait for something that should happen.
 const SOON: Duration = Duration::from_secs(10);
@@ -257,7 +258,7 @@ fn a_load_that_fails_after_they_are_freed() {
     same_stream(&rig);
     rig.models.release();
     rig.take_load();
-    assert_eq!((rig.state(), rig.models.alive()), (State::NeedsYou, 0));
+    assert_eq!((rig.state(), rig.models.alive()), (State::NeedsYou(Problem::Load), 0));
     assert!(rig.nothing_typed());
     rig.w.loader = works;
     rig.w.toggle();
@@ -279,7 +280,7 @@ fn no_thread() -> (Rig, Arc<Mutex<Vec<usize>>>, usize) {
     assert!(!rig.models.held(), "freeing them has begun, with no thread to do it");
     assert_eq!(rig.state(), State::Loading);
     rig.take_load();
-    assert_eq!(rig.states_since(from), [State::Loading, State::NeedsYou]);
+    assert_eq!(rig.states_since(from), [State::Loading, State::NeedsYou(Problem::Load)]);
     (rig, seen, from)
 }
 
@@ -289,7 +290,7 @@ fn a_loader_that_cannot_start_is_a_load_that_failed() {
     assert!(rig.status().detail.contains("loaded"), "{:?}", rig.status());
     time_passes(&mut rig);
     same_stream(&rig);
-    assert_eq!(rig.state(), State::NeedsYou);
+    assert_eq!(rig.state(), State::NeedsYou(Problem::Load));
     assert!(seen.lock().unwrap().is_empty() && rig.nothing_typed());
     // The hotkey tries again, and that frees the old ones first.
     let from = rig.published();
@@ -309,7 +310,7 @@ fn a_loader_that_cannot_start_twice_still_gives_one_copy() {
     rig.w.toggle();
     refuse(false);
     rig.take_load();
-    assert_eq!(rig.states_since(from), [State::Loading, State::NeedsYou, State::Loading, State::NeedsYou]);
+    assert_eq!(rig.states_since(from), [State::Loading, State::NeedsYou(Problem::Load), State::Loading, State::NeedsYou(Problem::Load)]);
     rig.w.request_reload();
     held(&rig, &seen);
     release(&mut rig, &seen);
@@ -411,4 +412,47 @@ fn quitting_frees_it_with_the_loader_not_gone_yet() {
     });
     assert_eq!(quit(rig).1, 0);
     drop(tx);
+}
+
+/// What the tooltip says while it dictates with a change of models waiting,
+/// and as they load: the one that changed.
+#[test]
+fn the_model_that_changed_is_named() {
+    let with = |edit: fn(&mut Settings)| {
+        fake::devices(&[USB], None);
+        let mut settings = hotkey(USB);
+        settings.tidy = true;
+        settings.cleanup = "/models/first.gguf".into();
+        let mut rig = Rig::with_models(settings, mic_rig::Models::of(true, false));
+        rig.until(State::Listening);
+        let mut changed = rig.w.settings.clone();
+        edit(&mut changed);
+        rig.w.apply(changed);
+        assert_eq!(rig.state(), State::Listening);
+        let waiting = rig.status().detail;
+        rig.w.start_load();
+        (waiting, rig.w.loading_detail.clone())
+    };
+    let said = |(waiting, loading): (String, String), a: &str, b: &str| assert_eq!((waiting.as_str(), loading.as_str()), (a, b));
+    said(with(|st| st.cleanup = "/models/second.gguf".into()), "second loads when you stop dictating", "Loading second\u{2026}");
+    let nano = crate::models::recognizer_name(SpeechRecognizer::Nano);
+    said(
+        with(|st| st.recognizer = SpeechRecognizer::Nano),
+        &format!("{nano} loads when you stop dictating"),
+        &format!("Loading {nano}\u{2026}"),
+    );
+    said(with(|st| st.models_dir = "/nonexistent/other".into()), "first loads when you stop dictating", "Loading first\u{2026}");
+}
+
+/// Each reason it can't dictate is told apart by its kind, whatever it says.
+#[test]
+fn what_stops_it_is_told_apart() {
+    let mut rig = Rig::new(USB);
+    rig.w.injector_error = Some("no".into());
+    rig.w.publish();
+    assert_eq!(rig.state(), State::NeedsYou(Problem::Typing));
+    rig.fail_load();
+    assert_eq!(rig.state(), State::NeedsYou(Problem::Load), "the first thing to mend");
+    rig.w.on_loaded(Err(super::load::NOT_DOWNLOADED.into()));
+    assert_eq!(rig.state(), State::NeedsYou(Problem::NotDownloaded));
 }

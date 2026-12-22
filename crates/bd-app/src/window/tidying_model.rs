@@ -1,50 +1,59 @@
-//! The Post-processing page: Tidy up and Dialog, which model does them, and
-//! the model manager (download, resume, delete).
+//! Models › Tidying model: which model Tidy up uses, downloading and
+//! deleting them, what it runs on, and a model file of the user's own.
 
 use rinch::prelude::*;
+use rinch::reactive::untracked;
 
 use crate::models::{self, ModelState, catalog, in_use, size};
 use crate::settings::TidyDevice;
-use crate::ui::{self, Shared, change};
+use crate::ui::{Shared, change};
 
-pub fn cleanup_page(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
-    let custom = Signal::new(s.settings.with(|st| {
-        if st.cleanup.ends_with(".gguf") { st.cleanup.clone() } else { String::new() }
-    }));
-    let switches = super::modes::switches(__scope, s);
+pub(super) fn tidying_model(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     let devices: Vec<NodeHandle> = [TidyDevice::Auto, TidyDevice::Cpu].into_iter().map(|d| device(__scope, s, d)).collect();
     let rows: Vec<NodeHandle> = catalog().into_iter().map(|m| row(__scope, s, m)).collect();
-    let (s1, s2) = (s.clone(), s.clone());
+    let own = own_file(__scope, s);
     rsx! {
-        div { style: "display: flex; flex-direction: column; gap: 18px;",
-            Title { order: 3, "Post-processing" }
-            Text { size: "sm", color: "dimmed",
-                "A small model on your computer goes over each sentence after you say it. Both switches are also in the bear\u{2019}s menu."
+        div { style: "display: flex; flex-direction: column; gap: 22px;",
+            div { style: "display: flex; flex-direction: column; gap: 8px;",
+                Text { style: "font-weight: 600;", "Tidying model" }
+                Text { size: "sm", color: "dimmed", "Used by Tidy up. Runs on your computer." }
+                {rows}
             }
-            {switches}
             div { style: "display: flex; flex-direction: column; gap: 8px;",
                 Text { style: "font-weight: 600;", "Runs on" }
                 {devices}
             }
-            div { style: "display: flex; flex-direction: column; gap: 8px;",
-                Text { style: "font-weight: 600;", "Models" }
-                Text { size: "sm", color: "dimmed", "Bigger models tidy and quote dialog more reliably but need a faster computer. Downloads continue in the background and pick up where they left off." }
-                {rows}
+            {own}
+        }
+    }
+}
+
+/// The path of a model file of the user's own. It's used at Enter or by the
+/// button, not as it's typed: the model loads then.
+fn own_file(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
+    let settings = s.settings;
+    let path = Signal::new(untracked(|| settings.with(|st| if st.cleanup.ends_with(".gguf") { st.cleanup.clone() } else { String::new() })));
+    let unused = move || path.with(|p| !p.trim().is_empty() && settings.with(|st| st.cleanup != p.trim()));
+    let s = s.clone();
+    let set = move || {
+        if untracked(unused) {
+            change(&s, |st| st.cleanup = path.get().trim().to_string());
+        }
+    };
+    let set_too = set.clone();
+    rsx! {
+        div { style: "display: flex; gap: 8px; align-items: flex-end;",
+            div { style: "flex: 1; min-width: 0;",
+                TextInput {
+                    spellcheck: false,
+                    label: "Your own model file (.gguf)",
+                    placeholder: "/path/to/model.gguf",
+                    value_fn: move || path.get(),
+                    oninput: move |v: String| path.set(v),
+                    onsubmit: set,
+                }
             }
-            TextInput {
-                spellcheck: false,
-                label: "Or a model file of your own (.gguf)",
-                placeholder: "/path/to/model.gguf",
-                value_fn: move || custom.get(),
-                oninput: move |v: String| custom.set(v),
-                onsubmit: move || {
-                    let path = custom.get();
-                    if !path.trim().is_empty() {
-                        change(&s1, |st| st.cleanup = path.trim().to_string());
-                    }
-                },
-            }
-            Text { size: "sm", color: "dimmed", {move || ui::status_line(&s2)} }
+            Button { variant: "light", disabled: {move || !unused()}, onclick: set_too.clone(), "Use" }
         }
     }
 }
@@ -53,8 +62,8 @@ pub fn cleanup_page(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
 fn device(__scope: &mut RenderScope, s: &Shared, device: TidyDevice) -> NodeHandle {
     let (a, b) = (s.clone(), s.clone());
     let (label, description) = match device {
-        TidyDevice::Auto => ("Automatic", "The graphics card if there is one, else the processor."),
-        TidyDevice::Cpu => ("Processor only", "Try this if tidying lags behind your speech. On some computers the processor is faster than the graphics card. The model loads again when you change this."),
+        TidyDevice::Auto => ("Automatic", "Uses your graphics card if you have one."),
+        TidyDevice::Cpu => ("Processor only", "Try this if tidying is slow."),
     };
     rsx! {
         Radio {
@@ -127,7 +136,7 @@ fn row(__scope: &mut RenderScope, s: &Shared, model: &'static bd_models::ModelEn
                 other => {
                     let e = e.clone();
                     let (label, note) = match &other {
-                        ModelState::Partial(bytes) => ("Resume", format!("{} so far", size(*bytes))),
+                        ModelState::Partial(bytes) => ("Resume", format!("{} downloaded", size(*bytes))),
                         ModelState::Failed(why) => ("Try again", why.clone()),
                         _ => ("Download", String::new()),
                     };

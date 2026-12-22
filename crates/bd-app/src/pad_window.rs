@@ -459,7 +459,7 @@ fn pad() -> NodeHandle {
                     // Bottom-anchored: the newest words stay in view.
                     div { style: "flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end;",
                         if parts.with(|p| p.iter().all(|(t, _)| t.trim().is_empty())) {
-                            div { style: "color: var(--rinch-color-dimmed);", "Speak, and your words collect here." }
+                            div { style: "color: var(--rinch-color-dimmed);", "Your words appear here as you speak." }
                         } else {
                             div { style: "white-space: pre-wrap; line-height: 1.5;",
                                 for part in keyed(parts.get()) {

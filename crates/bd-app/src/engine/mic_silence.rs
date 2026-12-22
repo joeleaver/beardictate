@@ -33,11 +33,11 @@ use crate::clock;
 pub(super) const SILENT: f32 = 1e-5;
 
 /// What the tray and Settings say while it's reopening a silent microphone.
-pub(super) const REOPENING: &str = "The microphone is on but sends no sound: reopening it\u{2026}";
+pub(super) const REOPENING: &str = "No sound from the microphone. Trying again\u{2026}";
 
 /// What Settings and the tray say when dictating by the hotkey (the
 /// microphone is opened afresh at the next dictation).
-pub(super) const SILENT_WARNING: &str = "The microphone sends no sound: check that it isn\u{2019}t muted, or pick another in Settings \u{203A} Microphone";
+pub(super) const SILENT_WARNING: &str = "No sound from the microphone. Check that it isn\u{2019}t muted, or choose another in Settings \u{203A} Microphone.";
 
 /// How long a stream must be silent before it's judged: 8 s, the length of
 /// the first-seconds check that found the tester's silence.
@@ -138,13 +138,6 @@ impl Silence {
     }
 }
 
-/// The notification's text: only always listening keeps reopening the
-/// microphone (the hotkey opens it afresh at the next dictation).
-fn silent_notice(device: &str, standby: bool) -> String {
-    let doing = if standby { "beardictate keeps reopening it; check" } else { "Check" };
-    format!("{device} is open but sends silence. {doing} that it isn\u{2019}t muted, or pick another microphone in Settings.")
-}
-
 impl<U: Ui> Worker<U> {
     /// On each chunk from a real microphone.
     pub(super) fn note_silence(&mut self, rms: f32) {
@@ -175,7 +168,7 @@ impl<U: Ui> Worker<U> {
             self.notifier.notify(
                 "mic-silent",
                 "No sound from the microphone",
-                &silent_notice(&device, self.standby),
+                &format!("Check that {device} isn\u{2019}t muted, or choose another in Settings \u{203A} Microphone."),
             );
         }
         if self.standby {
@@ -215,12 +208,6 @@ mod tests {
             now += CHUNK;
         }
         (now, heard)
-    }
-
-    #[test]
-    fn only_always_listening_says_it_keeps_reopening() {
-        assert!(silent_notice("Mic", true).contains("keeps reopening it"));
-        assert!(!silent_notice("Mic", false).contains("reopening"));
     }
 
     #[test]

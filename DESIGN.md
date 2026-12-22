@@ -64,7 +64,7 @@ makes a 1–3 s cleanup tolerable during narration.
 
 ### 3. ASR
 - **Two recognizers, the user's choice** (the `recognizer` setting, on the
-  Recognition model page; changing it reloads the models as a cleanup
+  Models page; changing it reloads the models as a cleanup
   change does). Only the chosen one is downloaded, at first run or when
   switching; the page downloads the other on request.
 - **Nemotron Speech Streaming 0.6B English, 1120 ms**, the default
@@ -134,7 +134,7 @@ Spoken marks include `hyphen` and `dash` (2026-11-10), both `-` joining the
 words either side; "dash" is a common word, so it only fires between two
 words of one sentence and not where it reads as a noun, verb or name
 ("a dash of salt", "dash off a note", "I told Dash"; rules in `bd-commands`
-`rules.rs`, prose tests in `tests_prose.rs`). With the style guide (or after
+`rules.rs`, prose tests in `tests_prose.rs`). With "Mostly words" (or after
 "numeral") dates and years become digits ("November sixth, twenty twenty
 six" → "November 6, 2026"; `dates.rs`); a month must be capitalized, and a
 bare "four thirty" is no longer a time without a.m./p.m.
@@ -459,7 +459,9 @@ streaming → app; pad-streaming → pad; pad-author and the older
 | `app` (default) | typed as you speak, each sentence tidied in place when you pause | typed as you speak |
 | `pad` | shown as you speak, the paragraph cleaned in place | shown as you speak |
 
-The General page has the two as a radio group and a "Tidy up" switch; the
+The General page has the two as a radio group, and Writing has the "Tidy up"
+and Dialog switches (Dialog is disabled without Tidy up, there and in the
+menu); the
 tray menu has them as radio items and a checkbox. There's no "type when
 finished" choice: the pipeline can still type each sentence once, cleaned
 (`PipelineConfig::live_typing = false`, `bd --stream --type-once`), for
@@ -535,7 +537,7 @@ behr); Piper's voices are heard as "There", "Rare", so test with your own.
   sentence sooner: closing at once when Nano was sure closed 172 of 462
   real mid-sentence thinking pauses, where the fixed wait closes 24
   (`docs/research/2026-12-sentence-end-cues.md`).
-- **The sentence wait is a setting** (Writing › Pauses, 1–3 s,
+- **The sentence wait is a setting** (Writing › Pauses and lists, 1–3 s,
   `sentence_wait_secs`; `PipelineConfig::sentence_wait`,
   `sentence_wait.rs`), asked for by the Windows tester, who pauses to think
   mid-sentence. On his labelled pauses 1.5 → 1.8 s cut false full stops
@@ -631,8 +633,8 @@ from Right Ctrl+C (rinch's `chorded` flag is always false there).
 
 **A shortcut another program holds** (2026-11-10, `hotkey_wiring.rs`) is
 tried again every 5 s for a minute, then every 30 s, while it's still the
-one chosen; meanwhile the bear's "!", the tray's tooltip and menu ("Another
-program is using Ctrl+Space: choose another…", opening Settings › General)
+one chosen; meanwhile the bear's "!", the tray's tooltip and menu
+("Ctrl+Space is in use. Choose another…", opening Settings › General)
 and Settings say so, and it clears by itself once the shortcut is taken. A Windows tester's Ctrl+Space was taken at the first start of each
 day and free later; tried once, the hotkey stayed dead until a restart. Only
 a change to the shortcut itself rebinds (saving other settings used to
@@ -649,7 +651,7 @@ re-run the registration).
 
 - **Tray icon = the status display.** States: idle / listening / cleaning /
   paused / needs-you, carried by the snout colour and a corner dot so the
-  silhouette never changes. Tooltip mirrors the state ("Listening — 0:12",
+  silhouette never changes. Tooltip mirrors the state ("Dictating 0:12",
   "Downloading Bear Medium 43%"). Left-click toggles dictation; right-click
   menu: start/stop, cleanup model (radio), paste-in-this-app, settings, quit.
 - **The bear on screen** (Joe, 2026-10-19; `bear.rs`, `bear_window.rs`):
@@ -682,8 +684,14 @@ re-run the registration).
     menu (which opens Settings › Microphone), and a banner on that page.
     Uses rinch's notification API
     ([rinch#1522](https://github.com/joeleaver/rinch/issues/1522)).
-- **Settings window** — hotkey, mode, mic, cleanup tier, models (download
-  state, disk usage, delete), per-app paste overrides, start at login.
+- **Settings window**: six pages (2026-12-22). General (where words go, the
+  shortcut, when the microphone is on, the app), Microphone, Writing (Tidy up
+  and Dialog first, then how text is written), Special words, Models (speech
+  model, tidying model, what it runs on) and About (version, updates, what an
+  alpha sends, files). What users read says **tidying**, never post-processing
+  or cleanup; **dictating** while words are typed, and "listening" only in
+  "Always listening"; **speech model**, not recognizer; American English; and
+  what a control does, in plain words.
 - **First-run** — mic permission/selection, pick hotkey, download ASR model
   (progress), optional cleanup model, quick test pad, and on **Windows a
   "pin the bear to your taskbar" step**: new tray icons land in the overflow
@@ -776,7 +784,7 @@ newest build, and install it at the next start, from "Restart to update", or
 by restarting itself after 30 minutes with nothing going on (not dictating,
 no Bear Pad text, not in list mode; Joe, 2026-10-20: testers left it in the
 tray for days). That restart starts the new version asleep, not dictating.
-Off in Settings › General, it only checks when asked.
+Off in Settings › About, it only checks when asked.
 
 ## Windows install and first run
 
@@ -890,8 +898,8 @@ SHA-256 sums.
 weights. When the speech models (the chosen recognizer + Silero VAD:
 ~660 MB with Nemotron, ~540 MB with Nano and its tagger) are
 missing, the settings window opens by itself (instead of starting hidden in
-the tray) with a card above every page, "One more step: the speech models",
-and the engine reports "the speech models aren't downloaded yet" without a
+the tray) with a card above every page, "Download the speech model",
+and the engine reports "Download the speech model in Settings" without a
 notification:
 1. One **Download** button with the size ("Resume the download" when part
    of it is on disk). A progress bar and "Downloading… 280 MB of 671 MB";
@@ -899,7 +907,7 @@ notification:
 2. When they verify, the engine reloads (`ModelsChanged`) and dictation
    works at once with cleanup off ("ASR-only usable meanwhile"); the card
    goes away.
-3. Cleanup models are optional, on the Cleanup page's model manager
+3. Cleanup models are optional, on the Models page
    (download, resume, delete); "Automatic" picks up the largest downloaded.
 Downloads go through the one model manager (`crates/bd-app/src/models.rs`,
 which tracks the speech models alongside the cleanup catalog); the card is

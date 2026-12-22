@@ -7,7 +7,7 @@ us. `site/publish.sh add` refuses a version with no section here.
 
 ## 0.1.32
 
-- Nothing you say while beardictate is asleep is typed when you wake it. Before, if you were talking, or had only just stopped, as you pressed the shortcut, what you had said before the press could be typed too. Start talking after you press it: a word begun before the press is cut off there.
+- Words you say just before waking beardictate are no longer typed. Start talking after you press the shortcut.
 
 ## 0.1.31
 
