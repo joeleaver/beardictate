@@ -129,3 +129,31 @@ fn a_misheard_special_word_may_be_respelled_and_nothing_else() {
     let request = CleanupRequest { context: "", raw: "able was I", style: &style, names: &names };
     assert_eq!(c.clean_detailed(&request).unwrap().text, "Able was I.");
 }
+
+#[test]
+fn commas_and_periods_go_where_the_style_puts_them() {
+    use bd_core::PunctuationPlacement;
+    let inside = Style::default();
+    let logical = Style { punctuation: PunctuationPlacement::Logical, ..Style::default() };
+    let raw = "she called it the end and left";
+    let answers = ["She called it “the end”, and left.", "She called it “the end,” and left."];
+    for (style, want) in [(&inside, answers[1]), (&logical, answers[0])] {
+        for answer in answers {
+            let outcome = guarded(&[answer]).clean_detailed(&req(raw, style)).unwrap();
+            assert_eq!(outcome.text, want);
+            // What the model wrote is still reported.
+            assert_eq!(outcome.model_output.as_deref(), Some(answer));
+        }
+    }
+    // An answer the same as the dictation is placed too; a dictation used
+    // because the answer was rejected is not.
+    let raw = "She called it “the end”.";
+    assert_eq!(guarded(&[raw]).clean_detailed(&req(raw, &inside)).unwrap().text, "She called it “the end.”");
+    let outcome = guarded(&["He named it the finish."]).clean_detailed(&req(raw, &inside)).unwrap();
+    assert!(outcome.fell_back());
+    assert_eq!(outcome.text, raw);
+    // A repaired answer is placed; so are straight marks made curly.
+    let outcome = guarded(&["He said, \"it is came\"."]).clean_detailed(&req("he said, it is coming.", &inside)).unwrap();
+    assert!(outcome.repair.is_some());
+    assert_eq!(outcome.text, "He said, “it is coming.”");
+}
