@@ -2,7 +2,7 @@
 # Builds a Linux release tarball: dist/beardictate-<version>-linux-x86_64.tar.gz,
 # holding the app, the sherpa-onnx and onnxruntime libraries it loads, its
 # desktop entry and icon, the notices, and install.sh (which installs it for
-# the current user). Other libraries come from the system (GTK 3, libxdo,
+# the current user). Other libraries come from the system (GTK 3,
 # Vulkan, PipeWire), and glibc must be at least the build machine's.
 #
 #   scripts/package-linux.sh [--no-build]
@@ -54,7 +54,7 @@ Install for your user (no root needed):   ./install.sh
 Start it at login too:                    ./install.sh --autostart
 Remove it:                                ./install.sh --uninstall
 
-Needs: a recent Linux ($glibc or newer) with GTK 3, libxdo, a Vulkan
+Needs: a recent Linux ($glibc or newer) with GTK 3, a Vulkan
 loader and PipeWire; KDE Plasma or GNOME on Wayland, or X11. The speech
 models (about 640 MB) download on first run; cleanup models from the
 Cleanup page. https://beardictate.jkbase.app

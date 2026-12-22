@@ -73,15 +73,34 @@ fn shown<T: Clone + Default + PartialEq + 'static>(s: &Shared, of: impl Fn(&Sett
     Memo::new(move || settings.with(|st| of(st).unwrap_or_default()))
 }
 
+/// A word being added: what's typed so far.
+#[derive(Clone, Default, PartialEq)]
+struct Adding {
+    word: String,
+    heard: String,
+}
+
 /// The page. Its rows are told apart by their place, and read what they
 /// show: a row made anew whenever its word changed would take the keyboard
 /// from the field just clicked, as leaving the last one saves it.
 pub fn words(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     // The group whose delete button was pressed once: it asks to confirm.
     let confirm_delete: Signal<Option<usize>> = Signal::new(None);
-    // Counts the groups deleted: the rest are made anew, so that a word
-    // being added stays with its group.
+    // What's typed in each group's "Add a word" fields, by the group's place:
+    // kept here, as deleting a group makes the rows of the others anew.
+    let adding: Signal<Vec<Adding>> = Signal::new(Vec::new());
+    // Counts the groups deleted, to do that: a row's place is its for good.
     let deleted = Signal::new(0usize);
+    let delete_group = move |s: &Shared, gi: usize| {
+        confirm_delete.set(None);
+        deleted.update(|n| *n += 1);
+        adding.update(|a| {
+            if gi < a.len() {
+                a.remove(gi);
+            }
+        });
+        change(s, |st| { st.word_groups.remove(gi); });
+    };
     let list = s.clone();
     let count = shown(s, |st| Some(st.word_groups.len()));
     let add_group = {
@@ -94,7 +113,8 @@ pub fn words(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
         }
     };
     rsx! {
-        div { style: "display: flex; flex-direction: column; gap: 14px;",
+        // Not checked for spelling: they're names no dictionary has.
+        div { spellcheck: "false", style: "display: flex; flex-direction: column; gap: 14px;",
             Title { order: 3, "Special words" }
             Text { size: "sm", color: "dimmed",
                 "Names and invented words. beardictate listens for each spelling, and replaces what it tends to hear instead. Group them by book or series and switch a whole group off when you're not writing it. Changes apply right away."
@@ -108,22 +128,25 @@ pub fn words(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                 let name = shown(&list, move |st| Some(st.word_groups.get(gi)?.name.clone()));
                 let enabled = shown(&list, move |st| Some(st.word_groups.get(gi)?.enabled));
                 let count = shown(&list, move |st| Some(st.word_groups.get(gi)?.words.len()));
-                let new_word = Signal::new(String::new());
-                let new_heard = Signal::new(String::new());
+                let typed = move || adding.with(|a| a.get(gi).cloned().unwrap_or_default());
+                let type_in = move |set: &dyn Fn(&mut Adding)| adding.update(|a| {
+                    if a.len() <= gi {
+                        a.resize(gi + 1, Adding::default());
+                    }
+                    set(&mut a[gi]);
+                });
                 let add = Rc::new({
                     let s = list.clone();
                     move || {
                         // Spaces at the ends are kept: a spelling may start or end with one.
-                        let word = new_word.get();
+                        let Adding { word, heard } = typed();
                         if word.trim().is_empty() {
                             return;
                         }
-                        let heard = split_heard(&new_heard.get());
                         let mut w = SpecialWord::new(&word, &[]);
-                        w.heard = heard;
+                        w.heard = split_heard(&heard);
                         change(&s, |st| st.word_groups[gi].words.push(w));
-                        new_word.set(String::new());
-                        new_heard.set(String::new());
+                        type_in(&|a| *a = Adding::default());
                     }
                 });
                 let (add1, add2, add3) = (add.clone(), add.clone(), add.clone());
@@ -146,11 +169,7 @@ pub fn words(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                         if confirm_delete.get() == Some(gi) {
                             Text { size: "sm", {move || format!("Delete {} word{}?", count.get(), if count.get() == 1 { "" } else { "s" })} }
                             Button { variant: "light", color: "red", size: "xs",
-                                onclick: {let gc = gc.clone(); move || {
-                                    confirm_delete.set(None);
-                                    deleted.update(|n| *n += 1);
-                                    change(&gc, |st| { st.word_groups.remove(gi); });
-                                }},
+                                onclick: {let gc = gc.clone(); move || delete_group(&gc, gi)},
                                 "Delete"
                             }
                             Button { variant: "subtle", size: "xs", onclick: move || confirm_delete.set(None), "Keep" }
@@ -160,8 +179,7 @@ pub fn words(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                                 color: "red",
                                 onclick: {let gd = gd.clone(); move || {
                                     if count.get() == 0 {
-                                        deleted.update(|n| *n += 1);
-                                        change(&gd, |st| { st.word_groups.remove(gi); });
+                                        delete_group(&gd, gi);
                                     } else {
                                         confirm_delete.set(Some(gi));
                                     }
@@ -213,15 +231,15 @@ pub fn words(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                             TextInput {
                                 placeholder: "Add a word",
                                 style: "width: 180px; flex-shrink: 0;",
-                                value_fn: move || new_word.get(),
-                                oninput: move |v: String| new_word.set(v),
+                                value_fn: move || typed().word,
+                                oninput: move |v: String| type_in(&|a| a.word = v.clone()),
                                 onsubmit: move || add1(),
                             }
                             TextInput {
                                 placeholder: "heard as… (optional)",
                                 style: "flex: 1; min-width: 0;",
-                                value_fn: move || new_heard.get(),
-                                oninput: move |v: String| new_heard.set(v),
+                                value_fn: move || typed().heard,
+                                oninput: move |v: String| type_in(&|a| a.heard = v.clone()),
                                 onsubmit: move || add2(),
                             }
                             Button { variant: "light", size: "xs", onclick: move || add3(), "Add" }

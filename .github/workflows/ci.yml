@@ -217,7 +217,7 @@ jobs:
       - name: System libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgtk-3-dev libxdo-dev libasound2-dev libpipewire-0.3-dev libclang-dev cmake ninja-build pkg-config
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libasound2-dev libpipewire-0.3-dev libclang-dev cmake ninja-build pkg-config
 
       # Builds in upstream's release container (docker), a few minutes cold.
       - name: Our sherpa-onnx (cached by the script and the patches)

@@ -47,7 +47,7 @@ fi
 
 if ! "$lib/beardictate" --help >/dev/null 2>&1; then
     echo "Installed, but beardictate doesn't start here. It needs a recent Linux (glibc 2.43 or newer)" >&2
-    echo "with GTK 3, libxdo, a Vulkan loader and PipeWire. Details: ldd $lib/beardictate" >&2
+    echo "with GTK 3, a Vulkan loader and PipeWire. Details: ldd $lib/beardictate" >&2
     exit 1
 fi
 echo "Installed. Start beardictate from your app menu, or run: $lib/beardictate"

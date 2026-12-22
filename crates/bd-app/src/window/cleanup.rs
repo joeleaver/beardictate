@@ -32,6 +32,7 @@ pub fn cleanup_page(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                 {rows}
             }
             TextInput {
+                spellcheck: false,
                 label: "Or a model file of your own (.gguf)",
                 placeholder: "/path/to/model.gguf",
                 value_fn: move || custom.get(),

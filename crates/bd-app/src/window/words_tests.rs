@@ -212,26 +212,48 @@ fn another_setting_changing_leaves_a_half_typed_word_alone() {
     assert_eq!(page.value(WORD), "Isaura");
 }
 
-/// The rows are told apart by their place: what's left shows its own words.
+/// The rows are told apart by their place: what's left shows its own words,
+/// and keeps what's typed for the next.
 #[test]
 fn deleting_a_word_or_a_group_leaves_the_others_as_they_are() {
     let mut page = Page::open(vec![group("Series"), WordGroup::new("Empty"), group("Another")]);
-    let empty = GROUP;
+    // An empty group has a name and the word to add.
     let another = GROUP + 3;
+    page.click(NEW_HEARD);
+    page.app.type_text("is aura");
     page.click(another + NEW_WORD);
     page.app.type_text("Isaura");
     let delete = |page: &mut Page, i: usize| {
         let button = page.app.query_all("button.rinch-action-icon").swap_remove(i);
         page.app.click_on(button);
     };
-    // The buttons: the first group's, its two words', the empty group's.
+    // The buttons: the first group's, its two words', the empty group's,
+    // the last group's.
+    delete(&mut page, 4);
+    let asks = |page: &Page| page.app.query_all("button.rinch-button").len();
+    let asking = asks(&page);
     delete(&mut page, 1);
     assert_eq!(page.saved()[0].words, [SpecialWord::new("Fenn", &["fan"])]);
     assert_eq!((page.value(WORD), page.value(HEARD)), ("Fenn".into(), "fan".into()));
-    assert_eq!(page.value(empty - 2), "Empty");
-    assert_eq!(page.value(another - 2 + NEW_WORD), "Isaura", "a word being added stays");
+    // The first group is a word shorter now.
+    let (empty, another) = (GROUP - 2, another - 2);
+    assert_eq!(page.value(empty), "Empty");
+    assert_eq!(page.value(another + NEW_WORD), "Isaura", "a word being added stays");
+
     delete(&mut page, 2);
     let names: Vec<String> = page.saved().iter().map(|g| g.name.clone()).collect();
     assert_eq!(names, ["Series", "Another"]);
-    assert_eq!((page.value(GROUP - 2), page.value(GROUP - 2 + WORD)), ("Another".into(), "Ysolde".into()));
+    let another = empty;
+    assert_eq!((page.value(another), page.value(another + WORD)), ("Another".into(), "Ysolde".into()));
+    assert_eq!(page.value(NEW_HEARD - 2), "is aura", "in the group before");
+    assert_eq!(page.value(another + NEW_WORD), "Isaura", "and in the one after");
+    assert_eq!(asks(&page), asking - 3, "no other group is asked about: its two buttons went, and the empty group's Add");
+}
+
+/// The names here are in no dictionary.
+#[test]
+fn no_field_is_checked_for_spelling() {
+    let page = Page::open(vec![group("Series")]);
+    let unchecked = page.app.query_all("[spellcheck=\"false\"] input.rinch-text-input__input");
+    assert_eq!(unchecked.len(), GROUP);
 }
