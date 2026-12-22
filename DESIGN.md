@@ -208,7 +208,10 @@ the model wrote them, and so does a single mark that could be an apostrophe.
 Text that isn't tidied, or falls back to the dictation, is left as it was. A
 mark said afterwards takes the place of the one inside the quotation
 (`end_mark.rs`): a comma or period goes where that one was, any other mark
-after the quotation (“the end”?).
+after the quotation (“the end”?). An abbreviation's own period (`abbreviation.rs`,
+one rule for both) isn't replaced, quoted or not: “U.S.”?, “U.S.,” and left. A
+lone letter counts as one only after a name or an initial (Harry S., not plan
+B.); a word that could be either ("no.") gives the period up.
 
 Model plan, from the 2026-10-14 bench (on a heavily loaded box — speed numbers
 unreliable, quality findings stand):

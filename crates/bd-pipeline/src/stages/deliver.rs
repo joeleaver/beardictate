@@ -39,7 +39,7 @@ impl Finisher {
         let text = if self.blank_line_paragraphs { text } else { single_return_paragraphs(&text) };
         let base = self.composer.context().to_string();
         let text = self.join_on(&base, &text, list);
-        let (take_back, text) = self.composer.append(&text);
+        let (take_back, text) = self.composer.append_placed(&text, self.style.punctuation);
         self.typed_taken_back(self.typed.len(), take_back);
         if self.types_live() {
             self.typed_live(p.id, p.quote_before, &base, take_back, text);

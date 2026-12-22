@@ -21,6 +21,7 @@
 //! - [`HttpChat`]: any OpenAI-compatible `/v1/chat/completions`.
 //!   [`HttpCleanup`] is it behind the guardrail.
 
+mod abbreviation;
 pub mod guardrail;
 mod http;
 #[cfg(feature = "llama")]
@@ -35,10 +36,12 @@ use std::time::{Duration, Instant};
 
 use bd_core::{BoxError, Cleanup, CleanupRequest};
 
+pub use abbreviation::ends_in_abbreviation;
 pub use guardrail::{GuardrailVerdict, Rejection, Removal, RemovalReason, Repair};
 pub use http::{HttpChat, HttpConfig};
 #[cfg(feature = "llama")]
 pub use llama::{Device, GpuLayers, LlamaChat, LlamaConfig, ModelInfo, Sampling, devices, shared_backend};
+pub use placement::comma_goes_inside;
 pub use prompt::{ChatMessage, PromptOptions, PromptTemplate, Role};
 
 #[derive(Debug, thiserror::Error)]

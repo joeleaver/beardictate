@@ -9,7 +9,7 @@ use bd_core::{AudioSegment, BoxError, Cleanup, Style};
 use bd_vocab::Vocabulary;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
-use crate::compose::{Composer, join};
+use crate::compose::{Composer, join_placed};
 use crate::end_mark::MARKS;
 use crate::gain::{InputGain, Raised};
 mod cleaner;
@@ -403,7 +403,7 @@ impl Finisher {
                 }
                 let Some(Item::Segment(next)) = self.queue.pop_front() else { unreachable!() };
                 tracing::info!(segment = p.id, joined = next.id, "unfinished sentence joined to the next");
-                let (take_back, tail) = join(&p.out.text, &self.held_on(&p.out.text, &next));
+                let (take_back, tail) = join_placed(&p.out.text, &self.held_on(&p.out.text, &next), self.style.punctuation);
                 for _ in 0..take_back {
                     p.out.text.pop();
                 }

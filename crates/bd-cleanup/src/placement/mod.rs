@@ -40,6 +40,14 @@ pub(crate) fn place(context: &str, text: &str, placement: PunctuationPlacement, 
     glyphs[start..].iter().map(|g| g.c).collect()
 }
 
+/// Whether a comma said after a quotation goes inside its `closing` marks,
+/// when what's quoted, at the end of `before`, ends in an abbreviation's own
+/// period and so has no mark whose place it could take. `after` is what was
+/// said after the comma.
+pub fn comma_goes_inside(before: &str, closing: &str, after: &str, placement: PunctuationPlacement) -> bool {
+    !place(before, &format!(",{closing}{after}"), placement, &[]).starts_with(closing)
+}
+
 /// Moves commas and periods inside; only from `start` on.
 fn move_in(glyphs: &mut Vec<Glyph>, start: usize) {
     let mut i = start;

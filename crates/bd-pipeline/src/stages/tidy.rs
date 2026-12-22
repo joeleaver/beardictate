@@ -12,13 +12,14 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use bd_core::PunctuationPlacement;
 use crossbeam_channel::{Receiver, never};
 
 use super::cleaner::{Cleaned, Cleaner};
 use super::rewrite::drop_last;
 use super::{Finisher, Typed};
-use crate::compose::{join, single_return_paragraphs};
-use crate::end_mark::{MARKS, closing_taken, ends_quoted, replacing, split_closed};
+use crate::compose::{join_placed, single_return_paragraphs};
+use crate::end_mark::{MARKS, before_mark, closing_taken, ends_quoted, replacing, split_closed};
 use crate::{Event, Stage};
 
 /// A sentence typed longer ago than this stays as typed: the speaker may
@@ -224,11 +225,13 @@ impl Finisher {
         let cleaned = self.join_on(&base, &cleaned, false);
         if cleaned.starts_with([',', '.'])
             && let Some(1..) = first.closing_at()
+            && !before.ends_with('.')
         {
-            // The mark it starts with was typed inside them, and goes there again.
+            // The mark it starts with was typed inside them, and goes there
+            // again (after an abbreviation's period it does anyway).
             base.insert(before.len(), '.');
         }
-        let (back, delta) = join(&base, &cleaned);
+        let (back, delta) = join_placed(&base, &cleaned, self.style.punctuation);
         // Where the old page and the new can first differ: in the text
         // before, when the new sentence takes its trailing space back.
         let kept = drop_last(&base, back);
@@ -242,7 +245,7 @@ impl Finisher {
         let mut later = self.typed[end..].to_vec();
         let mut merged = Typed { id: sent.ids[0], text: delta, closing, quote_before: first.quote_before, at: first.at };
         if let Some(next) = next {
-            read_into(&mut merged.text, &mut later[next - end]);
+            read_into(&mut merged.text, &mut later[next - end], self.style.punctuation);
         }
         let rest: String = later.iter().map(|t| t.text.as_str()).collect();
         self.rewrite_from(cut, &format!("{given_back}{}{rest}", merged.text), merged.id, &sent.raw, Some(elapsed))?;
@@ -260,18 +263,18 @@ impl Finisher {
 /// A mark said after the sentence ("…ready" and then "question mark") took
 /// the place of the one it ended with: the tidied sentence doesn't bring
 /// that back ("ready. ?", “ready.”?).
-fn read_into(sentence: &mut String, next: &mut Typed) {
+fn read_into(sentence: &mut String, next: &mut Typed, placement: PunctuationPlacement) {
     let closed = ends_quoted(sentence);
     // The sentence has its closing marks itself now.
     let said = if closed { next.own_text() } else { next.text.clone() };
-    if let Some(r) = replacing(sentence, &said) {
+    if let Some(r) = replacing(sentence, &said, placement) {
         next.closing = closing_taken(sentence, r.take_back);
         next.text = format!("{}{}", r.lead, &said[r.said..]);
         sentence.truncate(drop_last(sentence, r.take_back).len());
         return;
     }
     if said.starts_with(MARKS) || !next.carried().is_empty() {
-        sentence.truncate(sentence.trim_end_matches(' ').trim_end_matches(MARKS).len());
+        sentence.truncate(before_mark(sentence.trim_end_matches(' '), &said).len());
     }
     if closed {
         next.closing.clear();
@@ -307,7 +310,14 @@ fn keep_open_end(raw: &str, cleaned: &str, written: Option<&str>) -> String {
         let quoted = w.trim_end_matches(quotes);
         quoted.len() < w.len() && !quoted.ends_with(MARKS)
     });
-    match split_closed(body).filter(|_| moved_in) {
+    // The period of an abbreviation is the model's, unless it was heard.
+    let dotted = raw.split_whitespace().next_back().is_some_and(|w| w.contains('.'));
+    let quoted = split_closed(body).filter(|_| moved_in).map(|(words, closing)| match words.strip_suffix('.') {
+        Some(bare) if !dotted => (bare, closing),
+        _ => (words, closing),
+    });
+    let open = open.trim_start_matches('.');
+    match quoted {
         Some((words, closing)) if open == "," => format!("{words},{closing}{after}"),
         Some((words, closing)) => format!("{words}{closing}{open}{after}"),
         None => cleaned.to_string(),
@@ -339,6 +349,9 @@ mod tests {
         assert_eq!(open("she called it the end,", "She called it “the end.”", "She called it “the end”."), "She called it “the end,”");
         assert_eq!(open("she called it the end;", "She called it “the end.”", "She called it “the end”."), "She called it “the end”;");
         assert_eq!(open("she called it the end.", "She called it “the end.”", "She called it “the end”."), "She called it “the end.”");
+        // An abbreviation keeps the period it was heard with.
+        assert_eq!(open("she called it the U.S.,", "She called it “the U.S.”", "She called it “the U.S”."), "She called it “the U.S.,”");
+        assert_eq!(open("she called it Acme Inc", "She called it “Acme Inc.”", "She called it “Acme Inc”."), "She called it “Acme Inc”");
         // The model's doubled mark was dialog's own.
         assert_eq!(open("he said go home", "He said “go home.”", "He said “go home.”."), "He said “go home.”");
         assert_eq!(open("he said stop", "He said “Stop!”", "He said “Stop!”."), "He said “Stop!”");

@@ -543,6 +543,7 @@ version = "0.1.32"
 dependencies = [
  "bd-commands",
  "bd-core",
+ "bd-vocab",
  "clap",
  "llama-cpp-2",
  "serde",

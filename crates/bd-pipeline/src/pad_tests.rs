@@ -140,3 +140,11 @@ fn text_before_a_mark_that_takes_the_last_one_back() {
     assert_eq!(pad.settled(), "She called it “the end”… ");
     assert_eq!(pad.text_before(1), "She called it “the end.” ");
 }
+
+#[test]
+fn a_comma_after_a_quoted_abbreviation_follows_the_setting() {
+    let mut p = pad(&["She called it “the U.S.”", ", and left."]);
+    assert_eq!(p.settled(), "She called it “the U.S.,” and left. ");
+    p.set_placement(bd_core::PunctuationPlacement::Logical);
+    assert_eq!(p.settled(), "She called it “the U.S.”, and left. ");
+}

@@ -75,6 +75,9 @@ impl Finisher {
             }
             (false, None) => {}
         }
+        if let Some(mode) = self.pad.as_mut() {
+            mode.pad.set_placement(self.style.punctuation);
+        }
     }
 
     /// One turn of the loop in pad mode. False when the input has closed.

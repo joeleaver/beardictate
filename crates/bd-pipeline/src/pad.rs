@@ -14,7 +14,9 @@
 //! "scratch that" can take one segment out of it (the rest goes back to raw
 //! and is cleaned again).
 
-use crate::compose::join;
+use bd_core::PunctuationPlacement;
+
+use crate::compose::join_placed;
 
 /// A clean pass takes at most about this many characters of the pad.
 const BATCH_CHARS: usize = 900;
@@ -122,6 +124,8 @@ pub(crate) struct Pad {
     history: Vec<Change>,
     /// A streaming recognizer's text for the utterance still being spoken.
     live: String,
+    /// The punctuation setting.
+    placement: PunctuationPlacement,
 }
 
 impl Pad {
@@ -131,6 +135,10 @@ impl Pad {
 
     pub fn has_raw(&self) -> bool {
         self.spans.iter().any(|s| s.cleaned.is_none())
+    }
+
+    pub fn set_placement(&mut self, placement: PunctuationPlacement) {
+        self.placement = placement;
     }
 
     /// Shows the utterance being spoken after the pad's text, until it's
@@ -219,7 +227,7 @@ impl Pad {
         let mut acc = String::new();
         let mut parts: Vec<PadPart> = Vec::new();
         for span in &self.spans {
-            let (back, delta) = join(&acc, span.text());
+            let (back, delta) = join_placed(&acc, span.text(), self.placement);
             for _ in 0..back {
                 acc.pop();
                 pop_part(&mut parts);
@@ -229,7 +237,7 @@ impl Pad {
             push_part(&mut parts, delta, clean);
         }
         if !self.live.is_empty() {
-            let (back, delta) = join(&acc, &self.live);
+            let (back, delta) = join_placed(&acc, &self.live, self.placement);
             for _ in 0..back {
                 pop_part(&mut parts);
             }
@@ -247,7 +255,7 @@ impl Pad {
     pub(crate) fn text_before(&self, i: usize) -> String {
         let mut acc = String::new();
         for span in &self.spans[..i] {
-            let (back, delta) = join(&acc, span.text());
+            let (back, delta) = join_placed(&acc, span.text(), self.placement);
             for _ in 0..back {
                 acc.pop();
             }
@@ -283,7 +291,7 @@ impl Pad {
             if end > first_raw && (starts_paragraph(self.spans[end].text()) || ends_paragraph(self.spans[end - 1].text())) {
                 break;
             }
-            let (back, delta) = join(&raw, self.spans[end].text());
+            let (back, delta) = join_placed(&raw, self.spans[end].text(), self.placement);
             for _ in 0..back {
                 raw.pop();
             }

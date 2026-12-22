@@ -1,6 +1,6 @@
 use bd_core::PunctuationPlacement::{self, Inside, Logical};
 
-use super::place;
+use super::{comma_goes_inside, place};
 
 /// Curly double text in the other styles' marks (apostrophes stay `'`).
 fn restyle(text: &str, [open, close, inner_open, inner_close]: [char; 4]) -> String {
@@ -96,6 +96,8 @@ fn inside_leaves_other_marks_alone() {
             // Abbreviations keep theirs.
             ("“Acme Inc.”, he said.", "“Acme Inc.,” he said."),
             ("At “5 a.m.”, he left “the U.S.”.", "At “5 a.m.,” he left “the U.S.”"),
+            ("“Harry S.”, he said.", "“Harry S.,” he said."),
+            ("“Plan B.”, he said.", "“Plan B,” he said."),
             // Feet and inches.
             ("He's 6'2\", she said.", "He's 6'2\", she said."),
             ("\"He's 6'2\", tops,\" she said.", "\"He's 6'2\", tops,\" she said."),
@@ -137,6 +139,7 @@ fn logical_moves_them_out_of_fragments() {
             ("He was called “the bear.” She ran.", "He was called “the bear”. She ran."),
             ("The word “river,” to him, means “home.”", "The word “river”, to him, means “home”."),
             ("He knew it as “The Big River.”", "He knew it as “The Big River”."),
+            ("They call it “plan B.”", "They call it “plan B”."),
             ("It was the “version 2.5.”", "It was the “version 2.5”."),
             ("“She called it ‘the end.’”", "“She called it ‘the end’.”"),
             ("He called it “the ‘end.’”", "He called it “the ‘end’”."),
@@ -204,6 +207,17 @@ fn an_open_quotation_carries_over_paragraphs_and_segments() {
     // Nothing open before: an apostrophe.
     assert_eq!(place("It was", "the dogs', not mine.", Inside), "the dogs', not mine.");
     assert_eq!(place("‘Go.’ It was", "the dogs’, not mine.", Inside), "the dogs’, not mine.");
+}
+
+#[test]
+fn a_comma_after_an_abbreviation_goes_where_the_setting_puts_it() {
+    for [open, close, ..] in STYLES {
+        let inside = |lead: &str, after, placement| comma_goes_inside(&format!("{lead} {open}the U.S."), &close.to_string(), after, placement);
+        for (lead, after) in [("He wrote", " and left."), ("She called it", " he said."), ("She called it", " and left."), ("She called it", "")] {
+            assert!(inside(lead, after, Inside));
+            assert_eq!(inside(lead, after, Logical), (lead, after) != ("She called it", " and left."), "{lead}{after}");
+        }
+    }
 }
 
 #[test]

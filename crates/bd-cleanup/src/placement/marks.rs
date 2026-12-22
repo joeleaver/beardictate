@@ -46,12 +46,6 @@ const ELIDED_START: &[&str] = &[
 /// Words written with an apostrophe behind, beside plurals and `-in'`.
 const ELIDED_END: &[&str] = &["o", "th", "an", "n", "t", "wi", "ol", "mo", "po", "lil"];
 
-/// Abbreviations that keep their period, beside those with one inside.
-const ABBREVIATIONS: &[&str] = &[
-    "mr", "mrs", "ms", "dr", "st", "jr", "sr", "inc", "ltd", "co", "corp", "vs", "etc", "prof", "gen", "capt", "sgt", "lt", "col", "rev", "esq",
-    "ave", "blvd", "dept", "approx",
-];
-
 /// `context` and `text` as one run of glyphs, and where `text` starts.
 pub(super) fn read(context: &str, text: &str, names: &[String]) -> (Vec<Glyph>, usize) {
     let mut chars: Vec<char> = context.chars().collect();
@@ -196,15 +190,7 @@ fn word_before(glyphs: &[Glyph]) -> String {
     glyphs[from..].iter().map(|g| g.c).collect::<String>().to_lowercase()
 }
 
-/// Whether the period `glyphs` ends in belongs to an abbreviation: "Inc.",
-/// "a.m.", "J.". "I." and "a." end a sentence as often.
+/// [`crate::ends_in_abbreviation`] of `glyphs`.
 pub(super) fn ends_in_abbreviation(glyphs: &[Glyph]) -> bool {
-    let Some((_, body)) = glyphs.split_last() else { return false };
-    let from = body.iter().rposition(|g| !g.c.is_alphanumeric() && g.c != '.').map_or(0, |p| p + 1);
-    let word = body[from..].iter().map(|g| g.c).collect::<String>().to_lowercase();
-    if word.contains('.') {
-        return word.split('.').all(|part| (1..=2).contains(&part.chars().count()) && part.chars().all(char::is_alphabetic));
-    }
-    let initial = word.chars().count() == 1 && word.chars().all(char::is_alphabetic) && word != "i" && word != "a";
-    initial || ABBREVIATIONS.contains(&word.as_str())
+    glyphs.last().is_some_and(|g| g.c == '.') && crate::ends_in_abbreviation(&glyphs.iter().map(|g| g.c).collect::<String>())
 }
