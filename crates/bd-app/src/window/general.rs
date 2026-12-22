@@ -176,6 +176,10 @@ const MODIFIERS: [(&str, &str, Held); 4] = [
 /// The line under "Shortcut": what it does, or without one that works what a
 /// click does, or what's to be put right first. `voice`: always listening.
 fn what_it_does(press: Press, key: Option<&str>, voice: bool) -> String {
+    if press == Press::Download {
+        // It says "in Settings" elsewhere: this is Settings.
+        return "Download the speech model first.".into();
+    }
     let again = if voice { "again to go to sleep" } else { "again to stop" };
     press.first(key).unwrap_or_else(|| match key {
         Some(_) => format!("Press to start dictating, and {again}. You can also click the bear or the tray icon."),

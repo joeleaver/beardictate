@@ -112,7 +112,7 @@ fn described(text: &str) -> Option<String> {
     let mut rest = text.find('<').map_or("", |at| &text[at..]);
     let mut keys = String::new();
     while let Some((modifier, after)) = rest.strip_prefix('<').and_then(|r| r.split_once('>')) {
-        keys += &capitalized(modifier);
+        keys += &if modifier.eq_ignore_ascii_case("control") { "Ctrl".to_string() } else { capitalized(modifier) };
         keys.push('+');
         rest = after;
     }
@@ -290,6 +290,28 @@ mod tests {
         assert!(!r.armed);
     }
 
+    fn wiring() -> Wiring {
+        Wiring {
+            shown: Signal::new(Shortcut::works("Ctrl+`".into())),
+            settings: Signal::new(Settings::default()),
+            slot: Rc::default(),
+            retry: Rc::default(),
+        }
+    }
+
+    /// A timer still running for a taken shortcut doesn't bring it back once
+    /// another is chosen.
+    #[test]
+    fn a_shortcut_no_longer_wanted_is_not_tried_again() {
+        let _sent = crate::engine_sent();
+        let w = wiring();
+        w.retry.borrow_mut().found_taken("Ctrl+Space");
+        // One key alone: refused before the system is asked for it.
+        w.apply("A");
+        assert_eq!(w.shown.get().shown, "None");
+        assert_eq!(w.retry.borrow_mut().due(), None);
+    }
+
     const WANTED: &str = "Ctrl+Backquote";
 
     fn system(description: Option<&str>) -> Shortcut {
@@ -299,10 +321,8 @@ mod tests {
     #[test]
     fn the_keys_and_what_to_say_about_them_are_apart() {
         for same in ["Ctrl+`", "ctrl+`", "Press <ctrl>grave", "Dr\u{FC}cken Sie <Control>grave"] {
-            let same = system(Some(same));
-            assert!(same.usable().is_some_and(|k| k.ends_with("+`")), "{same:?}");
+            assert_eq!(system(Some(same)), Shortcut::works("Ctrl+`".into()), "{same}");
         }
-        assert_eq!(system(Some("Press <ctrl>grave")), Shortcut::works("Ctrl+`".into()));
         for (says, key) in [("Meta+Z", "Meta+Z"), ("Meta+Page Up", "Meta+Page Up"), ("Press <super><shift>z or <alt>b", "Super+Shift+Z"), ("Ctrl+<", "Ctrl+<"), ("Press F9", "F9")] {
             let other = system(Some(says));
             assert_eq!(other.usable(), Some(key));
@@ -335,12 +355,7 @@ mod tests {
     #[test]
     fn what_became_of_it_reaches_the_engine() {
         let sent = crate::engine_sent();
-        let w = Wiring {
-            shown: Signal::new(Shortcut::works("Ctrl+`".into())),
-            settings: Signal::new(Settings::default()),
-            slot: Rc::default(),
-            retry: Rc::default(),
-        };
+        let w = wiring();
         let taken = Shortcut::failed(WANTED, &HotkeyError::Conflict(WANTED.into()));
         for (s, is_taken, state) in [
             (system(Some("Meta+Z")), false, ShortcutState::Works("Meta+Z".into())),
