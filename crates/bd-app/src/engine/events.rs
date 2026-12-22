@@ -42,16 +42,16 @@ impl<U: Ui> Worker<U> {
             Event::ScratchTooLate => {
                 self.notifier.notify(
                     "scratch",
-                    "Nothing to scratch",
-                    "\"Scratch that\" only takes back text from the current dictation; earlier text is left as is.",
+                    "Nothing to remove",
+                    "\u{201C}Scratch that\u{201D} only works on the current dictation.",
                 );
             }
             Event::Error { stage, message } => {
-                let what = match stage {
-                    bd_pipeline::Stage::Asr => "Speech recognition",
-                    bd_pipeline::Stage::Cleanup => "Post-processing",
+                let title = match stage {
+                    bd_pipeline::Stage::Asr => "A sentence couldn\u{2019}t be recognized",
+                    bd_pipeline::Stage::Cleanup => "A sentence couldn\u{2019}t be tidied",
                 };
-                self.notifier.notify("pipeline", &format!("{what} failed on a sentence"), &message);
+                self.notifier.notify("pipeline", title, &message);
             }
             Event::Woke => {
                 let current = self.about_this_session();
@@ -117,7 +117,7 @@ impl<U: Ui> Worker<U> {
                 }
                 self.note_gain(gain, &microphone);
                 if self.testing {
-                    self.ui.heard(text, level);
+                    self.ui.heard(text);
                 }
             }
             Event::Scratched { id } => tracing::info!(segment = id, "scratched"),
@@ -145,10 +145,10 @@ impl<U: Ui> Worker<U> {
                 let _ = self.type_text.send(TypeJob::Type(text, typed));
             }
             Event::PadNotFound { words } if self.settings.pad() => {
-                self.notifier.notify("pad", "Not in the pad", &format!("\u{201C}{words}\u{201D} isn't in the pad, so nothing was changed."));
+                self.notifier.notify("pad", "Nothing changed", &format!("\u{201C}{words}\u{201D} isn\u{2019}t in the Bear Pad."));
             }
             Event::PadNotFound { words } => {
-                self.notifier.notify("pad", "Nothing changed", &format!("\u{201C}{words}\u{201D} isn't in what you dictated in the last minute (or it can't be reached from the cursor any more), so nothing was changed."));
+                self.notifier.notify("pad", "Nothing changed", &format!("\u{201C}{words}\u{201D} isn\u{2019}t in what you dictated in the last minute, or can\u{2019}t be changed any more."));
             }
         }
     }

@@ -3,7 +3,18 @@
 
 use std::time::Instant;
 
-use super::{Ui, Worker, inject, load, mic_check, mic_recover, mic_silence};
+use super::{Press, Ui, Worker, inject, load, mic_check, mic_recover, mic_silence};
+
+/// What stops it dictating.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Problem {
+    /// The speech model isn't downloaded yet.
+    NotDownloaded,
+    /// The models didn't load.
+    Load,
+    /// Nothing can be typed into other apps.
+    Typing,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -21,7 +32,8 @@ pub enum State {
     Listening,
     /// Stopped listening; the last sentences are still being cleaned.
     Cleaning,
-    NeedsYou,
+    /// `detail` says what to do, or what went wrong.
+    NeedsYou(Problem),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -33,10 +45,27 @@ pub struct Status {
     pub since: Option<Instant>,
     /// Always listening: the hotkey wakes and sends to sleep.
     pub voice: bool,
+    /// What the shortcut, or a click on the bear, does now.
+    pub press: Press,
+    /// Always listening: the microphone is on, or being got back.
+    pub mic: bool,
     /// Something the user should fix, shown on the bear, in the tray's
     /// tooltip and menu and in Settings (a notification alone can be
     /// silenced by the system).
     pub warning: Option<Warning>,
+}
+
+/// The shortcut, as far as the engine needs it: keys as people write them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShortcutState {
+    /// Pressing this does something. It may not be the one in the settings:
+    /// a desktop can choose its own.
+    Works(String),
+    /// Another program holds this one.
+    Taken(String),
+    /// There's none known to work: the desktop declined it, is still asking
+    /// or didn't say which it is, or it couldn't be registered.
+    Unusable,
 }
 
 /// Something the user should know and fix, besides the state.
@@ -44,9 +73,8 @@ pub struct Status {
 pub enum Warning {
     /// Speech keeps arriving quiet (`mic_check.rs`).
     Quiet,
-    /// Words couldn't be typed: this many characters are on the clipboard
-    /// (`inject.rs`).
-    Clipboard(usize),
+    /// Words couldn't be typed, and are on the clipboard (`inject.rs`).
+    Clipboard,
     /// Another program holds the shortcut (as people write it); it's being
     /// tried again (`hotkey_wiring.rs`).
     ShortcutTaken(String),
@@ -60,9 +88,9 @@ impl Warning {
     pub fn text(&self) -> String {
         match self {
             Warning::Quiet => mic_check::QUIET_WARNING.to_string(),
-            Warning::Clipboard(chars) => inject::clipboard_warning(*chars),
+            Warning::Clipboard => inject::CLIPBOARD_WARNING.to_string(),
             Warning::Silent => mic_silence::SILENT_WARNING.to_string(),
-            Warning::ShortcutTaken(sc) => format!("Another program is using {sc}, so it won\u{2019}t work here: beardictate keeps trying, or choose another shortcut in Settings \u{203A} General"),
+            Warning::ShortcutTaken(sc) => format!("Another program is using {sc}. Choose a different shortcut in Settings \u{203A} General."),
         }
     }
 }
@@ -71,8 +99,11 @@ impl<U: Ui> Worker<U> {
     pub(super) fn publish(&self) {
         let (state, detail) = if self.loading.is_some() {
             (State::Loading, self.loading_detail.clone())
-        } else if let Some(e) = self.load_error.as_ref().or(self.injector_error.as_ref()) {
-            (State::NeedsYou, e.clone())
+        } else if let Some(e) = &self.load_error {
+            let problem = if e == load::NOT_DOWNLOADED { Problem::NotDownloaded } else { Problem::Load };
+            (State::NeedsYou(problem), e.clone())
+        } else if let Some(e) = &self.injector_error {
+            (State::NeedsYou(Problem::Typing), e.clone())
         } else if self.standby && self.silence.showing() {
             // Awake or asleep: nothing can be heard until it's back.
             (State::Reconnecting, mic_silence::REOPENING.to_string())
@@ -80,12 +111,7 @@ impl<U: Ui> Worker<U> {
             // Also while what was said before it went is being finished.
             (State::Reconnecting, mic_recover::RECONNECTING.to_string())
         } else if self.listening_since.is_some() {
-            let detail = match (self.reload_when_idle, load::cleanup_label(&self.settings)) {
-                (true, Some(next)) => format!("{} · {next} loads when you stop dictating", self.cleanup_name),
-                (true, None) => format!("{} · post-processing turns off when you stop dictating", self.cleanup_name),
-                _ => self.cleanup_name.clone(),
-            };
-            (State::Listening, detail)
+            (State::Listening, if self.reload_when_idle { self.loads_when_idle() } else { self.cleanup_name.clone() })
         } else if self.cleaning() {
             (State::Cleaning, self.cleanup_name.clone())
         } else if self.standby {
@@ -98,7 +124,16 @@ impl<U: Ui> Worker<U> {
         let finishing = self.cleaning() && self.reconnecting();
         crate::telemetry::set_dictating(finishing || matches!(state, State::Listening | State::Cleaning));
         let warning = self.warning();
-        self.ui.status(Status { state, detail, since: self.listening_since, voice: self.settings.voice_wake, warning });
+        let mic = self.standby || self.reconnecting();
+        self.ui.status(Status {
+            state,
+            detail,
+            since: self.listening_since,
+            voice: self.settings.voice_wake,
+            press: self.press(),
+            mic,
+            warning,
+        });
         self.pad.look.set(state);
         self.sync_pad();
     }
@@ -106,9 +141,9 @@ impl<U: Ui> Worker<U> {
     /// The warning to show on the bear, the tray and Settings, if any: the
     /// most pressing one.
     pub(super) fn warning(&self) -> Option<Warning> {
-        if let Some((chars, _)) = self.on_clipboard {
-            Some(Warning::Clipboard(chars))
-        } else if let Some(sc) = &self.shortcut_taken {
+        if self.on_clipboard.is_some() {
+            Some(Warning::Clipboard)
+        } else if let ShortcutState::Taken(sc) = &self.shortcut {
             Some(Warning::ShortcutTaken(sc.clone()))
         } else if self.silence.showing() && !self.settings.voice_wake {
             Some(Warning::Silent)
@@ -117,15 +152,15 @@ impl<U: Ui> Worker<U> {
         }
     }
 
-    /// The UI says the shortcut is taken, or works again.
-    pub(super) fn shortcut_taken(&mut self, taken: Option<String>) {
-        if taken == self.shortcut_taken {
+    /// The UI says what became of the shortcut (again at every try).
+    pub(super) fn shortcut_changed(&mut self, state: ShortcutState) {
+        if state == self.shortcut {
             return;
         }
-        if let Some(sc) = &taken {
-            self.notifier.notify("hotkey", &format!("{sc} is taken"), &Warning::ShortcutTaken(sc.clone()).text());
+        if let ShortcutState::Taken(sc) = &state {
+            self.notifier.notify("hotkey", &format!("{sc} is in use"), &Warning::ShortcutTaken(sc.clone()).text());
         }
-        self.shortcut_taken = taken;
+        self.shortcut = state;
         self.publish();
     }
 

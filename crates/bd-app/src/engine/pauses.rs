@@ -60,7 +60,7 @@ impl Pauses {
 
     /// Tells the UI the suggestion.
     pub(super) fn tell(&self, ui: &impl Ui) {
-        ui.sentence_wait_suggested(self.suggested, self.recent.len());
+        ui.sentence_wait_suggested(self.suggested);
     }
 }
 

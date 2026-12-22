@@ -10,9 +10,10 @@ use std::thread;
 use bd_pipeline::{PadAction, PadView};
 use crossbeam_channel::Sender;
 
-use super::{Command, State, Ui, Worker};
+use super::{Command, ShortcutState, State, Ui, Worker};
 use crate::menu::{Act, Entry};
 use crate::pad_window::ToPad;
+use crate::ui::capitalized;
 
 /// The `beardictate --pad` process, started when there's first something to
 /// show: the bear, or the pad.
@@ -34,6 +35,10 @@ impl PadHost {
     }
 
     fn start(&mut self) -> Option<&mut ChildStdin> {
+        if cfg!(test) {
+            // This program is the tests, which have no window.
+            return None;
+        }
         if self.child.is_none() {
             let exe = std::env::current_exe().map_err(|e| tracing::warn!("Bear Pad: finding this program: {e}")).ok()?;
             let mut child = Process::new(exe)
@@ -207,18 +212,27 @@ impl<U: Ui> Worker<U> {
 
     /// What the pad says the engine is doing.
     pub(super) fn pad_status(&self) -> String {
+        let key = match &self.shortcut {
+            ShortcutState::Works(key) => Some(key.as_str()),
+            _ => None,
+        };
+        let press = self.press();
         if self.loading.is_some() {
-            "Loading…".to_string()
-        } else if self.recover.is_some() {
+            return "Loading…".to_string();
+        }
+        if let Some(first) = press.first(key) {
+            return first;
+        }
+        if self.reconnecting() {
             super::mic_recover::RECONNECTING.to_string()
         } else if self.standby && self.silence.showing() {
             super::mic_silence::REOPENING.to_string()
         } else if self.listening_since.is_some() {
-            "Listening · \u{201C}bear, send it\u{201D} types this".to_string()
+            "Dictating · say \u{201C}bear, send it\u{201D} to type this".to_string()
         } else if self.standby {
-            "Asleep · \u{201C}bear, wake up\u{201D}".to_string()
+            "Asleep · say \u{201C}bear, wake up\u{201D}".to_string()
         } else {
-            format!("Not listening · {} to dictate", self.settings.hotkey)
+            capitalized(&press.how(key))
         }
     }
 }
@@ -232,13 +246,16 @@ fn look_name(state: State) -> &'static str {
         State::Reconnecting => "reconnecting",
         State::Listening => "listening",
         State::Cleaning => "cleaning",
-        State::NeedsYou => "needs-you",
+        State::NeedsYou(_) => "needs-you",
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::Warning;
+    use super::super::mic_rig::{Rig, USB, hotkey};
     use super::*;
+    use crate::mic::fake;
 
     #[test]
     fn a_stopped_window_is_told_everything_again() {
@@ -249,5 +266,20 @@ mod tests {
         host.view = Some(ToPad::View { parts: Vec::new(), cleaning: false });
         host.stop();
         assert!(!host.shown && host.status.is_empty() && host.view.is_none());
+    }
+
+    /// Only one another program holds is warned about, until that changes.
+    #[test]
+    fn a_taken_shortcut_is_warned_about() {
+        fake::devices(&[USB], None);
+        let mut rig = Rig::with(hotkey(USB));
+        assert_eq!(rig.w.warning(), None);
+        rig.w.shortcut_changed(ShortcutState::Taken("Ctrl+`".into()));
+        assert_eq!(rig.status().warning, Some(Warning::ShortcutTaken("Ctrl+`".into())));
+        for state in [ShortcutState::Unusable, ShortcutState::Works("Ctrl+`".into())] {
+            rig.w.shortcut_changed(ShortcutState::Taken("Ctrl+`".into()));
+            rig.w.shortcut_changed(state.clone());
+            assert_eq!(rig.status().warning, None, "{state:?}");
+        }
     }
 }

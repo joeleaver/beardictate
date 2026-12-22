@@ -1,7 +1,7 @@
 //! The model manager: the speech models dictation needs and the catalog's
 //! cleanup models, what's on disk for each, and downloads and deletes on
-//! worker threads. The settings window's Cleanup page shows the cleanup
-//! models; its first-run card (`window/setup.rs`) the speech models. The
+//! worker threads. The settings window's Models page shows them; its
+//! first-run card (`window/setup.rs`) the speech models still missing. The
 //! engine hears when the set of downloaded models changes
 //! (`Command::ModelsChanged`).
 
@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bd_pipeline::setup::SpeechRecognizer;
+use bd_pipeline::setup::{CleanupSource, SpeechRecognizer};
 use bd_models::{Downloader, Error, Event, Manifest, ModelEntry, ModelKind, ModelStatus, Store};
 use rinch::prelude::*;
 
@@ -42,6 +42,14 @@ pub fn speech(recognizer: SpeechRecognizer) -> Vec<&'static ModelEntry> {
     let manifest = Manifest::builtin();
     let chosen = recognizer.models().iter().filter_map(|id| manifest.get(id));
     manifest.models.iter().filter(|m| m.required && m.available).chain(chosen).collect()
+}
+
+/// What the app calls `recognizer`.
+pub fn recognizer_name(recognizer: SpeechRecognizer) -> &'static str {
+    match recognizer {
+        SpeechRecognizer::Nemotron => "Nemotron Speech Streaming",
+        SpeechRecognizer::Nano => "Cohere Transcribe 2 Nano",
+    }
 }
 
 /// Every recognizer's models, whichever is chosen.
@@ -98,6 +106,30 @@ pub fn in_use(cleanup: &str, states: &HashMap<String, ModelState>) -> Option<Str
         id if installed(id) => Some(id.to_string()),
         _ => None,
     }
+}
+
+/// Whether there's a model to tidy with: the one `cleanup` (a setting)
+/// names is downloaded, or is a file of the user's.
+pub fn can_tidy(cleanup: &str, states: &HashMap<String, ModelState>) -> bool {
+    matches!(CleanupSource::parse(cleanup), CleanupSource::File(_)) || in_use(cleanup, states).is_some()
+}
+
+/// Whether the cleanup model `cleanup` (a setting) names is told in its
+/// prompt when to start a paragraph for a new topic, place or time. Bear's
+/// prompt has no place for it. A .gguf file gets the default prompt.
+pub fn told_about_topics(cleanup: &str, states: &HashMap<String, ModelState>) -> bool {
+    let id = if cleanup == "auto" { in_use(cleanup, states) } else { Some(cleanup.to_string()) };
+    let prompt = id
+        .and_then(|id| Manifest::builtin().get(&id)?.cleanup.as_ref())
+        .map_or(bd_cleanup::prompt::DEFAULT_TEMPLATE, |c| &c.prompt_template);
+    prompt_has_topics(prompt)
+}
+
+/// Whether the prompt template `id` tells the model about topics: what the
+/// Writing page offers (above) and what the engine asks for
+/// (`engine/load.rs`) both follow it.
+pub fn prompt_has_topics(id: &str) -> bool {
+    bd_cleanup::prompt::template(id).is_none_or(|t| t.sections().iter().any(|(_, text)| text.contains("{style_rule}")))
 }
 
 /// Shared by the page's closures: cheap to clone, used on the UI thread.
@@ -269,6 +301,33 @@ mod tests {
         assert_eq!(in_use("cleanup-gone-from-the-catalog", &states), None);
         assert_eq!(size(2_300_000_000), "2.3 GB");
         assert_eq!(size(610_000_000), "610 MB");
+    }
+
+    /// Bear's prompt can't be told about topics; the others' can, and a
+    /// file's, whatever it's called.
+    #[test]
+    fn only_bear_isnt_told_about_topics() {
+        let mut states: HashMap<String, ModelState> = HashMap::new();
+        assert!(told_about_topics("auto", &states), "no model yet");
+        for m in catalog() {
+            let bear = m.cleanup.as_ref().is_some_and(|c| c.prompt_template.starts_with("bear-tags"));
+            assert_eq!(told_about_topics(&m.id, &states), !bear, "{}", m.id);
+        }
+        assert!(told_about_topics("/models/bear.gguf", &states));
+        let recommended = catalog().into_iter().find(|m| m.recommended).expect("a recommended cleanup model");
+        states.insert(recommended.id.clone(), ModelState::Installed);
+        assert_eq!(told_about_topics("auto", &states), told_about_topics(&recommended.id, &states));
+    }
+
+    #[test]
+    fn a_model_downloaded_or_of_ones_own_can_tidy() {
+        let id = catalog()[0].id.clone();
+        let mut states = HashMap::from([(id.clone(), ModelState::Partial(5))]);
+        assert!(!can_tidy("auto", &states) && !can_tidy(&id, &states));
+        assert!(can_tidy("/models/mine.gguf", &states));
+        states.insert(id.clone(), ModelState::Installed);
+        assert!(can_tidy("auto", &states) && can_tidy(&id, &states));
+        assert!(!can_tidy("cleanup-gone-from-the-catalog", &states));
     }
 
     #[test]

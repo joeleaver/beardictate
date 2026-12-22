@@ -47,6 +47,9 @@ mod mic_test_tests;
 mod mic_stream;
 mod pad;
 mod pauses;
+mod press;
+#[cfg(test)]
+mod press_tests;
 mod standby;
 mod status;
 #[cfg(test)]
@@ -55,7 +58,8 @@ mod unasked_tests;
 mod wake_tests;
 #[cfg(test)]
 mod walk_tests;
-pub use status::{State, Status, Warning};
+pub use press::{Press, press};
+pub use status::{Problem, ShortcutState, State, Status, Warning};
 use mic_recover::Why;
 use inject::{Injected, TypeJob, spawn_injector};
 
@@ -94,9 +98,8 @@ pub enum Command {
     BearMenu(Vec<crate::menu::Entry>),
     /// A choice from the bear's menu on screen, for the UI to carry out.
     Act(crate::menu::Act),
-    /// Another program holds the shortcut (`Some`, as people write it), or
-    /// it's registered now (`None`).
-    ShortcutTaken(Option<String>),
+    /// What became of the shortcut (`hotkey_wiring.rs`).
+    Shortcut(ShortcutState),
     Shutdown,
 }
 
@@ -110,15 +113,15 @@ pub trait Ui: Send + 'static {
     fn meter(&self, _level: f32) {}
     /// The microphone gain now in use (a factor, 1 and up).
     fn gain(&self, _gain: f32) {}
-    /// During a microphone test: what was heard, and how loud it came in.
-    fn heard(&self, _text: String, _level: f32) {}
+    /// During a microphone test: what was heard.
+    fn heard(&self, _text: String) {}
     /// A microphone test began, or ended.
     fn testing(&self, _on: bool) {}
     /// A choice from the bear's menu on screen.
     fn act(&self, _act: crate::menu::Act) {}
-    /// The sentence wait suggested from the user's own pauses, and how many
-    /// it's from; `None` until there are enough.
-    fn sentence_wait_suggested(&self, _wait: Option<Duration>, _pauses: usize) {}
+    /// The sentence wait suggested from the user's own pauses; `None` until
+    /// there are enough.
+    fn sentence_wait_suggested(&self, _wait: Option<Duration>) {}
 }
 
 pub struct Engine {
@@ -171,8 +174,8 @@ struct Loaded {
     /// The speech recognizer it runs, for telemetry.
     recognizer: bd_pipeline::setup::SpeechRecognizer,
     cleanup: String,
-    /// The cleanup model's prompt template and how it runs, for the `load`
-    /// telemetry event (`None` with cleanup off; `info` too for a server).
+    /// The cleanup model's prompt template and how it runs (`None` with
+    /// cleanup off; `info` too for a server).
     template: Option<String>,
     info: Option<bd_cleanup::ModelInfo>,
 }
@@ -185,6 +188,8 @@ struct Worker<U> {
     notifier: Notifier,
     pipeline: Option<Pipeline>,
     cleanup_name: String,
+    /// The prompt template of the cleanup model it was loaded with, if any.
+    cleanup_template: Option<String>,
     /// The recognizer the running pipeline was loaded with.
     recognizer: bd_pipeline::setup::SpeechRecognizer,
     loading: Option<load::Loading>,
@@ -244,7 +249,7 @@ struct Worker<U> {
     /// The Microphone page's test is on; it started a dictation to listen.
     testing: bool,
     test_dictation: bool,
-    /// What the status says while models load: which, and whether a switch.
+    /// What the status says while models load: which.
     loading_detail: String,
     /// Dictations ended (`end_session`) that the pipeline hasn't said the
     /// end of yet: the next can start, and end, before then.
@@ -253,11 +258,11 @@ struct Worker<U> {
     type_text: Sender<TypeJob>,
     injected: Receiver<Injected>,
     injector_error: Option<String>,
-    /// Text left on the clipboard for want of typing: how many characters,
-    /// and when (see `inject.rs`).
-    on_clipboard: Option<(usize, Instant)>,
-    /// Another program holds the shortcut (as people write it).
-    shortcut_taken: Option<String>,
+    /// When text was left on the clipboard for want of typing (see
+    /// `inject.rs`).
+    on_clipboard: Option<Instant>,
+    /// The shortcut, as the UI last said.
+    shortcut: ShortcutState,
     settings_mtime: Option<SystemTime>,
     pad: pad::PadState,
 }
@@ -289,10 +294,12 @@ impl<U: Ui> Worker<U> {
             ui,
             paths,
             gain_of: settings.microphone.clone(),
+            shortcut: ShortcutState::Works(crate::ui::readable(&settings.hotkey)),
             settings,
             commands,
             pipeline: None,
             cleanup_name: String::new(),
+            cleanup_template: None,
             recognizer: bd_pipeline::setup::SpeechRecognizer::default(),
             loading: None,
             loader: std::sync::Arc::new(load::load),
@@ -329,7 +336,6 @@ impl<U: Ui> Worker<U> {
             injected,
             injector_error: None,
             on_clipboard: None,
-            shortcut_taken: None,
             pad: pad::PadState::new(to_self),
         }
     }
@@ -363,7 +369,7 @@ impl<U: Ui> Worker<U> {
                         self.sync_pad();
                     }
                     Ok(Command::Act(act)) => self.ui.act(act),
-                    Ok(Command::ShortcutTaken(taken)) => self.shortcut_taken(taken),
+                    Ok(Command::Shortcut(state)) => self.shortcut_changed(state),
                     Ok(Command::Shutdown) | Err(_) => return self.quit(),
                 },
                 recv(audio) -> ev => if let Ok(ev) = ev { self.on_audio(ev) },

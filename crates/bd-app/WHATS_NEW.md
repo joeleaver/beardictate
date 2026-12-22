@@ -7,7 +7,7 @@ us. `site/publish.sh add` refuses a version with no section here.
 
 ## 0.1.32
 
-- Nothing you say while beardictate is asleep is typed when you wake it. Before, if you were talking, or had only just stopped, as you pressed the shortcut, what you had said before the press could be typed too. Start talking after you press it: a word begun before the press is cut off there.
+- Words you say just before waking beardictate are no longer typed. Start talking after you press the shortcut.
 
 ## 0.1.31
 
@@ -36,13 +36,13 @@ us. `site/publish.sh add` refuses a version with no section here.
 - Nano no longer types rows of dots or dashes instead of your words, as it did on some computers.
 - If you use Nano, beardictate asks you to download its updated model once when it starts (about 515 MB). Nemotron users have nothing to download.
 - If Nano ever gets stuck repeating one thing, it now types nothing for that sentence instead of a row of it.
-- Once the new Nano is in, Settings › General offers to delete the old one to free the space.
+- Once the new Nano is in, Settings › Models offers to delete the old one to free the space.
 
 ## 0.1.26
 
 - A second speech recognizer to choose from: Cohere Transcribe 2 Nano. It gets more of your words right than Nemotron and uses much less of your processor, but a sentence’s words appear when you pause rather than as you speak.
 - Nemotron stays the default: it puts words on the page as you speak, and works the processor harder.
-- To try Nano, open Settings › Recognition model and press Download next to it (about 540 MB). Once it’s in, choose it there and it loads straight away. You can switch back to Nemotron the same way at any time.
+- To try Nano, open Settings › Models and press Download next to it (about 540 MB). Once it’s in, choose it there and it loads straight away. You can switch back to Nemotron the same way at any time.
 
 ## 0.1.25
 
@@ -58,9 +58,9 @@ us. `site/publish.sh add` refuses a version with no section here.
 
 - A name in your special words should now rarely be typed several times (“Claude Claude Claude”) when you said it once.
 - If your microphone is on but sends no sound (some USB microphones do for a while after the computer starts), beardictate notices and tells you. With always listening on, it keeps reopening the microphone and picks it up once it sends sound. Meanwhile the bear glows amber; while it’s asleep, press your shortcut or click the bear to try straight away.
-- In a list, when you pause briefly in the middle of an item and carry on before the sentence ends, the rest goes on the same item instead of a new line. Writing › Pauses turns it off.
+- In a list, when you pause briefly in the middle of an item and carry on before the sentence ends, the rest goes on the same item instead of a new line. Writing › Pauses and lists turns it off.
 - Putting the bear to sleep straight after you speak no longer loses what you said: a word or a sentence still being said, or waiting to see if you’d go on, is typed before the bear sleeps.
-- If you pause to think mid-sentence and get a full stop there, set how long beardictate waits before it ends a sentence: Writing › Pauses › Wait before ending a sentence. Once it has heard enough of your pauses, it suggests a wait for you there; it only changes when you press “Use”.
+- If you pause to think mid-sentence and get a full stop there, set how long beardictate waits before it ends a sentence: Writing › Pauses and lists › Pause that ends a sentence. Once it has heard enough of your pauses, it suggests a wait for you there; it only changes when you press “Use”.
 
 ## 0.1.23
 

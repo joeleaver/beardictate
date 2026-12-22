@@ -161,11 +161,11 @@ const SETTINGS_HEADER: &str = "\
 # reloads it when you save it here.
 #
 # hotkey: at least two keys, e.g. \"Ctrl+Backquote\" (Ctrl+`), \"Ctrl+Alt+Space\".
-# cleanup: the post-processing model: \"auto\" (the recommended one, else the largest you have), a model id from
+# cleanup: the tidying model: \"auto\" (the recommended one, else the largest you have), a model id from
 #   `bd models list`, or the path to a .gguf file.
 # quote_marks: \"double\" or \"single\"; curly_quotes: true or false.
 # blank_line_paragraphs: true for a blank line between paragraphs, false for one return.
-# close_continued_speech: true to close a quote at the end of each paragraph when
+# close_continued_speech: true to put a closing quotation mark at the end of each paragraph when
 #   the same speaker carries on into the next; false (book style) leaves it open.
 # numbers: \"as-said\" (words, unless you say \"numeral\" first) or \"style-guide\" (words up to
 #   one hundred, digits above; $300, 12 percent, 4:30 p.m., May 21).
@@ -177,8 +177,8 @@ const SETTINGS_HEADER: &str = "\
 # destination: \"app\" (typed into the app you're in) or \"pad\" (collected in the Bear Pad;
 #   \"bear, send it\" types it).
 # show_bear: true to show the bear on screen (the state, and the tray's menu on a right-click).
-# dialog: with tidy, true to put speech in quote marks (fiction); false keeps only dictated quotes.
-# tidy: true to post-process with the model: words are typed as you say them, and each
+# dialog: with tidy, true to put speech in quotation marks (fiction); false keeps only the ones you dictate.
+# tidy: true to tidy with the model: words are typed as you say them, and each
 #   sentence (in the pad, the paragraph) is tidied in place when you pause; false leaves them be.
 # tidy_device: where the model that tidies runs: \"auto\" (the graphics card if there is one) or \"cpu\"
 #   (the processor only; try it if tidying is slow).

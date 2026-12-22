@@ -38,7 +38,7 @@ use super::{Ui, Worker};
 use crate::clock;
 
 /// What the tray and Settings say while it's reconnecting.
-pub(super) const RECONNECTING: &str = "The microphone stopped working: reconnecting\u{2026}";
+pub(super) const RECONNECTING: &str = "Microphone disconnected. Reconnecting\u{2026}";
 
 /// Back this soon, it carries on as it was (awake stays awake); later, it
 /// comes back asleep, as the room may have moved on.
@@ -388,7 +388,7 @@ impl<U: Ui> Worker<U> {
     }
 
     fn notify_not_back(&mut self) {
-        self.notifier.notify("mic", "The microphone isn't back yet", "beardictate keeps trying. Check that it's plugged in, or pick another in Settings › Microphone.");
+        self.notifier.notify("mic", "The microphone isn't back yet", "Check that it\u{2019}s plugged in, or choose another in Settings › Microphone.");
     }
 
     /// It's to be awake when it's back, whatever it was.
@@ -433,7 +433,7 @@ impl<U: Ui> Worker<U> {
             return;
         }
         if !self.reconnecting() {
-            self.notifier.notify("mic", "Microphone stopped", "No audio is arriving from the microphone; reconnecting.");
+            self.notifier.notify("mic", "Microphone stopped", "Reconnecting to the microphone.");
         }
         self.lose_mic(Why::Stalled);
     }

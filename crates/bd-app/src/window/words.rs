@@ -1,5 +1,5 @@
-//! The special words page: names and invented words, and how hard the
-//! ASR listens for them.
+//! The special words page: names and invented words, and how strongly the
+//! ASR prefers them.
 
 use std::rc::Rc;
 
@@ -34,7 +34,7 @@ fn boost_slider(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     rsx! {
         div { style: "display: flex; flex-direction: column; gap: 6px; padding-top: 14px; border-top: 1px solid var(--rinch-color-default-border);",
             div { style: "display: flex; justify-content: space-between; align-items: baseline;",
-                Text { style: "font-weight: 600;", "How hard to listen for these words" }
+                Text { style: "font-weight: 600;", "How strongly to prefer these words" }
                 Text { size: "sm", color: "dimmed",
                     {move || match boost.get() {
                         v if v <= 0.0 => "off".to_string(),
@@ -59,7 +59,7 @@ fn boost_slider(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                 div { style: "position: absolute; top: 9px; right: 0;", "strong" }
             }
             Text { size: "xs", color: "dimmed",
-                "Higher catches more of your words, but past the recommended range it starts turning ordinary words into them. The replacements above work at any setting."
+                "Raise this if your words are missed. Lower it if they appear when you didn\u{2019}t say them."
             }
         }
     }
@@ -117,10 +117,10 @@ pub fn words(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
         div { spellcheck: "false", style: "display: flex; flex-direction: column; gap: 14px;",
             Title { order: 3, "Special words" }
             Text { size: "sm", color: "dimmed",
-                "Names and invented words. beardictate listens for each spelling, and replaces what it tends to hear instead. Group them by book or series and switch a whole group off when you're not writing it. Changes apply right away."
+                "Add names and unusual words so they\u{2019}re spelled your way. Under \u{201C}heard as\u{201D}, list what beardictate types by mistake."
             }
-            Text { size: "sm", color: "dimmed",
-                "A spelling can have breaks in it: \u{201C}Best wishes,<new line>Ysolde\u{201D} types two lines (<enter> or \\n work too), and <paragraph> starts a new paragraph. Give it something to hear, such as \u{201C}sign off\u{201D}. Spaces at its start or end are typed too, even at the start of a line; <space> is one you can see."
+            div {
+                Button { variant: "light", size: "xs", onclick: || crate::ui::open_help("word-breaks"), "Line breaks and spaces" }
             }
             for (gi, round) in (0..count.get()).map(|gi| (gi, deleted.get())) {
                 let (ga, gb, gc, gd) = (list.clone(), list.clone(), list.clone(), list.clone());
@@ -167,12 +167,12 @@ pub fn words(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                             },
                         }
                         if confirm_delete.get() == Some(gi) {
-                            Text { size: "sm", {move || format!("Delete {} word{}?", count.get(), if count.get() == 1 { "" } else { "s" })} }
+                            Text { size: "sm", {move || format!("Delete this group and its {} word{}?", count.get(), if count.get() == 1 { "" } else { "s" })} }
                             Button { variant: "light", color: "red", size: "xs",
                                 onclick: {let gc = gc.clone(); move || delete_group(&gc, gi)},
                                 "Delete"
                             }
-                            Button { variant: "subtle", size: "xs", onclick: move || confirm_delete.set(None), "Keep" }
+                            Button { variant: "subtle", size: "xs", onclick: move || confirm_delete.set(None), "Cancel" }
                         } else {
                             ActionIcon {
                                 variant: "subtle",
@@ -214,7 +214,7 @@ pub fn words(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                                 }
                                 TextInput {
                                     value_fn: move || heard.get(),
-                                    placeholder: "heard as (separate with commas)",
+                                    placeholder: "Heard as (separate with commas)",
                                     style: {move || format!("flex: 1; min-width: 0; {}", dimmed(enabled.get()))},
                                     onchange: move |v: String| change(&b, |st| st.word_groups[gi].words[wi].heard = split_heard(&v)),
                                 }
@@ -236,7 +236,7 @@ pub fn words(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
                                 onsubmit: move || add1(),
                             }
                             TextInput {
-                                placeholder: "heard as… (optional)",
+                                placeholder: "Heard as (optional)",
                                 style: "flex: 1; min-width: 0;",
                                 value_fn: move || typed().heard,
                                 oninput: move |v: String| type_in(&|a| a.heard = v.clone()),

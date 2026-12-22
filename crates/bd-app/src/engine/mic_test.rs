@@ -6,7 +6,7 @@
 //! ends. One whose microphone is being got back, or whose models are being
 //! loaded again, will hear by itself, and carries on.
 
-use super::{Ui, Worker};
+use super::{Ui, Worker, load};
 
 impl<U: Ui> Worker<U> {
     /// Starts or ends the test. The page asks; what it shows is what the
@@ -67,15 +67,18 @@ impl<U: Ui> Worker<U> {
     }
 
     /// Why a test can't start now, for the notification.
-    fn why_untestable(&self) -> String {
-        if self.settings.voice_wake && !self.settings.microphone_on {
-            "The microphone is off. Turn it on from the beardictate menu in the system tray, then test it.".into()
+    pub(super) fn why_untestable(&self) -> String {
+        // The menu offers the microphone only once the models have loaded.
+        if self.load_error.as_deref() == Some(load::NOT_DOWNLOADED) {
+            format!("{}.", load::NOT_DOWNLOADED)
         } else if let Some(e) = &self.load_error {
-            format!("The speech models didn't load: {e}")
+            format!("The speech model didn\u{2019}t load: {e}")
         } else if self.loading.is_some() || self.pipeline.is_none() {
-            "The speech models are still loading. Test the microphone once they have.".into()
+            "The speech model is still loading. Try again in a moment.".into()
+        } else if self.settings.voice_wake && !self.settings.microphone_on {
+            "Turn the microphone on from the bear\u{2019}s menu, then test it.".into()
         } else {
-            "The microphone didn't start. beardictate keeps trying: check that it's plugged in, or pick another above.".into()
+            "The microphone didn't start. Check that it\u{2019}s plugged in, or choose another.".into()
         }
     }
 

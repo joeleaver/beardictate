@@ -161,7 +161,7 @@ pub fn at_start(dir: &Path, auto: bool) -> Start {
         staged.failed = true;
         let _ = write_staged(dir, &staged);
         return Start::Run(Some(format!(
-            "Couldn't install {}. What happened is in {}.",
+            "Couldn\u{2019}t install version {}. Details are in {}.",
             staged.version,
             log_path(dir).display()
         )));
