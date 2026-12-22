@@ -26,7 +26,7 @@ pub(super) fn sentence_wait(__scope: &mut RenderScope, s: &Shared) -> NodeHandle
     rsx! {
         div { style: "display: flex; flex-direction: column; gap: 4px; max-width: 420px;",
             div { style: "display: flex; justify-content: space-between;",
-                Text { size: "sm", "How long a pause ends a sentence" }
+                Text { size: "sm", "Pause that ends a sentence" }
                 Text { size: "sm", color: "dimmed", {move || format!("{:.1} s", secs.get())} }
             }
             Slider {

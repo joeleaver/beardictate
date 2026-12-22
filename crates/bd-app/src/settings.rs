@@ -328,6 +328,8 @@ impl Settings {
         changed
     }
 
+    /// The style as chosen. `topic_paragraphs` holds only for a model that's
+    /// told about topics (`engine/load.rs`, `pipeline_config`).
     pub fn style(&self) -> Style {
         Style {
             quotes: match (self.quote_marks, self.curly_quotes) {

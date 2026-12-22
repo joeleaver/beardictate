@@ -150,7 +150,7 @@ impl<U: Ui> Worker<U> {
 
     /// The settings to run with now, and the gain to start from.
     pub(super) fn live_config(&self) -> bd_pipeline::PipelineConfig {
-        let mut config = super::pipeline_config(&self.settings, self.starting_gain());
+        let mut config = super::pipeline_config(&self.settings, self.cleanup_template.as_deref(), self.starting_gain());
         config.microphone.clone_from(&self.gain_of);
         config
     }

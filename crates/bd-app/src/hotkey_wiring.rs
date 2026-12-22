@@ -14,6 +14,7 @@ use rinch::hotkey::{self, Binding, HotkeyError, HotkeySpec, HotkeyState};
 use rinch::prelude::*;
 use rinch::reactive::{Effect, untracked};
 
+use crate::engine::{Command, ShortcutState};
 use crate::engine_send;
 use crate::settings::Settings;
 use crate::ui::{Shared, check_hotkey, readable};
@@ -52,6 +53,15 @@ impl Shortcut {
     /// The shortcut to tell people to press, if there's one that works.
     pub fn usable(&self) -> Option<&str> {
         self.key.as_deref().filter(|_| self.works)
+    }
+
+    /// The same for the engine; `taken`: another program holds it.
+    fn for_engine(&self, taken: bool) -> ShortcutState {
+        match (self.usable(), &self.key) {
+            (Some(key), _) => ShortcutState::Works(key.to_string()),
+            (None, Some(key)) if taken => ShortcutState::Taken(key.clone()),
+            _ => ShortcutState::Unusable,
+        }
     }
 
     /// What `b`, for the shortcut `wanted`, comes to.
@@ -125,7 +135,7 @@ impl Wiring {
     /// Makes the hotkey `wanted`: rebinds a registered one, or registers.
     fn apply(&self, wanted: &str) {
         if let Err(why) = check_hotkey(wanted) {
-            self.shown.set(Shortcut::broken(None, why.into()));
+            self.show(Shortcut::broken(None, why.into()), false);
             return;
         }
         let result = {
@@ -133,14 +143,18 @@ impl Wiring {
             slot.as_ref().map(|hk| hk.rebind(wanted).map(|()| hk.binding()))
         };
         match result {
-            Some(Ok(binding)) => {
-                engine_send(crate::engine::Command::ShortcutTaken(None));
-                self.shown.set(Shortcut::bound(&binding, wanted));
-            }
+            Some(Ok(binding)) => self.show(Shortcut::bound(&binding, wanted), false),
             // The old binding stays in force.
             Some(Err(e)) => self.failed(wanted, &e),
             None => self.register(wanted),
         }
+    }
+
+    /// Shows the shortcut in the window, the menu and the tooltip, and tells
+    /// the engine, for the Bear Pad and the warning.
+    fn show(&self, shortcut: Shortcut, taken: bool) {
+        engine_send(Command::Shortcut(shortcut.for_engine(taken)));
+        self.shown.set(shortcut);
     }
 
     fn register(&self, wanted: &str) {
@@ -150,17 +164,15 @@ impl Wiring {
             // more, so a release never needs telling apart from a chord.
             tracing::info!(state = ?ev.state, "hotkey");
             if ev.state == HotkeyState::Pressed {
-                engine_send(crate::engine::Command::Toggle);
+                engine_send(Command::Toggle);
             }
         }) {
             Ok(hk) => {
                 let tries = self.tries.replace(0);
-                // A shortcut that was taken works now.
-                engine_send(crate::engine::Command::ShortcutTaken(None));
                 tracing::info!(backend = ?hotkey::backend(), binding = ?hk.binding(), tries, "hotkey registered");
-                self.shown.set(Shortcut::bound(&hk.binding(), wanted));
+                self.show(Shortcut::bound(&hk.binding(), wanted), false);
                 let w = self.clone();
-                hk.on_binding_change(move |b| w.shown.set(Shortcut::bound(b, &w.wanted())));
+                hk.on_binding_change(move |b| w.show(Shortcut::bound(b, &w.wanted()), false));
                 *self.slot.borrow_mut() = Some(hk);
             }
             Err(e) => self.failed(wanted, &e),
@@ -173,11 +185,11 @@ impl Wiring {
         if tries == 0 {
             tracing::warn!("hotkey {wanted}: {e}");
         }
-        self.shown.set(Shortcut::failed(wanted, e));
-        if matches!(e, HotkeyError::Conflict(_)) {
-            // On the bear and in the tray too: the notification may be
-            // silenced, and the tester never looked at Settings.
-            engine_send(crate::engine::Command::ShortcutTaken(Some(readable(wanted))));
+        // Taken, it's on the bear and in the tray too: the notification may
+        // be silenced, and the tester never looked at Settings.
+        let taken = matches!(e, HotkeyError::Conflict(_));
+        self.show(Shortcut::failed(wanted, e), taken);
+        if taken {
             self.retry(wanted.to_string());
         }
     }
@@ -232,6 +244,13 @@ mod tests {
         assert_eq!((taken.key.as_deref(), taken.usable()), (Some("Ctrl+`"), None));
         let refused = Shortcut::failed(wanted, &HotkeyError::Platform("no".into()));
         assert_eq!((refused.key.as_deref(), refused.usable()), (Some("Ctrl+`"), None));
+        // What the engine hears of each.
+        assert_eq!(system(None).for_engine(false), ShortcutState::Works("Ctrl+`".into()));
+        assert_eq!(other.for_engine(false), ShortcutState::Works("Meta+Z".into()));
+        assert_eq!(taken.for_engine(true), ShortcutState::Taken("Ctrl+`".into()));
+        for s in [&pending, &declined, &refused] {
+            assert_eq!(s.for_engine(false), ShortcutState::Unusable, "{s:?}");
+        }
         for s in [pending, declined, taken, refused] {
             assert!(!s.note.is_empty(), "{s:?} says why");
         }

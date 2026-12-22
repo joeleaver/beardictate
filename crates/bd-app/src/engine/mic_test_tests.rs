@@ -196,6 +196,18 @@ fn a_test_asked_for_after_a_failed_load_is_refused() {
     }
 }
 
+/// The notification's text: a cause, or only what to do.
+#[test]
+fn a_refused_test_says_what_to_do() {
+    let mut rig = awake();
+    rig.begin_load();
+    rig.w.on_loaded(Err(super::load::NOT_DOWNLOADED.into()));
+    assert_eq!(rig.w.why_untestable(), "Download the speech model in Settings.");
+    rig.begin_load();
+    rig.fail_load();
+    assert_eq!(rig.w.why_untestable(), "The speech model didn\u{2019}t load: no room for the model");
+}
+
 #[test]
 fn a_test_whose_microphone_doesnt_start_is_refused() {
     let mut rig = awake();

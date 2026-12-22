@@ -106,7 +106,7 @@ fn what_needs_tidy_up_or_dialog_is_disabled_without_it() {
         page.set(|st| (st.tidy, st.dialog) = (tidy, dialog));
         let found = (page.disabled("Dialog"), page.disabled(SPEAKER), page.disabled(TOPIC));
         assert_eq!(found, (!tidy, !(tidy && dialog), !tidy), "tidy {tidy}, dialog {dialog}");
-        assert!(!page.disabled("Spoken punctuation") && !page.disabled("After a long pause"));
+        assert!(!page.disabled("Type punctuation marks when I say them") && !page.disabled("After a long pause"));
     }
 }
 

@@ -15,7 +15,7 @@ pub(super) fn writing(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     let switches = switches(__scope, s);
     let quotes = quotation_marks(__scope, s);
     let paragraphs = paragraphs(__scope, s);
-    let spoken = toggle(__scope, s, "Spoken punctuation", "Saying “comma” or “question mark” types the mark. Turn this off to type the words.", |_| true, |st| &mut st.spoken_punctuation);
+    let spoken = toggle(__scope, s, "Type punctuation marks when I say them", "For example, “comma” or “question mark”. Turn this off to type the words.", |_| true, |st| &mut st.spoken_punctuation);
     let numbers = numbers(__scope, s);
     let spelling = spelling(__scope, s);
     let wait = sentence_wait(__scope, s);
@@ -29,7 +29,10 @@ pub(super) fn writing(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
             {switches}
             {quotes}
             {paragraphs}
-            {spoken}
+            div { style: GROUP,
+                Text { style: HEADING, "Spoken punctuation" }
+                {spoken}
+            }
             {numbers}
             {spelling}
             div { style: GROUP,
@@ -55,7 +58,7 @@ fn quotation_marks(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     let p2 = punctuation(__scope, "Inside only in dialog: she called it “the end”.", Punctuation::Logical);
     let run_on = |scope: &mut RenderScope, label, example, close| radio(scope, s, "run-on", label, example, close, |st| &mut st.close_continued_speech);
     let r1 = run_on(__scope, "Start the new paragraph with a quotation mark", "“We went to the river. ¶ “Then it rained.”", false);
-    let r2 = run_on(__scope, "Also end the first paragraph with one", "“We went to the river.” ¶ “Then it rained.”", true);
+    let r2 = run_on(__scope, "Also put one at the end of the first paragraph", "“We went to the river.” ¶ “Then it rained.”", true);
     rsx! {
         div { style: "display: flex; flex-direction: column; gap: 18px;",
             div { style: GROUP,
@@ -88,8 +91,8 @@ fn paragraphs(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     let b1 = space(__scope, "Blank line", "", true);
     let b2 = space(__scope, "No blank line", "Choose this if your editor adds the space.", false);
     let (settings, states) = (s.settings, s.models.states);
-    // Hidden, not disabled, with a model that's never told: it would do
-    // nothing, and the setting is kept for another model.
+    // Hidden, not disabled, with a model that's never told: the engine
+    // ignores it then, and it's kept for another model.
     let topics = move || settings.with(|st| states.with(|m| models::told_about_topics(&st.cleanup, m)));
     let s = s.clone();
     let set_pause = move |v: String| {
@@ -129,7 +132,7 @@ fn paragraphs(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
 fn numbers(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     let style = |scope: &mut RenderScope, label, description, value| radio(scope, s, "numbers", label, description, value, |st| &mut st.numbers);
     let n1 = style(__scope, "Always words", "“twenty-five people”. Say “numeral” before a number to get digits.", NumberStyle::AsSaid);
-    let n2 = style(__scope, "Mostly words", "Digits for money, percentages, times with a.m. or p.m., dates, and numbers over one hundred, except round ones like “three hundred”.", NumberStyle::StyleGuide);
+    let n2 = style(__scope, "Mostly words", "Digits for money, percentages, times with a.m. or p.m., dates, and most numbers over one hundred (“three hundred” stays in words).", NumberStyle::StyleGuide);
     rsx! {
         div { style: GROUP,
             Text { style: HEADING, "Numbers" }

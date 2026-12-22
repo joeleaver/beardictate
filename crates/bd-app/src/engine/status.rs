@@ -51,6 +51,19 @@ pub struct Status {
     pub warning: Option<Warning>,
 }
 
+/// The shortcut, as far as the engine needs it: keys as people write them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ShortcutState {
+    /// Pressing this does something. It may not be the one in the settings:
+    /// a desktop can choose its own.
+    Works(String),
+    /// Another program holds this one.
+    Taken(String),
+    /// There's none to press: the desktop declined it or is still asking,
+    /// or it couldn't be registered.
+    Unusable,
+}
+
 /// Something the user should know and fix, besides the state.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Warning {
@@ -117,7 +130,7 @@ impl<U: Ui> Worker<U> {
     pub(super) fn warning(&self) -> Option<Warning> {
         if self.on_clipboard.is_some() {
             Some(Warning::Clipboard)
-        } else if let Some(sc) = &self.shortcut_taken {
+        } else if let ShortcutState::Taken(sc) = &self.shortcut {
             Some(Warning::ShortcutTaken(sc.clone()))
         } else if self.silence.showing() && !self.settings.voice_wake {
             Some(Warning::Silent)
@@ -126,15 +139,15 @@ impl<U: Ui> Worker<U> {
         }
     }
 
-    /// The UI says the shortcut is taken, or works again.
-    pub(super) fn shortcut_taken(&mut self, taken: Option<String>) {
-        if taken == self.shortcut_taken {
+    /// The UI says what became of the shortcut (again at every try).
+    pub(super) fn shortcut_changed(&mut self, state: ShortcutState) {
+        if state == self.shortcut {
             return;
         }
-        if let Some(sc) = &taken {
+        if let ShortcutState::Taken(sc) = &state {
             self.notifier.notify("hotkey", &format!("{sc} is in use"), &Warning::ShortcutTaken(sc.clone()).text());
         }
-        self.shortcut_taken = taken;
+        self.shortcut = state;
         self.publish();
     }
 

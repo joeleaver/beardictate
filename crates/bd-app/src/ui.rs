@@ -211,6 +211,9 @@ fn tooltip(status: &Status, shortcut: &Shortcut) -> String {
     }
 }
 
+/// What the tooltip and the Bear Pad say with the microphone turned off.
+pub const MIC_OFF: &str = "Microphone off · turn it on from the bear\u{2019}s menu";
+
 /// What it's doing, and what to do next: with the shortcut, or without one
 /// that works by a click on the bear (the tray's icon is one too).
 fn state_line(status: &Status, shortcut: Option<&str>) -> String {
@@ -224,7 +227,7 @@ fn state_line(status: &Status, shortcut: Option<&str>) -> String {
         State::Loading => status.detail.clone(),
         State::Idle => format!("{} to dictate\n{}", capitalized(&press), status.detail),
         State::Asleep => format!("Asleep · say \u{201C}bear, wake up\u{201D} or {press}\n{}", status.detail),
-        State::MicOff => "Microphone off · turn it on from the bear\u{2019}s menu".into(),
+        State::MicOff => MIC_OFF.into(),
         // Awake, the hotkey still sends it to sleep (`standby.rs`).
         State::Reconnecting if status.since.is_some() => format!("{} · {press} to go to sleep", status.detail),
         State::Reconnecting => format!("{} · {press} to try again", status.detail),

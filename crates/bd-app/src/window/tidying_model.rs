@@ -16,11 +16,11 @@ pub(super) fn tidying_model(__scope: &mut RenderScope, s: &Shared) -> NodeHandle
         div { style: "display: flex; flex-direction: column; gap: 22px;",
             div { style: "display: flex; flex-direction: column; gap: 8px;",
                 Text { style: "font-weight: 600;", "Tidying model" }
-                Text { size: "sm", color: "dimmed", "Used by Tidy up. Runs on your computer." }
+                Text { size: "sm", color: "dimmed", "Tidy up uses this model. It runs on your computer." }
                 {rows}
             }
             div { style: "display: flex; flex-direction: column; gap: 8px;",
-                Text { style: "font-weight: 600;", "Runs on" }
+                Text { style: "font-weight: 600;", "Tidying model runs on" }
                 {devices}
             }
             {own}
@@ -46,7 +46,7 @@ fn own_file(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
             div { style: "flex: 1; min-width: 0;",
                 TextInput {
                     spellcheck: false,
-                    label: "Your own model file (.gguf)",
+                    label: "Your own tidying model (.gguf)",
                     placeholder: "/path/to/model.gguf",
                     value_fn: move || path.get(),
                     oninput: move |v: String| path.set(v),

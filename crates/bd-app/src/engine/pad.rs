@@ -10,7 +10,7 @@ use std::thread;
 use bd_pipeline::{PadAction, PadView};
 use crossbeam_channel::Sender;
 
-use super::{Command, State, Ui, Worker};
+use super::{Command, ShortcutState, State, Ui, Worker};
 use crate::menu::{Act, Entry};
 use crate::pad_window::ToPad;
 
@@ -217,10 +217,13 @@ impl<U: Ui> Worker<U> {
             "Dictating · say \u{201C}bear, send it\u{201D} to type this".to_string()
         } else if self.standby {
             "Asleep · say \u{201C}bear, wake up\u{201D}".to_string()
-        } else if self.shortcut_taken.is_some() {
-            "Click the bear to dictate".to_string()
+        } else if self.settings.voice_wake && !self.settings.microphone_on {
+            // Neither the shortcut nor a click turns it on.
+            crate::ui::MIC_OFF.to_string()
+        } else if let ShortcutState::Works(key) = &self.shortcut {
+            format!("Press {key} to dictate")
         } else {
-            format!("Press {} to dictate", crate::ui::readable(&self.settings.hotkey))
+            "Click the bear to dictate".to_string()
         }
     }
 }
@@ -240,7 +243,10 @@ fn look_name(state: State) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use super::super::Warning;
+    use super::super::mic_rig::{Rig, USB, hotkey, off, settings};
     use super::*;
+    use crate::mic::fake;
 
     #[test]
     fn a_stopped_window_is_told_everything_again() {
@@ -251,5 +257,42 @@ mod tests {
         host.view = Some(ToPad::View { parts: Vec::new(), cleaning: false });
         host.stop();
         assert!(!host.shown && host.status.is_empty() && host.view.is_none());
+    }
+
+    /// The pad names only a shortcut that does something.
+    #[test]
+    fn the_status_says_what_starts_dictating() {
+        let mut rig = Rig::awake();
+        rig.w.apply(off(settings(USB)));
+        rig.answered();
+        assert_eq!(rig.w.pad_status(), crate::ui::MIC_OFF, "the shortcut doesn't turn it on");
+        rig.w.apply(hotkey(USB));
+        rig.answered();
+        assert_eq!(rig.state(), State::Idle);
+        let mut says = |state| {
+            rig.w.shortcut_changed(state);
+            rig.w.pad_status()
+        };
+        assert_eq!(says(ShortcutState::Works("Ctrl+`".into())), "Press Ctrl+` to dictate");
+        // The desktop's own choice, not the one in the settings.
+        assert_eq!(says(ShortcutState::Works("Meta+Z".into())), "Press Meta+Z to dictate");
+        for state in [ShortcutState::Taken("Ctrl+`".into()), ShortcutState::Unusable] {
+            assert_eq!(says(state.clone()), "Click the bear to dictate", "{state:?}");
+        }
+    }
+
+    /// Only one another program holds is warned about, until that changes.
+    #[test]
+    fn a_taken_shortcut_is_warned_about() {
+        fake::devices(&[USB], None);
+        let mut rig = Rig::with(hotkey(USB));
+        assert_eq!(rig.w.warning(), None);
+        rig.w.shortcut_changed(ShortcutState::Taken("Ctrl+`".into()));
+        assert_eq!(rig.status().warning, Some(Warning::ShortcutTaken("Ctrl+`".into())));
+        for state in [ShortcutState::Unusable, ShortcutState::Works("Ctrl+`".into())] {
+            rig.w.shortcut_changed(ShortcutState::Taken("Ctrl+`".into()));
+            rig.w.shortcut_changed(state.clone());
+            assert_eq!(rig.status().warning, None, "{state:?}");
+        }
     }
 }

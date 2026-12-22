@@ -43,9 +43,8 @@ pub(super) fn load(settings: &Settings, gain: f32) -> Result<Loaded> {
     if crate::models::speech(settings.recognizer).iter().any(|m| !bd_pipeline::setup::installed(&store, m)) {
         anyhow::bail!(NOT_DOWNLOADED);
     }
-    let config = pipeline_config(settings, gain);
     let segmenter = setup::load_segmenter(&store)?;
-    let hotwords = config.vocabulary.hotwords();
+    let hotwords = vocabulary(&settings.live().special_words).hotwords();
     let asr = Recognizer::Live(setup::load_streaming_asr(&store, settings.recognizer, &hotwords, settings.hotword_boost)?);
     tracing::info!(destination = ?settings.destination, tidy = settings.tidy, recognizer = settings.recognizer.key(), "speech loaded");
     let source = if settings.tidy { CleanupSource::parse(&settings.cleanup) } else { CleanupSource::Off };
@@ -56,6 +55,7 @@ pub(super) fn load(settings: &Settings, gain: f32) -> Result<Loaded> {
     if let Some(c) = &cleanup {
         tracing::info!("{}", c.description);
     }
+    let config = pipeline_config(settings, template.as_deref(), gain);
     let parts = Parts {
         segmenter: Box::new(segmenter),
         asr,
@@ -107,9 +107,13 @@ fn focus_probe() -> bd_pipeline::FocusProbe {
     Box::new(move || probe.current().map(|app| app.exe_name.to_lowercase()))
 }
 
-/// The pipeline settings, with `gain` the microphone gain to start from.
-pub(super) fn pipeline_config(settings: &Settings, gain: f32) -> PipelineConfig {
-    let live = settings.live();
+/// The pipeline settings, for the cleanup model whose prompt is `template`
+/// (`None` for no model), with `gain` the microphone gain to start from.
+pub(super) fn pipeline_config(settings: &Settings, template: Option<&str>, gain: f32) -> PipelineConfig {
+    let mut live = settings.live();
+    // A model that's never told about topics would only be let add breaks
+    // nobody asked for. The setting is hidden then, and kept.
+    live.style.topic_paragraphs &= template.is_none_or(crate::models::prompt_has_topics);
     PipelineConfig {
         style: live.style,
         commands: live.commands,
@@ -255,6 +259,7 @@ impl<U: Ui> Worker<U> {
                 tracing::info!(cleanup = %l.cleanup, "models loaded");
                 self.cleanup_name = tidying(&l.cleanup);
                 self.recognizer = l.recognizer;
+                self.cleanup_template = l.template;
                 // Settings changed while loading reach it now.
                 l.pipeline.reconfigure(self.live_config());
                 if self.testing {

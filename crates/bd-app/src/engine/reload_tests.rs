@@ -456,3 +456,32 @@ fn what_stops_it_is_told_apart() {
     rig.w.on_loaded(Err(super::load::NOT_DOWNLOADED.into()));
     assert_eq!(rig.state(), State::NeedsYou(Problem::NotDownloaded));
 }
+
+/// Bear is never told to start a paragraph for a new topic, so with it that
+/// setting is ignored: left on, it would let Bear's breaks for speakers
+/// through with "When a different character speaks" off.
+#[test]
+fn topics_count_only_for_a_model_told_about_them() {
+    fake::devices(&[USB], None);
+    let mut st = settings(USB);
+    (st.tidy, st.dialog) = (true, true);
+    (st.paragraph_on_speaker, st.paragraph_on_topic) = (false, true);
+    let mut rig = Rig::with(st);
+    let (mut told, mut not) = (0, 0);
+    for m in crate::models::catalog() {
+        rig.w.settings.cleanup = m.id.clone();
+        let template = m.cleanup.as_ref().map(|c| c.prompt_template.clone());
+        let models = loaded(&rig.w.settings, &rig.models);
+        rig.w.on_loaded(Ok(super::Loaded { template, ..models }));
+        let offered = crate::models::told_about_topics(&m.id, &std::collections::HashMap::new());
+        let style = rig.w.live_config().style;
+        assert_eq!(style.model_paragraphs(), offered, "{}: as the Writing page has it", m.id);
+        assert!(style.dialog && rig.w.settings.paragraph_on_topic, "the rest, and the setting, are kept");
+        *(if offered { &mut told } else { &mut not }) += 1;
+        // The speakers' own setting still counts with every model.
+        rig.w.settings.paragraph_on_speaker = true;
+        assert!(rig.w.live_config().style.model_paragraphs(), "{}", m.id);
+        rig.w.settings.paragraph_on_speaker = false;
+    }
+    assert!(told > 0 && not > 0, "both kinds");
+}

@@ -122,7 +122,14 @@ pub fn told_about_topics(cleanup: &str, states: &HashMap<String, ModelState>) ->
     let prompt = id
         .and_then(|id| Manifest::builtin().get(&id)?.cleanup.as_ref())
         .map_or(bd_cleanup::prompt::DEFAULT_TEMPLATE, |c| &c.prompt_template);
-    bd_cleanup::prompt::template(prompt).is_none_or(|t| t.sections().iter().any(|(_, text)| text.contains("{style_rule}")))
+    prompt_has_topics(prompt)
+}
+
+/// Whether the prompt template `id` tells the model about topics: what the
+/// Writing page offers (above) and what the engine asks for
+/// (`engine/load.rs`) both follow it.
+pub fn prompt_has_topics(id: &str) -> bool {
+    bd_cleanup::prompt::template(id).is_none_or(|t| t.sections().iter().any(|(_, text)| text.contains("{style_rule}")))
 }
 
 /// Shared by the page's closures: cheap to clone, used on the UI thread.

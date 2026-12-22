@@ -41,9 +41,13 @@ the keyboard from the field just clicked (`window/words_tests.rs`).
 pages (DESIGN.md, "Settings window"); one Models page in place of two; the same
 words in the window, menu, tooltip, Bear Pad and notifications.
 
-- **With the next release:** publish the site too. Its help, download and home
+- **Don't release it without #37**, which makes "Commas and periods next to a
+  closing quotation mark" work with Bear. Without it that setting is shown and
+  does nothing with the default model.
+- **With the next release:** publish the site too. Its help and download
   pages name the new pages and labels, and Settings opens `help.html#commands`,
-  `help.html#word-breaks` and `download.html#alpha`.
+  `help.html#word-breaks` and `download.html#alpha`. The home page still says
+  "post-processing": left as it is on purpose.
 - **On NICO-TOP:** look over every page, scrolled to its end, and the first-run
   card; the tray's tooltip and menu (Dialog grayed out without Tidy up); a
   shortcut another program holds (General shows the key with a note under it);

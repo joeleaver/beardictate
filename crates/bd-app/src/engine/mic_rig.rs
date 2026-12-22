@@ -273,7 +273,7 @@ pub fn loaded(settings: &Settings, models: &Arc<Models>) -> Loaded {
         cleanup: models.with_cleanup.then(|| Box::new(Cleans::new(models)) as _),
         focus: None,
     };
-    let pipeline = Pipeline::spawn(parts, pipeline_config(settings, 1.0)).unwrap();
+    let pipeline = Pipeline::spawn(parts, pipeline_config(settings, None, 1.0)).unwrap();
     Loaded { pipeline, recognizer: settings.recognizer, cleanup: "off".into(), template: None, info: None }
 }
 
