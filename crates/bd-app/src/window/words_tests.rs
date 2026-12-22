@@ -227,11 +227,7 @@ fn deleting_a_word_or_a_group_leaves_the_others_as_they_are() {
         let button = page.app.query_all("button.rinch-action-icon").swap_remove(i);
         page.app.click_on(button);
     };
-    // The buttons: the first group's, its two words', the empty group's,
-    // the last group's.
-    delete(&mut page, 4);
-    let asks = |page: &Page| page.app.query_all("button.rinch-button").len();
-    let asking = asks(&page);
+    // The buttons: the first group's, its two words', the empty group's.
     delete(&mut page, 1);
     assert_eq!(page.saved()[0].words, [SpecialWord::new("Fenn", &["fan"])]);
     assert_eq!((page.value(WORD), page.value(HEARD)), ("Fenn".into(), "fan".into()));
@@ -247,7 +243,24 @@ fn deleting_a_word_or_a_group_leaves_the_others_as_they_are() {
     assert_eq!((page.value(another), page.value(another + WORD)), ("Another".into(), "Ysolde".into()));
     assert_eq!(page.value(NEW_HEARD - 2), "is aura", "in the group before");
     assert_eq!(page.value(another + NEW_WORD), "Isaura", "and in the one after");
-    assert_eq!(asks(&page), asking - 3, "no other group is asked about: its two buttons went, and the empty group's Add");
+}
+
+/// A group is told by its place, and deleting one before it moves it: the
+/// question asked about it doesn't pass to the group that takes its place.
+#[test]
+fn deleting_a_group_drops_the_question_about_another() {
+    let mut page = Page::open(vec![WordGroup::new("Empty"), group("Series"), group("Another")]);
+    let click_delete = |page: &mut Page, i: usize| {
+        let button = page.app.query_all("button.rinch-action-icon").swap_remove(i);
+        page.app.click_on(button);
+    };
+    let buttons = |page: &Page| page.app.query_all("button.rinch-button").len();
+    let quiet = buttons(&page);
+    click_delete(&mut page, 1);
+    assert_eq!(buttons(&page), quiet + 2, "asks about Series: Delete, Keep");
+    click_delete(&mut page, 0);
+    assert_eq!(page.saved().len(), 2, "the empty one goes unasked");
+    assert_eq!(buttons(&page), quiet - 1, "only its Add went, and nothing is asked");
 }
 
 /// The names here are in no dictionary.
