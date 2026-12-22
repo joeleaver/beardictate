@@ -290,19 +290,7 @@ pub struct Rig {
 fn paths() -> Paths {
     static RUN: AtomicU32 = AtomicU32::new(0);
     let dir = std::env::temp_dir().join(format!("bd-mic-rig-{}-{}", std::process::id(), RUN.fetch_add(1, Ordering::Relaxed)));
-    let at = |name: &str| dir.join(name);
-    Paths {
-        settings: at("settings.toml"),
-        portal_token: at("portal-token"),
-        gains: at("gains.toml"),
-        pauses: at("pauses.json"),
-        pad_window: at("pad-window"),
-        bear_window: at("bear-window"),
-        settings_section: at("section"),
-        log: at("log"),
-        updates: at("updates"),
-        autostart: at("autostart"),
-    }
+    Paths::in_dir(&dir)
 }
 
 pub fn settings(microphone: &str) -> Settings {

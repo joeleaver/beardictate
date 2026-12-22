@@ -26,6 +26,8 @@ mod words;
 mod writing;
 #[cfg(test)]
 mod hide_tests;
+#[cfg(test)]
+mod words_tests;
 use cleanup::cleanup_page;
 use recognition::recognition_page;
 use mic_page::microphone;

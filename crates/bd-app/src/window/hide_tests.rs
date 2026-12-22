@@ -8,7 +8,7 @@ use std::rc::Rc;
 use crossbeam_channel::Receiver;
 use rinch::core::dom::RenderScope;
 use rinch_core::dom::mock::MockDomDocument;
-use rinch_core::dom::traits::DomDocument;
+use rinch_core::dom::traits::DomTree;
 use rinch::prelude::Signal;
 
 use super::{mic_page, news, on_close};

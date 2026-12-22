@@ -53,7 +53,11 @@ windows-sys = "0.61"
 # (rinch#1549), and overlays as Wayland layer-shell surfaces (rinch#1523),
 # with their drag kept steady and transparent windows composited with alpha
 # (rinch#1597), on wgpu 30, Vello 0.11 and winit 0.31 with no patches of
-# ours (rinch#1960, #1965; main 57bc511d).
-rinch = { git = "https://github.com/joeleaver/rinch", rev = "57bc511d", default-features = false }
+# ours (rinch#1960, #1965), text typed by a program (Windows' SendInput, our
+# dictation) reaching a text field (rinch#2848, #2850), and text fields
+# selecting with the mouse (rinch#3255; rinch#3877).
+rinch = { git = "https://github.com/joeleaver/rinch", rev = "c7bbf2b38e494afc4ff1a10936d09cdc157508e9", default-features = false }
 # For tests: its mock document, to mount a page on (same commit).
-rinch-core = { git = "https://github.com/joeleaver/rinch", rev = "57bc511d", default-features = false }
+rinch-core = { git = "https://github.com/joeleaver/rinch", rev = "c7bbf2b38e494afc4ff1a10936d09cdc157508e9", default-features = false }
+# For tests too: a clipboard in memory, not the desktop's (same commit).
+rinch-clipboard = { git = "https://github.com/joeleaver/rinch", rev = "c7bbf2b38e494afc4ff1a10936d09cdc157508e9" }
