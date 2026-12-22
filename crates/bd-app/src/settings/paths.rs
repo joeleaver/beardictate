@@ -54,6 +54,24 @@ impl Paths {
         })
     }
 
+    /// All of them in `dir`, for a test.
+    #[cfg(test)]
+    pub fn in_dir(dir: &Path) -> Paths {
+        let at = |name: &str| dir.join(name);
+        Paths {
+            settings: at("settings.toml"),
+            portal_token: at("portal-token"),
+            gains: at("gains.toml"),
+            pauses: at("pauses.json"),
+            pad_window: at("pad-window"),
+            bear_window: at("bear-window"),
+            settings_section: at("section"),
+            log: at("log"),
+            updates: at("updates"),
+            autostart: at("autostart"),
+        }
+    }
+
     /// Reads the settings, writing the defaults on first run. A file that
     /// doesn't parse is an error (so a typo isn't silently replaced).
     pub fn load(&self) -> Result<Settings> {

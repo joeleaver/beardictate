@@ -58,8 +58,10 @@ ed25519-dalek = { version = "2", default-features = false, features = ["std"] }
 flacenc = { version = "0.5", optional = true }
 sysinfo = { version = "0.39", optional = true, default-features = false, features = ["system"] }
 getrandom = { version = "0.3", optional = true }
-# No `file-dialogs`: with `system-tray` it panics on Linux (rinch#1526).
-rinch = { workspace = true, features = ["desktop", "components", "theme", "system-tray", "global-hotkeys", "notifications", "gpu"] }
+# `clipboard`: without it, text fields don't copy, cut or paste (Ctrl+C/X/V
+# do nothing, silently). No `file-dialogs`: with `system-tray` it panics on
+# Linux (rinch#1526).
+rinch = { workspace = true, features = ["desktop", "components", "theme", "system-tray", "global-hotkeys", "notifications", "gpu", "clipboard"] }
 
 [target.'cfg(not(windows))'.dependencies]
 # Unpacking a Linux update.
@@ -98,4 +100,7 @@ windows-sys = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
+# `testing`: mounts a page with no window and sends it real input.
+rinch = { workspace = true, features = ["testing"] }
 rinch-core = { workspace = true, features = ["test-util"] }
+rinch-clipboard = { workspace = true, features = ["test-backend"] }

@@ -24,6 +24,19 @@ while the last sentence is still being finished (docs/telemetry.md).
 - **Known, small:** audio captured in the tens of ms before the press can be
   taken in after it (`engine.rs`'s `select!` has no order between the two).
 
+**Merged, not released: the Special words fields** (2026-12-22). They copy,
+cut, paste, select with the mouse and take dictation: rinch's `clipboard`
+feature was off, and the pinned rinch had no mouse selection in text fields
+and dropped text Windows types with `SendInput`, so rinch moved forward about
+3,900 commits. Leaving an edited field no longer rebuilds its row, which took
+the keyboard from the field just clicked (`window/words_tests.rs`).
+
+- **Before releasing it:** on NICO-TOP, dictate, copy, paste and select in
+  every Special words field, and look over every Settings page, the bear, its
+  menu and the Bear Pad. Nothing on the new rinch was tried on Windows.
+- **Known:** on X11, beardictate's own paste (only when a text can't be typed)
+  types "v" into its own fields: the Ctrl of the chord is lost there.
+
 ## Earlier: 0.1.31 (2026-12-16, site v35)
 
 **0.1.31 is published** (2026-12-16, site v35, from main `abc10e7`, PR #34;
@@ -375,8 +388,8 @@ proved by tests only, not yet in a build or by voice:
 
 ## Earlier open items (2026-10-19)
 
-1. **rinch 57bc511d** (wgpu 30, Vello 0.11, winit 0.31 beta 4) is pinned
-   since 08db3d8, with no `[patch.crates-io]` left. Joe checked the bear
+1. **rinch 57bc511d** (wgpu 30, Vello 0.11, winit 0.31 beta 4) was pinned
+   from 08db3d8 to 0.1.32, with no `[patch.crates-io]` left. Joe checked the bear
    on KDE Wayland (2026-10-28); the Windows GUI on it is untested, so try
    it on NICO-TOP before the next release goes out.
 2. **The bear's default place**: near the bottom right of the screen (Joe).
