@@ -31,16 +31,6 @@ pub(crate) fn split_closed(text: &str) -> Option<(&str, &str)> {
     ends_in_words.then_some((words, closing))
 }
 
-/// `text` without the marks it ends in, which `mark` takes the place of. An
-/// abbreviation's period stays, unless `mark` is a period (or an ellipsis)
-/// itself.
-pub(crate) fn before_mark<'a>(text: &'a str, mark: &str) -> &'a str {
-    let bare = text.trim_end_matches(MARKS);
-    let run = &text[bare.len()..];
-    let kept = &text[..bare.len() + usize::from(run.starts_with('.'))];
-    if !run.starts_with("..") && !mark.starts_with('.') && ends_in_abbreviation(kept) { kept } else { bare }
-}
-
 /// Whether `text` ends in a quotation, whatever mark is around its close.
 pub(crate) fn ends_quoted(text: &str) -> bool {
     text.trim_end_matches(' ').trim_end_matches(MARKS).ends_with(CLOSING)
@@ -111,14 +101,6 @@ mod tests {
         for whole in ["", "the end.", "“the end”", "“the end”.", "“Who?”", "“I thought...”", "the “.”", "”"] {
             assert_eq!(split_closed(whole), None, "{whole}");
         }
-    }
-
-    #[test]
-    fn a_mark_takes_the_place_of_the_sentences_only() {
-        for (text, before) in [("So.", "So"), ("So", "So"), ("the U.S.", "the U.S."), ("the U.S.,", "the U.S."), ("etc.", "etc."), ("etc...", "etc")] {
-            assert_eq!(before_mark(text, "?"), before, "{text}");
-        }
-        assert_eq!(before_mark("the U.S.", "."), "the U.S");
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! Whether a period belongs to the word before it ("Inc.", "U.S.") rather
 //! than to the sentence. The one definition of it: for placing commas and
 //! periods at a closing quotation mark (`placement`), and for the pipeline,
-//! where a mark said after a sentence takes its end mark's place.
+//! where a mark said after a quotation takes the place of the one inside it.
+//! Without a quotation the pipeline doesn't ask: the period always goes.
 //!
 //! A period that could be either's is the sentence's: "no." and "sat." are
 //! words, and a lone letter is an initial only after a name or another

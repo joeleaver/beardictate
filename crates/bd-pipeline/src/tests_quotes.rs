@@ -189,11 +189,12 @@ fn an_abbreviation_in_a_quotation_keeps_its_period() {
 }
 
 #[test]
-fn an_abbreviation_outside_one_keeps_its_period() {
-    let us = "He moved to the U.S.";
+fn outside_a_quotation_the_period_always_goes() {
+    let (us, general) = ("He moved to the U.S.", "Is that you, Gen.");
     check_after(&[
-        (us, us, "Question mark.", "He moved to the U.S.?", "He moved to the U.S.?"),
-        (us, us, ", and left.", "He moved to the U.S., and left.", "He moved to the U.S., and left."),
+        (general, general, "Question mark.", "Is that you, Gen?", "Is that you, Gen?"),
+        (us, us, "Question mark.", "He moved to the U.S?", "He moved to the U.S?"),
+        (us, us, ", and left.", "He moved to the U.S, and left.", "He moved to the U.S, and left."),
         (us, us, "Period.", us, us),
         ("Was it plan B.", "Was it plan B.", "Question mark.", "Was it plan B?", "Was it plan B?"),
     ]);

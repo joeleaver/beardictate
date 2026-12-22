@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use bd_core::PunctuationPlacement;
 
-use crate::end_mark::{MARKS, before_mark, replacing};
+use crate::end_mark::{MARKS, replacing};
 
 /// Marks after which the next segment follows without a space. Not the
 /// straight `"`, which opens and closes alike.
@@ -225,11 +225,9 @@ pub(crate) fn join_placed(before: &str, segment: &str, placement: PunctuationPla
     if MARKS.contains(&first) {
         let ending = before.trim_end_matches(' ');
         if ending.ends_with(MARKS) {
-            let mark = &segment[..segment.len() - segment.trim_start_matches(MARKS).len()];
-            let kept = before_mark(ending, mark);
+            let kept = ending.trim_end_matches(MARKS);
             let gone = before[kept.len()..].chars().count();
-            // An abbreviation's period stays, with the mark after it.
-            let (more, text) = if kept.ends_with('.') { (0, format!("{segment}{trail}")) } else { join_placed(kept, segment, placement) };
+            let (more, text) = join_placed(kept, segment, placement);
             return (gone + more, text);
         }
     }
@@ -279,16 +277,18 @@ mod tests {
     }
 
     #[test]
-    fn an_abbreviation_keeps_its_period() {
-        assert_eq!(join("in the U.S. ", "?"), (1, "? ".into()));
-        assert_eq!(join("in the U.S. ", ", and left."), (1, ", and left. ".into()));
-        assert_eq!(join("in the U.S., ", "?"), (2, "? ".into()));
+    fn a_quoted_abbreviation_keeps_its_period() {
         assert_eq!(join("“the U.S.” ", "?"), (2, "”? ".into()));
         assert_eq!(join("“the U.S.,” ", "?"), (3, "”? ".into()));
         assert_eq!(join("“the U.S.”, ", "?"), (3, "”? ".into()));
         // A period said after it is there already.
-        assert_eq!(join("in the U.S. ", "."), (2, ". ".into()));
         assert_eq!(join("“the U.S.” ", ". And left."), (2, "” And left. ".into()));
+        // Outside a quotation the period always goes: it can't be told from
+        // the sentence's (a general, or Malcolm X).
+        for before in ["Is that you, Gen. ", "Was it Malcolm X. ", "Does she have MS. ", "in the U.S. "] {
+            assert_eq!(join(before, "?"), (2, "? ".into()), "{before}");
+            assert_eq!(join(before, ", and left."), (2, ", and left. ".into()), "{before}");
+        }
         // The sentence's own goes.
         assert_eq!(join("It's plan B. ", "?"), (2, "? ".into()));
         assert_eq!(join("“It was I.” ", "?"), (3, "”? ".into()));

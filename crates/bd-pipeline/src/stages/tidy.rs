@@ -19,7 +19,7 @@ use super::cleaner::{Cleaned, Cleaner};
 use super::rewrite::drop_last;
 use super::{Finisher, Typed};
 use crate::compose::{join_placed, single_return_paragraphs};
-use crate::end_mark::{MARKS, before_mark, closing_taken, ends_quoted, replacing, split_closed};
+use crate::end_mark::{MARKS, closing_taken, ends_quoted, replacing, split_closed};
 use crate::{Event, Stage};
 
 /// A sentence typed longer ago than this stays as typed: the speaker may
@@ -274,7 +274,7 @@ fn read_into(sentence: &mut String, next: &mut Typed, placement: PunctuationPlac
         return;
     }
     if said.starts_with(MARKS) || !next.carried().is_empty() {
-        sentence.truncate(before_mark(sentence.trim_end_matches(' '), &said).len());
+        sentence.truncate(sentence.trim_end_matches(' ').trim_end_matches(MARKS).len());
     }
     if closed {
         next.closing.clear();
