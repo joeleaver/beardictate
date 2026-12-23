@@ -26,6 +26,7 @@
 
 mod case;
 mod compose;
+mod end_mark;
 mod sentence;
 pub mod sentence_wait;
 pub mod dump;

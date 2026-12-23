@@ -41,9 +41,10 @@ the keyboard from the field just clicked (`window/words_tests.rs`).
 pages (DESIGN.md, "Settings window"); one Models page in place of two; the same
 words in the window, menu, tooltip, Bear Pad and notifications.
 
-- **Don't release it without #37**, which makes "Commas and periods next to a
-  closing quotation mark" work with Bear. Without it that setting is shown and
-  does nothing with the default model.
+- **"Commas and periods next to a closing quotation mark" now works with
+  Bear,** by a rule after the model (DESIGN.md). Before releasing it, dictate a
+  few quotations with the real Bear model, on both choices: it's only been
+  tested with made-up model answers.
 - **With the next release:** publish the site too. Its help and download
   pages name the new pages and labels, and Settings opens `help.html#commands`,
   `help.html#word-breaks` and `download.html#alpha`. The home page still says

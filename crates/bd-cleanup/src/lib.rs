@@ -10,7 +10,8 @@
 //! otherwise the segment falls back to its input (spoken commands already
 //! applied). The [`GuardrailVerdict`] says why. A misheard special word
 //! the model respelled is allowed where [`respell`] finds a span that sounds
-//! like it.
+//! like it. Last, commas and periods at the end of a quotation go where the
+//! style puts them (`placement`).
 //!
 //! Backends:
 //! - [`LlamaChat`] (feature `llama`, on by default): llama.cpp in process,
@@ -20,10 +21,12 @@
 //! - [`HttpChat`]: any OpenAI-compatible `/v1/chat/completions`.
 //!   [`HttpCleanup`] is it behind the guardrail.
 
+mod abbreviation;
 pub mod guardrail;
 mod http;
 #[cfg(feature = "llama")]
 mod llama;
+mod placement;
 pub mod prompt;
 pub mod quotes;
 pub mod respell;
@@ -33,10 +36,12 @@ use std::time::{Duration, Instant};
 
 use bd_core::{BoxError, Cleanup, CleanupRequest};
 
+pub use abbreviation::ends_in_abbreviation;
 pub use guardrail::{GuardrailVerdict, Rejection, Removal, RemovalReason, Repair};
 pub use http::{HttpChat, HttpConfig};
 #[cfg(feature = "llama")]
 pub use llama::{Device, GpuLayers, LlamaChat, LlamaConfig, ModelInfo, Sampling, devices, shared_backend};
+pub use placement::comma_goes_inside;
 pub use prompt::{ChatMessage, PromptOptions, PromptTemplate, Role};
 
 #[derive(Debug, thiserror::Error)]
@@ -220,6 +225,12 @@ impl<B: ChatBackend> GuardedCleanup<B> {
             guardrail::keep_dictated_breaks(request.context, dictated, &text)
         };
         let text = respell::keep_casing(&text, dictated, request.names);
+        // The dictation as it was, when the answer couldn't be used, stays so.
+        let text = if verdict.is_accepted() || repair.is_some() {
+            placement::place(request.context, &text, request.style.punctuation, request.names)
+        } else {
+            text
+        };
         Ok(CleanupOutcome {
             text,
             model_output: Some(output),

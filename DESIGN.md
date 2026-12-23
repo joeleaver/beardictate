@@ -198,6 +198,23 @@ guardrail again. Only when that isn't possible (added, dropped or moved words,
 a lost commanded mark) fall back to the ASR text. On the eval with stock
 Qwen3 4B: word accuracy 95.2% → 99.1%, words changed against the rules 66 → 0.
 
+**Commas and periods at the end of a quote** (Joe, 2026-12-22). A fixed rule
+places them after the model and the guardrail, so the setting works with every
+model; Bear's prompt doesn't carry it (`placement/`). *Inside* moves one that
+follows a closing mark inside it, never doubling up. *Logical* moves one out
+only where the words before the quote show it's a fragment (she called it “the
+end”), by naming words directly before it; dialog and doubtful cases stay as
+the model wrote them, and so does a single mark that could be an apostrophe.
+Text that isn't tidied, or falls back to the dictation, is left as it was. A
+mark said afterwards takes the place of the one inside the quotation
+(`end_mark.rs`): a comma or period goes where that one was, any other mark
+after the quotation (“the end”?). A quoted abbreviation's own period
+(`abbreviation.rs`, one rule for both) isn't replaced: “U.S.”?, “U.S.,” and
+left. A lone letter counts as one only after a name or an initial (Harry S.,
+not plan B.); a word that could be either ("no.") gives the period up. Without
+quotation marks the period always goes, as it did before this rule (U.S?):
+"Is that you, Gen." can't be told from an abbreviation.
+
 Model plan, from the 2026-10-14 bench (on a heavily loaded box — speed numbers
 unreliable, quality findings stand):
 - Stock Qwen3 1.7B/4B/8B: fine on fillers and spoken commands, **bad at
@@ -1006,8 +1023,8 @@ headless from a CLI (`bd-cli file.wav` → cleaned text) on any OS.
 - Name in the UI / tray: "beardictate" or "Bear Dictate"?
 - Where to host model mirrors (HF org vs GitHub releases vs own CDN)?
 - Does the fine-tune need per-author style memory (e.g., single vs double
-  quotes, UK vs US punctuation-inside-quotes)? Probably a setting fed to the
-  prompt, plus training data in both styles.
+  quotes)? Probably a setting fed to the prompt, plus training data in both
+  styles.
 - Should context include text *around the cursor* in the target app (UI
   Automation on Windows, AT-SPI on Linux)? Better continuity, much more
   platform work and privacy surface. v1: no — our own output buffer only.

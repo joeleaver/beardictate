@@ -3,6 +3,10 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use bd_core::PunctuationPlacement;
+
+use crate::end_mark::{MARKS, replacing};
+
 /// Marks after which the next segment follows without a space. Not the
 /// straight `"`, which opens and closes alike.
 pub(crate) const OPENERS: &[char] = &['\u{201C}', '\u{2018}', '\u{00AB}', '(', '['];
@@ -13,10 +17,6 @@ pub(crate) const OPENERS: &[char] = &['\u{201C}', '\u{2018}', '\u{00AB}', '(', '
 const ATTACHED: &[char] = &[
     '\u{201D}', '\u{2019}', '\u{00BB}', ')', ']', ',', '.', ';', ':', '!', '?', '\u{2026}',
 ];
-
-/// The marks a spoken punctuation command makes, or the recognizer puts
-/// at a word's end.
-const MARKS: &[char] = &[',', '.', ';', ':', '!', '?', '\u{2026}'];
 
 /// Our own output for the current passage: what has been delivered, kept to
 /// a bounded tail for the cleanup model's context. Never read back from the
@@ -94,11 +94,16 @@ impl Composer {
     /// or a closing mark), then the segment with the space it needs after it.
     /// Empty when the segment has nothing in it.
     pub fn append(&mut self, segment: &str) -> (usize, String) {
-        self.append_at(Instant::now(), segment)
+        self.append_placed(segment, PunctuationPlacement::default())
     }
 
-    fn append_at(&mut self, now: Instant, segment: &str) -> (usize, String) {
-        let (take_back, delta) = join(&self.tail, segment);
+    /// [`Composer::append`] with the punctuation setting (see [`join_placed`]).
+    pub(crate) fn append_placed(&mut self, segment: &str, placement: PunctuationPlacement) -> (usize, String) {
+        self.append_at(Instant::now(), segment, placement)
+    }
+
+    fn append_at(&mut self, now: Instant, segment: &str, placement: PunctuationPlacement) -> (usize, String) {
+        let (take_back, delta) = join_placed(&self.tail, segment, placement);
         for _ in 0..take_back {
             self.tail.pop();
         }
@@ -172,6 +177,12 @@ pub fn single_return_paragraphs(text: &str) -> String {
 /// [`bd_vocab::SPACE`], are typed whatever comes before or after, the space
 /// joining puts there counting as one of them.
 pub fn join(before: &str, segment: &str) -> (usize, String) {
+    join_placed(before, segment, PunctuationPlacement::default())
+}
+
+/// [`join`] with the punctuation setting, for a comma said after a quotation
+/// that ends in an abbreviation (“the U.S.”).
+pub(crate) fn join_placed(before: &str, segment: &str, placement: PunctuationPlacement) -> (usize, String) {
     let segment = segment.trim_start_matches([' ', '\t']).trim_end_matches([' ', '\t']);
     let own_lead = segment.len() - segment.trim_start_matches(bd_vocab::SPACE).len();
     if own_lead == segment.len() && own_lead > 0 {
@@ -180,7 +191,7 @@ pub fn join(before: &str, segment: &str) -> (usize, String) {
     let own_trail = segment.len() - segment.trim_end_matches(bd_vocab::SPACE).len();
     if own_lead + own_trail > 0 {
         let width = bd_vocab::SPACE.len_utf8();
-        let (take_back, mut text) = join(before, &segment[own_lead..segment.len() - own_trail]);
+        let (take_back, mut text) = join_placed(before, &segment[own_lead..segment.len() - own_trail], placement);
         if own_lead > 0 {
             let have = before.len() - before.trim_end_matches(' ').len();
             let lead = text.len() - text.trim_start_matches(' ').len();
@@ -203,16 +214,21 @@ pub fn join(before: &str, segment: &str) -> (usize, String) {
     if segment.trim().is_empty() && !segment.contains('\n') {
         return (0, String::new());
     }
+    let ends_open = segment.ends_with('\n') || segment.ends_with(OPENERS);
+    let trail = if ends_open { "" } else { " " };
     let first = segment.chars().next().unwrap_or(' ');
     // A mark said on its own ("…so necessary" and then "exclamation
     // point"): it takes the place of the one the recognizer put there.
+    if let Some(r) = replacing(before, segment, placement) {
+        return (r.take_back, format!("{}{}{trail}", r.lead, &segment[r.said..]));
+    }
     if MARKS.contains(&first) {
         let ending = before.trim_end_matches(' ');
         if ending.ends_with(MARKS) {
-            let gone = before.len() - ending.trim_end_matches(MARKS).len();
-            let take_back = before[before.len() - gone..].chars().count();
-            let (_, text) = join(&before[..before.len() - gone], segment);
-            return (take_back, text);
+            let kept = ending.trim_end_matches(MARKS);
+            let gone = before[kept.len()..].chars().count();
+            let (more, text) = join_placed(kept, segment, placement);
+            return (gone + more, text);
         }
     }
     let attaches = first == '\n' || ATTACHED.contains(&first);
@@ -223,8 +239,6 @@ pub fn join(before: &str, segment: &str) -> (usize, String) {
         // Text that doesn't end in our space (it was taken back, or erased).
         Some(_) => (0, " "),
     };
-    let ends_open = segment.ends_with('\n') || segment.ends_with(OPENERS);
-    let trail = if ends_open { "" } else { " " };
     (take_back, format!("{lead}{segment}{trail}"))
 }
 
@@ -246,8 +260,45 @@ mod tests {
         assert_eq!(join("Is it working. ", "?"), (2, "? ".into()));
         assert_eq!(join("Wait, ", "\u{2026}"), (2, "\u{2026} ".into()));
         assert_eq!(join("So necessary ", ","), (1, ", ".into()));
-        // Inside a closed quote, the mark stays outside it.
-        assert_eq!(join("\u{201C}Go.\u{201D} ", "!"), (1, "! ".into()));
+    }
+
+    #[test]
+    fn a_mark_said_after_a_quotation_replaces_the_one_inside_it() {
+        assert_eq!(join("“the end.” ", "?"), (3, "”? ".into()));
+        assert_eq!(join("“the end,” ", "!"), (3, "”! ".into()));
+        assert_eq!(join("\"the end.\" ", "\u{2026}"), (3, "\"\u{2026} ".into()));
+        // A comma or period goes where the old one was, inside or not.
+        assert_eq!(join("“he said ‘go.’” ", ", and left."), (4, ",’” and left. ".into()));
+        assert_eq!(join("“the end”. ", ", and left."), (2, ", and left. ".into()));
+        // What the quotation says itself stays.
+        assert_eq!(join("“Who?” ", ","), (1, ", ".into()));
+        assert_eq!(join("“I thought...” ", "?"), (1, "? ".into()));
+        assert_eq!(join("“the end.” ", "She left."), (0, "She left. ".into()));
+    }
+
+    #[test]
+    fn a_quoted_abbreviation_keeps_its_period() {
+        assert_eq!(join("“the U.S.” ", "?"), (2, "”? ".into()));
+        assert_eq!(join("“the U.S.,” ", "?"), (3, "”? ".into()));
+        assert_eq!(join("“the U.S.”, ", "?"), (3, "”? ".into()));
+        // A period said after it is there already.
+        assert_eq!(join("“the U.S.” ", ". And left."), (2, "” And left. ".into()));
+        // Outside a quotation the period always goes: it can't be told from
+        // the sentence's (a general, or Malcolm X).
+        for before in ["Is that you, Gen. ", "Was it Malcolm X. ", "Does she have MS. ", "in the U.S. "] {
+            assert_eq!(join(before, "?"), (2, "? ".into()), "{before}");
+            assert_eq!(join(before, ", and left."), (2, ", and left. ".into()), "{before}");
+        }
+        // The sentence's own goes.
+        assert_eq!(join("It's plan B. ", "?"), (2, "? ".into()));
+        assert_eq!(join("“It was I.” ", "?"), (3, "”? ".into()));
+    }
+
+    #[test]
+    fn a_question_mark_the_quotation_has_isnt_doubled() {
+        assert_eq!(join("“Who?” ", "?"), (2, "” ".into()));
+        assert_eq!(join("\"Stop!\" ", "!"), (2, "\" ".into()));
+        assert_eq!(join("“Stop!” ", "?"), (1, "? ".into()));
     }
 
     #[test]
@@ -320,9 +371,9 @@ mod tests {
         let t0 = Instant::now();
         let at = |secs| t0 + Duration::from_secs(secs);
         let mut c = Composer::new(4000);
-        c.append_at(at(0), "Before.");
-        c.append_at(at(10), "um so we");
-        c.append_at(at(12), "Next.");
+        c.append_at(at(0), "Before.", PunctuationPlacement::Inside);
+        c.append_at(at(10), "um so we", PunctuationPlacement::Inside);
+        c.append_at(at(12), "Next.", PunctuationPlacement::Inside);
         let from = "Before. ".len();
         // Its context is what came before it.
         assert_eq!(c.recent_until(at(13), from, Duration::from_secs(90), 600), "Before. ");
@@ -339,9 +390,9 @@ mod tests {
         let at = |secs| t0 + Duration::from_secs(secs);
         let window = Duration::from_secs(90);
         let mut c = Composer::new(4000);
-        c.append_at(at(0), "An old line in another app.");
-        c.append_at(at(100), "Now this.");
-        c.append_at(at(110), "And this.");
+        c.append_at(at(0), "An old line in another app.", PunctuationPlacement::Inside);
+        c.append_at(at(100), "Now this.", PunctuationPlacement::Inside);
+        c.append_at(at(110), "And this.", PunctuationPlacement::Inside);
         // Joining still sees everything; cleanup only the last 90 s.
         assert_eq!(c.context(), "An old line in another app. Now this. And this. ");
         assert_eq!(c.recent_at(at(120), window, 600), "Now this. And this. ");
@@ -349,13 +400,13 @@ mod tests {
         // ...and only so much of it, from a sentence.
         assert_eq!(c.recent_at(at(120), window, 12), "And this. ");
         // Taking a piece back takes its time with it.
-        let (_, d) = c.append_at(at(115), "Gone.");
+        let (_, d) = c.append_at(at(115), "Gone.", PunctuationPlacement::Inside);
         c.retract(&d);
         assert_eq!(c.recent_at(at(120), window, 600), "Now this. And this. ");
         // A trimmed tail keeps the time of the piece it now starts in.
         let mut c = Composer::new(12);
-        c.append_at(at(0), "First part.");
-        c.append_at(at(50), "Second.");
+        c.append_at(at(0), "First part.", PunctuationPlacement::Inside);
+        c.append_at(at(50), "Second.", PunctuationPlacement::Inside);
         assert_eq!(c.context(), "rt. Second. ");
         assert_eq!(c.recent_at(at(60), Duration::from_secs(30), 600), "Second. ");
         assert_eq!(c.recent_at(at(60), window, 600), "rt. Second. ");

@@ -9,7 +9,8 @@ use bd_core::{AudioSegment, BoxError, Cleanup, Style};
 use bd_vocab::Vocabulary;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
-use crate::compose::{Composer, join};
+use crate::compose::{Composer, join_placed};
+use crate::end_mark::MARKS;
 use crate::gain::{InputGain, Raised};
 mod cleaner;
 mod deliver;
@@ -170,9 +171,36 @@ struct Typed {
     id: u64,
     /// Exactly what was delivered, separator included.
     text: String,
+    /// The closing quotation marks in `text` that belong to the piece
+    /// before: a mark said after “the end.” took them back with the period,
+    /// and typed them again (`”?` or `,”`).
+    closing: String,
     quote_before: bool,
     /// When it was delivered.
     at: Instant,
+}
+
+impl Typed {
+    /// Where `closing` is in `text`: before the mark this starts with, or
+    /// after it. `None` with none, or when it's no longer there.
+    fn closing_at(&self) -> Option<usize> {
+        let marks = self.text.len() - self.text.trim_start_matches(MARKS).len();
+        (!self.closing.is_empty() && self.text[marks..].starts_with(&self.closing)).then_some(marks)
+    }
+
+    /// [`Typed::closing`], if it's there.
+    fn carried(&self) -> &str {
+        if self.closing_at().is_some() { &self.closing } else { "" }
+    }
+
+    /// `text` as it was said, without the marks that belong to the piece before.
+    fn own_text(&self) -> String {
+        let mut text = self.text.clone();
+        if let Some(at) = self.closing_at() {
+            text.replace_range(at..at + self.closing.len(), "");
+        }
+        text
+    }
 }
 
 /// The segment being cleaned: past the queue, not yet delivered.
@@ -375,7 +403,7 @@ impl Finisher {
                 }
                 let Some(Item::Segment(next)) = self.queue.pop_front() else { unreachable!() };
                 tracing::info!(segment = p.id, joined = next.id, "unfinished sentence joined to the next");
-                let (take_back, tail) = join(&p.out.text, &self.held_on(&p.out.text, &next));
+                let (take_back, tail) = join_placed(&p.out.text, &self.held_on(&p.out.text, &next), self.style.punctuation);
                 for _ in 0..take_back {
                     p.out.text.pop();
                 }
@@ -425,9 +453,42 @@ impl Finisher {
             return None;
         }
         let typed = self.typed.pop()?;
-        self.composer.retract(&typed.text);
-        self.emit(Event::Erase { id: typed.id, text: typed.text, scratch: true });
-        Some(typed.quote_before)
+        let quote_before = typed.quote_before;
+        self.erase_typed(typed);
+        Some(quote_before)
+    }
+
+    /// Scratches `last`, just taken off [`Finisher::typed`]. Closing marks it
+    /// carried are the piece before's, so they stay, or are typed again.
+    fn erase_typed(&mut self, last: Typed) {
+        self.composer.retract(&last.text);
+        let Some(at) = last.closing_at() else {
+            return self.emit(Event::Erase { id: last.id, text: last.text, scratch: true });
+        };
+        // Nothing left in the context: it was dropped, and stays so.
+        let end = self.composer.context().len();
+        if end > 0 {
+            self.composer.replace_from(end, &last.closing);
+        }
+        if let Some(before) = self.typed.last_mut() {
+            before.text.push_str(&last.closing);
+        }
+        let kept = if at == 0 { last.closing.len() } else { 0 };
+        self.emit(Event::Erase { id: last.id, text: last.text[kept..].to_string(), scratch: true });
+        if kept == 0 {
+            self.emit(Event::Text { id: last.id, take_back: 0, text: last.closing.clone(), commanded: last.closing, cleanup: None });
+        }
+    }
+
+    /// The last `n` characters typed were taken back from the page, so
+    /// "scratch that" mustn't count them: off the end of [`Finisher::typed`]
+    /// from piece `end` back.
+    fn typed_taken_back(&mut self, end: usize, mut n: usize) {
+        for piece in self.typed[..end].iter_mut().rev() {
+            while n > 0 && piece.text.pop().is_some() {
+                n -= 1;
+            }
+        }
     }
 
     fn emit(&self, event: Event) {

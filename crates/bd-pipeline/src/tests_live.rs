@@ -555,3 +555,6 @@ fn a_test_leaves_what_was_typed_before_it_as_typed() {
         assert_eq!(contexts.lock().unwrap().len(), sent, "sent to the model");
     }
 }
+
+#[path = "tests_quotes.rs"]
+mod quotes;

@@ -14,7 +14,9 @@
 //! "scratch that" can take one segment out of it (the rest goes back to raw
 //! and is cleaned again).
 
-use crate::compose::join;
+use bd_core::PunctuationPlacement;
+
+use crate::compose::join_placed;
 
 /// A clean pass takes at most about this many characters of the pad.
 const BATCH_CHARS: usize = 900;
@@ -122,6 +124,8 @@ pub(crate) struct Pad {
     history: Vec<Change>,
     /// A streaming recognizer's text for the utterance still being spoken.
     live: String,
+    /// The punctuation setting.
+    placement: PunctuationPlacement,
 }
 
 impl Pad {
@@ -131,6 +135,10 @@ impl Pad {
 
     pub fn has_raw(&self) -> bool {
         self.spans.iter().any(|s| s.cleaned.is_none())
+    }
+
+    pub fn set_placement(&mut self, placement: PunctuationPlacement) {
+        self.placement = placement;
     }
 
     /// Shows the utterance being spoken after the pad's text, until it's
@@ -219,7 +227,7 @@ impl Pad {
         let mut acc = String::new();
         let mut parts: Vec<PadPart> = Vec::new();
         for span in &self.spans {
-            let (back, delta) = join(&acc, span.text());
+            let (back, delta) = join_placed(&acc, span.text(), self.placement);
             for _ in 0..back {
                 acc.pop();
                 pop_part(&mut parts);
@@ -229,7 +237,7 @@ impl Pad {
             push_part(&mut parts, delta, clean);
         }
         if !self.live.is_empty() {
-            let (back, delta) = join(&acc, &self.live);
+            let (back, delta) = join_placed(&acc, &self.live, self.placement);
             for _ in 0..back {
                 pop_part(&mut parts);
             }
@@ -240,9 +248,14 @@ impl Pad {
 
     /// The pad's text without the live line.
     pub(crate) fn settled(&self) -> String {
+        self.text_before(self.spans.len())
+    }
+
+    /// The joined text before span `i`, before anything `i` takes back.
+    pub(crate) fn text_before(&self, i: usize) -> String {
         let mut acc = String::new();
-        for span in &self.spans {
-            let (back, delta) = join(&acc, span.text());
+        for span in &self.spans[..i] {
+            let (back, delta) = join_placed(&acc, span.text(), self.placement);
             for _ in 0..back {
                 acc.pop();
             }
@@ -278,7 +291,7 @@ impl Pad {
             if end > first_raw && (starts_paragraph(self.spans[end].text()) || ends_paragraph(self.spans[end - 1].text())) {
                 break;
             }
-            let (back, delta) = join(&raw, self.spans[end].text());
+            let (back, delta) = join_placed(&raw, self.spans[end].text(), self.placement);
             for _ in 0..back {
                 raw.pop();
             }
@@ -294,13 +307,11 @@ impl Pad {
         }
         let full = raw.chars().count() >= BATCH_CHARS;
         let (end, raw) = if all || (full && finished.is_none()) { (end, raw) } else { finished? };
-        let before = self.settled();
-        let before = &before[..self.prefix_len(start).min(before.len())];
         Some(Batch {
             start,
             spans: self.spans[start..end].to_vec(),
             raw: raw.trim_end_matches([' ', '\t']).to_string(),
-            context: last_paragraphs(before, CONTEXT_PARAGRAPHS).to_string(),
+            context: last_paragraphs(&self.text_before(start), CONTEXT_PARAGRAPHS).to_string(),
         })
     }
 
@@ -315,25 +326,6 @@ impl Pad {
         let cleaned = cleaned.trim_end_matches([' ', '\t']).to_string();
         self.spans.splice(batch.start..end, [Span { segs, cleaned: Some(cleaned) }]);
         true
-    }
-
-    /// The joined text before span `i`.
-    pub(crate) fn text_before(&self, i: usize) -> String {
-        let all = self.settled();
-        all[..self.prefix_len(i).min(all.len())].to_string()
-    }
-
-    /// Bytes of the joined text before span `i`.
-    fn prefix_len(&self, i: usize) -> usize {
-        let mut acc = String::new();
-        for span in &self.spans[..i] {
-            let (back, delta) = join(&acc, span.text());
-            for _ in 0..back {
-                acc.pop();
-            }
-            acc.push_str(&delta);
-        }
-        acc.len()
     }
 }
 

@@ -17,7 +17,8 @@ use bd_commands::{ActionKind, command_tail};
 use super::wake::NAMES;
 use super::{Finisher, MAX_ERASABLE, Typed};
 use crate::Event;
-use crate::compose::join;
+use crate::compose::join_placed;
+use crate::end_mark::closing_taken;
 
 /// The utterance being typed live.
 pub(super) struct Typing {
@@ -41,7 +42,7 @@ impl Finisher {
         let Some(body) = self.stable(id, text, settled) else { return };
         let base = self.composer.context().to_string();
         let body = self.join_on(&base, &body, self.as_said());
-        let (take_back, delta) = join(&base, &body);
+        let (take_back, delta) = join_placed(&base, &body, self.style.punctuation);
         // The space after it comes with the next words, or at the end.
         self.retype(id, &base, take_back, delta.trim_end_matches(' '));
     }
@@ -56,7 +57,7 @@ impl Finisher {
             if self.typed.len() == MAX_ERASABLE {
                 self.typed.remove(0);
             }
-            self.typed.push(Typed { id, text, quote_before, at: std::time::Instant::now() });
+            self.typed.push(Typed { id, text, closing: closing_taken(base, take_back), quote_before, at: std::time::Instant::now() });
         }
     }
 

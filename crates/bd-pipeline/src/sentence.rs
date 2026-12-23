@@ -12,12 +12,15 @@ use crate::compose::OPENERS;
 /// Whether `before`, the passage typed so far, ends in an open sentence: a
 /// comma, a semicolon, a dash or a word, not a sentence's end, a colon, a
 /// new line or an opening mark. A closing quote or bracket is looked past
-/// ("“Go,” " is open, "“Go.” " isn't).
+/// ("“Go,” " is open, "“Go.” " isn't), a straight quote only after a comma
+/// or a word, where it can't be opening.
 pub(crate) fn is_open(before: &str) -> bool {
     let ending = before.trim_end_matches([' ', '\t']);
     let bare = ending.trim_end_matches(['\u{201D}', '\u{2019}', '\u{00BB}', ')', ']']);
+    let unquoted = ending.trim_end_matches(['\u{201D}', '\u{2019}', '\u{00BB}', ')', ']', '"', '\'']);
+    let bare = if unquoted.ends_with(|c: char| c == ',' || c.is_alphanumeric()) { unquoted } else { bare };
     let Some(last) = bare.chars().last() else { return false };
-    // A straight quote could be opening or closing: left alone.
+    // Any other straight quote could be opening or closing: left alone.
     !(".!?\u{2026}:\"'\n".contains(last) || OPENERS.contains(&last))
 }
 
@@ -72,11 +75,13 @@ mod tests {
         assert_eq!(on("And then we ", "Went home."), "went home.");
         assert_eq!(on("Wait \u{2014} ", "No."), "no.");
         assert_eq!(on("\u{201C}Go,\u{201D} ", "She said."), "she said.");
+        assert_eq!(on("\"Go,\" ", "She said."), "she said.");
+        assert_eq!(on("called it \"the 'end'\" ", "And left."), "and left.");
     }
 
     #[test]
     fn a_closed_one_keeps_the_capital() {
-        for before in ["", "Done. ", "Really? ", "Wow! ", "Hm\u{2026} ", "Note: ", "Line\n", "He said, \u{201C}", "(", "\u{201C}Go.\u{201D} "] {
+        for before in ["", "Done. ", "Really? ", "Wow! ", "Hm\u{2026} ", "Note: ", "Line\n", "He said, \u{201C}", "(", "\u{201C}Go.\u{201D} ", "\"Go.\" ", "He said \"", "He said, \"'"] {
             assert_eq!(on(before, "Then we left."), "Then we left.", "{before:?}");
         }
         // Only a word is lowered, not a quote it starts with.
