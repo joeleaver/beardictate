@@ -179,6 +179,10 @@ impl Finisher {
         let quote = pad.undo(self.quote_open);
         if let Some(first) = first.filter(|&id| !pad.has(id)) {
             self.item_dropped(first);
+            // Undone with the pad's button while the next was being said.
+            if let Some((_, manner)) = self.manner.as_mut() {
+                manner.first = true;
+            }
         }
         self.pad_emit();
         quote

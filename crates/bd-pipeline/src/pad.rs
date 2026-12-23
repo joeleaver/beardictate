@@ -18,6 +18,7 @@
 use bd_core::PunctuationPlacement;
 
 use crate::compose::{Held, join_placed};
+use crate::end_mark::MARKS;
 
 /// A clean pass takes at most about this many characters of the pad.
 const BATCH_CHARS: usize = 900;
@@ -259,8 +260,19 @@ impl Pad {
             return false;
         }
         let before = self.spans.clone();
-        for span in self.spans.iter_mut().rev() {
-            if edit_text(span.text_mut(), from, to) {
+        for i in (0..self.spans.len()).rev() {
+            let span = &mut self.spans[i];
+            // Only a list item has one, and it's a span of its own.
+            let mut held = span.segs.last_mut().and_then(|s| s.held.take());
+            let item = held.is_some();
+            let edited = edit_item(span.text_mut(), &mut held, from, to);
+            if let Some(seg) = span.segs.last_mut() {
+                seg.held = held;
+            }
+            if edited {
+                if item && span.text().is_empty() {
+                    self.spans.remove(i);
+                }
                 self.history.push(Change::Edit(before));
                 return true;
             }
@@ -455,7 +467,22 @@ fn last_paragraphs(text: &str, n: usize) -> &str {
     text
 }
 
-/// The byte range of the last whole-word, ASCII-case-insensitive `needle`.
+/// [`edit_text`] for a piece that may be a list item, which ended as `held`
+/// says. With no words left it's no longer one, and the mark it began with,
+/// the item before's, goes too: that one is last again, without its mark.
+pub(crate) fn edit_item(text: &mut String, held: &mut Option<Held>, from: &str, to: &str) -> bool {
+    if !edit_text(text, from, to) {
+        return false;
+    }
+    if held.is_some() && !text.contains(char::is_alphanumeric) {
+        *held = None;
+        if text.chars().all(|c| c == ' ' || MARKS.contains(&c)) {
+            text.clear();
+        }
+    }
+    true
+}
+
 /// Replaces the last `from` in `text` (whole words, ignoring case) with
 /// `to`, capitalized like what it replaces; an empty `to` cuts it out. False
 /// when `from` isn't there.
@@ -473,6 +500,7 @@ pub(crate) fn edit_text(text: &mut String, from: &str, to: &str) -> bool {
     true
 }
 
+/// The byte range of the last whole-word, ASCII-case-insensitive `needle`.
 fn find_last(hay: &str, needle: &str) -> Option<(usize, usize)> {
     let (h, n) = (hay.as_bytes(), needle.as_bytes());
     if n.len() > h.len() {

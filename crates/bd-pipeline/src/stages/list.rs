@@ -36,11 +36,11 @@ impl Finisher {
     }
 
     /// The utterance `id` was scratched: if it was the first thing said in
-    /// the list, the next is.
+    /// the list, the next is, also one begun before the list was ended.
     pub(super) fn item_dropped(&mut self, id: u64) {
         if self.first_item == Some(id) {
             self.first_item = None;
-            self.list_starts = self.list_mode;
+            self.list_starts = true;
         }
     }
 

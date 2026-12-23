@@ -132,6 +132,22 @@ impl Composer {
         self.held.push_back((self.tail.len(), held));
     }
 
+    /// The last pieces delivered, each `(bytes, how it ended)`, are these: the
+    /// list items among them ended so, and nothing else there is one.
+    pub(crate) fn hold_pieces(&mut self, pieces: Vec<(usize, Option<Held>)>) {
+        let total: usize = pieces.iter().map(|(len, _)| len).sum();
+        let len = self.tail.len();
+        self.held.retain(|&(at, _)| at + total <= len);
+        let mut after = total;
+        for (bytes, held) in pieces {
+            after -= bytes;
+            // Not one trimmed off the context.
+            if let Some(held) = held.filter(|_| after < len) {
+                self.held.push_back((len - after, held));
+            }
+        }
+    }
+
     /// How the list item just before ended, if the last thing delivered is
     /// one (also once what came after it was erased).
     pub(crate) fn held(&self) -> Option<&Held> {

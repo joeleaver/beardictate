@@ -459,6 +459,9 @@ impl Finisher {
                 Item::NewPassage { .. } => return None,
                 Item::EndSession | Item::Sleep | Item::Test => crossed_session = true,
                 Item::Wake | Item::StayedAsleep | Item::Partial(..) | Item::Edit(_) => {}
+                // Came to nothing ("scratch that" itself, or a command), and
+                // is there only to take its live words back.
+                Item::Segment(p) if p.out.text.is_empty() => {}
                 Item::Segment(_) => {
                     let Some(Item::Segment(p)) = self.queue.remove(i) else { unreachable!() };
                     self.untype(p.id);

@@ -11,7 +11,7 @@ use crossbeam_channel::{Receiver, unbounded};
 
 use super::placing::Ending;
 use super::{Finisher, Heard};
-use crate::{CaseMode, Event, Hands, PipelineConfig};
+use crate::{CaseMode, Event, Hands, PadAction, PipelineConfig};
 
 enum Do {
     /// Says it, then stops for so long that the sentence is ended there.
@@ -313,10 +313,112 @@ fn the_first_item_scratched_makes_the_next_the_first() {
     check(&config, true, &steps, "We need things. milk. It keeps");
     let steps = [Say("We need things."), Say("Bear, start a list."), Say("Eggs."), Say("Scratch that. Milk.")];
     check(&config, true, &steps, "We need things. milk");
+    // Late, the first "scratch that" is still waiting when the second comes.
+    let steps = [Say("We need things."), Say("Bear, start a list."), Say("Eggs."), Say("Milk."), Say("Scratch that."), Say("Scratch that."), Say("Bread."), Say("It keeps.")];
+    check(&config, true, &steps, "We need things. bread. It keeps");
     let steps = [Say("We need things."), Say("Bear, start a list."), Say("Eggs."), Say("Bear, undo."), Say("Milk.")];
     for way in [Way::Words, Way::AtPause, Way::Finished] {
         assert_eq!(typed(&config, true, way, false, &steps), "We need things. milk", "{way:?}");
     }
+}
+
+/// Takes in utterance `id`, finished: `text`.
+fn say(f: &mut Finisher, id: u64, text: &str) {
+    f.take_in(Heard::Text { id, text: text.into(), pause: None, ending: Ending::Closed });
+}
+
+#[test]
+fn a_scratch_heard_while_another_is_carried_out_takes_the_first_item() {
+    let (tx, events) = unbounded();
+    let f = Finisher::new(None, PipelineConfig { list_mode: false, ..list() }, tx, true, None, Some(Box::new(|| Hands::Still)));
+    let mut page = Page { f, events, text: String::new(), taken_back: Vec::new() };
+    for (id, text) in ["We need things.", "Bear, start a list.", "Eggs.", "Milk."].into_iter().enumerate() {
+        say(&mut page.f, id as u64, text);
+        page.handle_all();
+    }
+    say(&mut page.f, 4, "Scratch that.");
+    let (more, input) = unbounded();
+    more.send(Heard::Text { id: 5, text: "Scratch that.".into(), pause: None, ending: Ending::Closed }).unwrap();
+    let item = page.f.pop_sentence().unwrap();
+    page.f.handle(item, &input);
+    say(&mut page.f, 6, "Bread.");
+    page.handle_all();
+    assert_eq!(page.text, "We need things. bread");
+}
+
+#[test]
+fn the_first_item_scratched_as_the_list_is_switched_off_leaves_what_is_being_said_the_first() {
+    let (tx, events) = unbounded();
+    let off = PipelineConfig { list_mode: false, ..list() };
+    let f = Finisher::new(None, off.clone(), tx, true, None, Some(Box::new(|| Hands::Still)));
+    let mut page = Page { f, events, text: String::new(), taken_back: Vec::new() };
+    for (id, text) in ["We need things.", "Bear, start a list.", "Eggs."].into_iter().enumerate() {
+        say(&mut page.f, id as u64, text);
+        page.handle_all();
+    }
+    page.f.take_in(Heard::Partial { id: 3, text: "Scratch that.".into(), settled: false });
+    page.f.take_in(Heard::Reconfigure(Box::new(off)));
+    say(&mut page.f, 3, "Scratch that. Milk.");
+    page.handle_all();
+    assert_eq!(page.text, "We need things. milk");
+}
+
+/// What the pad sends now.
+fn sent(f: &mut Finisher, events: &Receiver<Event>) -> String {
+    f.take_in(Heard::Pad(PadAction::Send));
+    events.try_iter().find_map(|e| if let Event::PadSend { text } = e { Some(text) } else { None }).unwrap()
+}
+
+#[test]
+fn the_first_item_undone_with_the_button_makes_what_is_being_said_the_first() {
+    let (tx, events) = unbounded();
+    let mut f = Finisher::new(None, PipelineConfig { pad: true, list_mode: false, ..list() }, tx, true, None, None);
+    for (id, text) in ["We need things.", "Bear, start a list.", "Eggs."].into_iter().enumerate() {
+        say(&mut f, id as u64, text);
+    }
+    f.take_in(Heard::Partial { id: 3, text: "Milk".into(), settled: false });
+    f.take_in(Heard::Pad(PadAction::Undo));
+    say(&mut f, 3, "Milk.");
+    say(&mut f, 4, "It keeps.");
+    assert_eq!(sent(&mut f, &events), "We need things. milk. It keeps");
+}
+
+#[test]
+fn an_item_deleted_by_voice_leaves_nothing_behind() {
+    // Not `check`: an edit takes words back.
+    let page = |known: bool, said: &[&str]| {
+        let (tx, events) = unbounded();
+        let by_hand: Option<crate::HandsProbe> = known.then(|| Box::new(|| Hands::Still) as _);
+        let f = Finisher::new(None, PipelineConfig { live_typing: true, ..list() }, tx, true, None, by_hand);
+        let mut page = Page { f, events, text: String::new(), taken_back: Vec::new() };
+        for (id, text) in said.iter().enumerate() {
+            say(&mut page.f, id as u64, text);
+            page.handle_all();
+        }
+        page.text
+    };
+    let pad = |said: &[&str]| {
+        let (tx, events) = unbounded();
+        let mut f = Finisher::new(None, PipelineConfig { pad: true, ..list() }, tx, true, None, Some(Box::new(|| Hands::Still)));
+        said.iter().enumerate().for_each(|(id, text)| say(&mut f, id as u64, text));
+        sent(&mut f, &events)
+    };
+    for (said, want) in [
+        (&["Eggs.", "Bear, delete eggs.", "Bear, end the list.", "That was all."][..], "That was all."),
+        (&["Call the vet.", "Eggs.", "Bear, delete eggs.", "Bear, end the list.", "That was all."], "call the vet. That was all."),
+        (&["Call the vet.", "Eggs.", "Bear, delete eggs.", "They know."], "call the vet. They know"),
+        // Taken back, it's an item again.
+        (&["Eggs.", "Bear, delete eggs.", "Bear, undo.", "It keeps."], "eggs. It keeps"),
+        // Part of one, or one before the last.
+        (&["Eggs and milk.", "Bear, delete milk.", "It keeps."], "eggs and. It keeps"),
+        (&["Eggs.", "Milk.", "Bear, change eggs to bread.", "Scratch that.", "It keeps."], "bread. It keeps"),
+    ] {
+        assert_eq!(page(true, said).trim_end(), want, "{said:?}");
+        if !said.contains(&"Scratch that.") {
+            assert_eq!(pad(said), want, "in the pad: {said:?}");
+        }
+    }
+    assert_eq!(page(false, &["Eggs.", "Bear, delete eggs.", "Bear, end the list.", "That was all."]), "That was all. ");
 }
 
 #[test]

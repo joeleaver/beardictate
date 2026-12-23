@@ -15,7 +15,8 @@ use crate::{Event, Stage};
 
 impl Finisher {
     pub(super) fn finish(&mut self, p: Pending, input: &Receiver<Heard>) {
-        self.in_flight = Some(InFlight { id: p.id, quote_before: p.quote_before, cancelled: false });
+        // Nothing to scratch in one that came to nothing.
+        self.in_flight = (!p.out.text.is_empty()).then_some(InFlight { id: p.id, quote_before: p.quote_before, cancelled: false });
         let ends_sentence = p.ends_sentence();
         let (manner, held) = (p.manner, p.held);
         let commanded = p.out.text;
