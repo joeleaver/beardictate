@@ -5,6 +5,16 @@ Shown once in the app, at the first start of a new version (see
 `- ` lines, newest first; write them for the people using the app, not for
 us. `site/publish.sh add` refuses a version with no section here.
 
+## 0.1.33
+
+- List mode no longer starts new lines by itself. Say “new line” or press Enter when you want the next item, and pause as long as you like in the middle of one.
+- List mode no longer erases an item and types it again, and it leaves no space or period after an item. Names and your special words keep their capitals, and so does a second sentence in the same item.
+- Title case leaves no space at the end.
+- The setting “Allow short pauses within a list item” is gone: there’s nothing left for it to do.
+- In Settings › Special words, you can copy, cut, paste, select with the mouse and dictate into the boxes.
+- Settings is easier to find your way around: six pages, plainer words, and one name for each thing. Post-processing is now called tidying, both kinds of model are on the Models page, and Tidy up and Dialog are at the top of Writing.
+- “Commas and periods next to a closing quotation mark”, in Settings › Writing, now works with Bear too.
+
 ## 0.1.32
 
 - Words you say just before waking beardictate are no longer typed. Start talking after you press the shortcut.
