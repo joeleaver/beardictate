@@ -49,7 +49,9 @@ impl Finisher {
             }
             let before = Pieces { typed: self.typed[j..].to_vec(), held: self.held_in(j) };
             let mut after = before.clone();
-            if !edit_item(&mut after.typed[0].text, &mut after.held[0], from, to) {
+            let start = self.composer.context().len().checked_sub(before.typed.iter().map(|t| t.text.len()).sum());
+            let marks_before = start.and_then(|at| self.composer.held_at(at)).map_or("", |h| h.marks.as_str());
+            if !edit_item(&mut after.typed[0].text, &mut after.held[0], marks_before, from, to) {
                 continue;
             }
             if let Err(why) = self.retype_pieces(&before, &after) {

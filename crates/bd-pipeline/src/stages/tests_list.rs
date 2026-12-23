@@ -407,6 +407,11 @@ fn an_item_deleted_by_voice_leaves_nothing_behind() {
         (&["Eggs.", "Bear, delete eggs.", "Bear, end the list.", "That was all."][..], "That was all."),
         (&["Call the vet.", "Eggs.", "Bear, delete eggs.", "Bear, end the list.", "That was all."], "call the vet. That was all."),
         (&["Call the vet.", "Eggs.", "Bear, delete eggs.", "They know."], "call the vet. They know"),
+        // Only its own: the item before has none again, unless it was said.
+        (&["Call the vet.", "Eggs.", "Bear, delete eggs."], "call the vet"),
+        (&["Is it open?", "Eggs.", "Bear, delete eggs.", "They know."], "is it open? They know"),
+        (&["Call the vet.", "Question mark. Today.", "Bear, delete today."], "call the vet?"),
+        (&["Call the vet.", "Question mark. Today.", "Bear, delete today.", "They know."], "call the vet? They know"),
         // Taken back, it's an item again.
         (&["Eggs.", "Bear, delete eggs.", "Bear, undo.", "It keeps."], "eggs. It keeps"),
         // Part of one, or one before the last.

@@ -18,7 +18,6 @@
 use bd_core::PunctuationPlacement;
 
 use crate::compose::{Held, join_placed};
-use crate::end_mark::MARKS;
 
 /// A clean pass takes at most about this many characters of the pad.
 const BATCH_CHARS: usize = 900;
@@ -261,11 +260,12 @@ impl Pad {
         }
         let before = self.spans.clone();
         for i in (0..self.spans.len()).rev() {
+            let marks_before = self.held_before(i).map_or(String::new(), |h| h.marks.clone());
             let span = &mut self.spans[i];
             // Only a list item has one, and it's a span of its own.
             let mut held = span.segs.last_mut().and_then(|s| s.held.take());
             let item = held.is_some();
-            let edited = edit_item(span.text_mut(), &mut held, from, to);
+            let edited = edit_item(span.text_mut(), &mut held, &marks_before, from, to);
             if let Some(seg) = span.segs.last_mut() {
                 seg.held = held;
             }
@@ -468,15 +468,16 @@ fn last_paragraphs(text: &str, n: usize) -> &str {
 }
 
 /// [`edit_text`] for a piece that may be a list item, which ended as `held`
-/// says. With no words left it's no longer one, and the mark it began with,
-/// the item before's, goes too: that one is last again, without its mark.
-pub(crate) fn edit_item(text: &mut String, held: &mut Option<Held>, from: &str, to: &str) -> bool {
+/// says, after one left without `marks_before`. With no words left it's no
+/// longer an item, and if it began with those marks they go too: the one
+/// before is last again, without them. A mark that was said stays.
+pub(crate) fn edit_item(text: &mut String, held: &mut Option<Held>, marks_before: &str, from: &str, to: &str) -> bool {
     if !edit_text(text, from, to) {
         return false;
     }
     if held.is_some() && !text.contains(char::is_alphanumeric) {
         *held = None;
-        if text.chars().all(|c| c == ' ' || MARKS.contains(&c)) {
+        if text.trim_matches(' ') == marks_before {
             text.clear();
         }
     }
