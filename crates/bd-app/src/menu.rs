@@ -23,7 +23,7 @@ pub enum Act {
     Dialog { on: bool },
     /// The bear on screen.
     Bear { on: bool },
-    /// List mode: items on lines of their own, bare.
+    /// List mode: items for the editor's bullets, bare.
     List { on: bool },
     /// A case mode: title case, lower case, all caps, or normal.
     Case { to: bd_pipeline::CaseMode },

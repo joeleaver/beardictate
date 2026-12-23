@@ -67,7 +67,7 @@ fn without(stage: &'static str, pad: bool) {
     let (freeing, frees) = unbounded();
     let (go, gate) = unbounded();
     let model = || Model { alive: alive.clone(), freeing: freeing.clone(), go: gate.clone() };
-    let parts = Parts { segmenter: Box::new(model()), asr: crate::Recognizer::Segments(Box::new(model())), cleanup: Some(Box::new(model())), focus: None };
+    let parts = Parts { segmenter: Box::new(model()), asr: crate::Recognizer::Segments(Box::new(model())), cleanup: Some(Box::new(model())), focus: None, by_hand: None };
     let (tx, done) = bounded(1);
     let left = alive.clone();
     thread::spawn(move || {

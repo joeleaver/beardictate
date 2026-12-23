@@ -23,6 +23,7 @@ mod config;
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 mod driver;
 mod error;
+mod hands;
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 mod text;
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -43,6 +44,7 @@ pub use config::{
 };
 pub use driver::Erased;
 pub use error::PlatformError;
+pub use hands::{Hands, HandsProbe};
 /// Value of `KEYBDINPUT::dwExtraInfo` on every event we inject, so a
 /// low-level keyboard hook can tell our keystrokes from the user's.
 #[cfg(windows)]

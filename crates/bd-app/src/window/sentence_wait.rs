@@ -1,4 +1,4 @@
-//! Writing › Pauses and lists: how long a pause waits for you to go on before the
+//! Writing › Pauses: how long a pause waits for you to go on before the
 //! sentence ends, and the wait suggested from your own pauses
 //! (`engine/pauses.rs`), which is only ever used when you press its button.
 

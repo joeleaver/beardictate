@@ -60,7 +60,7 @@ impl Said {
         let (go, go_rx) = unbounded();
         let inner = GuardedCleanup::new(Reply(String::new()), "generic-v1").unwrap();
         let cleanup = Some(Box::new(Quoting { inner, go: go_rx }) as Box<dyn Cleanup>);
-        let parts = Parts { segmenter: Box::new(LiveChunks), asr: Recognizer::Live(asr), cleanup, focus: None };
+        let parts = Parts { segmenter: Box::new(LiveChunks), asr: Recognizer::Live(asr), cleanup, focus: None, by_hand: None };
         config.style.punctuation = placement;
         config.commands.literal_punctuation = true;
         Said { go: Some(go), pipeline: Pipeline::spawn(parts, config).unwrap(), events: Vec::new() }
@@ -131,7 +131,7 @@ fn answered(lines: &[&'static str], reply: (&'static str, &str), placement: Punc
     let inner = GuardedCleanup::new(Reply(String::new()), "generic-v1").unwrap();
     let cleanup = Fixed { inner, said: reply.0, reply: reply.1.to_string(), go: go_rx };
     let asr = Script { lines: lines.iter().map(|l| vec![*l]).collect(), line: 0, fed: 0 };
-    let parts = Parts { segmenter: Box::new(LiveChunks), asr: Recognizer::Live(Box::new(asr)), cleanup: Some(Box::new(cleanup)), focus: None };
+    let parts = Parts { segmenter: Box::new(LiveChunks), asr: Recognizer::Live(Box::new(asr)), cleanup: Some(Box::new(cleanup)), focus: None, by_hand: None };
     let style = Style { quotes, punctuation: placement, ..Style::default() };
     let mut config = PipelineConfig { style, ..PipelineConfig::default() };
     config.commands.literal_punctuation = true;

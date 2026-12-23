@@ -8,9 +8,10 @@ use bd_commands::CommandPass;
 use crossbeam_channel::Receiver;
 
 use super::gate::Step;
-use super::list_join::Ending;
+use super::placing::Ending;
 use super::{Finisher, Heard, Item, Pending, list};
-use crate::{PadAction, PipelineConfig};
+use crate::compose::Held;
+use crate::{Hands, PadAction, PipelineConfig};
 
 impl Finisher {
     pub(super) fn take_in_ready(&mut self, input: &Receiver<Heard>) {
@@ -20,22 +21,14 @@ impl Finisher {
     }
 
     pub(super) fn take_in(&mut self, heard: Heard) {
-        match &heard {
-            Heard::Text { id, .. } => {
-                if self.speaking == Some(*id) {
-                    self.speaking = None;
-                }
-                self.list_join.seen(*id);
-            }
-            Heard::Partial { id, text, .. } if !text.is_empty() => self.list_join.seen(*id),
-            _ => {}
+        if let Heard::Text { id, .. } = &heard
+            && self.speaking == Some(*id)
+        {
+            self.speaking = None;
         }
         let (id, text, pause, ending) = match heard {
             Heard::Text { id, text, pause, ending } => (id, text, pause, ending),
-            Heard::EndSession => {
-                self.list_join.forget();
-                return self.queue.push_back(Item::EndSession);
-            }
+            Heard::EndSession => return self.queue.push_back(Item::EndSession),
             Heard::Reconfigure(config) => return self.reconfigure(*config),
             Heard::Partial { id, text, settled } => {
                 self.speaking = (!text.is_empty()).then_some(id);
@@ -44,18 +37,18 @@ impl Finisher {
                 // the switches, as its finished text will be, not when it's
                 // typed (a wake or sleep taken in since doesn't change it).
                 if self.gate.awake() && !self.testing && (self.types_live() || self.pad.is_some()) {
-                    self.queue.push_back(Item::Partial(id, text, settled));
+                    // Not speech after all: nothing to settle it for.
+                    let manner = if text.is_empty() { self.manner_now(Hands::Still) } else { self.manner(id) };
+                    self.queue.push_back(Item::Partial(id, text, settled, manner));
                 }
                 return;
             }
             Heard::Pad(action) => return self.pad_action(action),
             Heard::Awake(awake) => {
-                self.list_join.forget();
                 let step = self.gate.tell(awake);
                 return self.follow(step, 0, None, Ending::Alone);
             }
             Heard::Testing(testing) => {
-                self.list_join.forget();
                 if testing && !self.testing {
                     self.queue.push_back(Item::Test);
                 }
@@ -63,10 +56,9 @@ impl Finisher {
                 return;
             }
             Heard::NewPassage => {
-                self.quote_open = false;
-                self.passage_has_text = false;
-                self.list_join.forget();
-                return self.queue.push_back(Item::NewPassage);
+                self.passage_starts();
+                self.begun_anew = true;
+                return self.queue.push_back(Item::NewPassage { elsewhere: false });
             }
         };
         let words = text.split_whitespace().count();
@@ -99,18 +91,16 @@ impl Finisher {
             self.queue.push_back(Item::StayedAsleep);
         }
         if step.sleep_after {
-            self.list_join.forget();
             self.queue.push_back(Item::Sleep);
         }
     }
 
     fn take_in_text(&mut self, id: u64, heard: String, pause: Option<Duration>, ending: Ending) {
-        if self.pad.is_none() {
-            self.new_passage_if_moved_on();
-        }
+        let mut manner = self.manner(id);
+        self.heard_now();
         let text = self.own_words(&heard);
         let (text, pad_action) = self.pad_command(text);
-        let mut out = self.pass.apply(&text, self.quote_open);
+        let mut out = self.pass.apply(&text, manner.quote_open);
         let scratches = out.scratch_previous();
         if scratches > 0 {
             let mut restored = None;
@@ -125,47 +115,46 @@ impl Finisher {
             }
             if let Some(quote) = restored {
                 self.quote_open = quote;
+                manner.quote_open = quote;
                 out = self.pass.apply(&text, quote);
+                // What's last on the page now may be either.
+                self.ends_bare = true;
             }
         }
-        let quote_before = self.quote_open;
+        let quote_before = manner.quote_open;
         self.quote_open = out.quote_open;
         self.note_commanded(id, &heard, &text, &out, pad_action.as_ref());
-        // Whether it goes on the list item said before a pause, read before
-        // it's made an item; then it's what the next one may go on from.
-        // Not when it scratched what it would go on, nor in the pad.
-        if scratches > 0 {
-            self.list_join.refuse(id);
+        let mut held = None;
+        if out.has_words() {
+            let cased = manner.case != crate::CaseMode::Normal;
+            if cased {
+                out.text = self.in_case(&out.text, manner.case, &out.actions);
+            }
+            if manner.list {
+                let (item, marks) = list::item(&out.text, &out.actions, cased, &self.vocabulary.spellings());
+                out.text = item;
+                held = Some(Held { marks, closed: ending != Ending::WentOn });
+                self.list_starts = false;
+            }
         }
-        let joinable = pad_action.is_none() && self.pad.is_none();
-        let joins = scratches == 0 && out.has_words() && joinable && self.joins_on(id, &out.text);
-        self.list_join.taken(id, ending, &out, self.list_mode, joinable);
-        let cased = self.case_mode != crate::CaseMode::Normal && out.has_words();
-        let list = (self.list_mode || cased) && out.has_words();
-        if cased {
-            out.text = self.in_case(&out.text, &out.actions);
-        }
-        if self.list_mode && out.has_words() {
-            let new_line = self.passage_has_text && !joins;
-            out.text = list::item(&out.text, &out.actions, new_line, &self.vocabulary.spellings());
-        } else if std::mem::take(&mut self.after_list) && out.has_words() && !out.text.starts_with('\n') {
-            out.text.insert(0, '\n');
-        }
-        let long_pause = !list && matches!((pause, self.pause_paragraph), (Some(p), Some(min)) if p >= min);
+        let long_pause = !manner.as_said() && matches!((pause, self.pause_paragraph), (Some(p), Some(min)) if p >= min);
         if long_pause && self.passage_has_text && !out.text.starts_with('\n') && out.has_words() {
             out.text.insert_str(0, "\n\n");
         }
         if out.has_words() {
             self.passage_has_text = true;
         }
+        if !out.text.is_empty() {
+            self.ends_bare = manner.bare() && !out.text.ends_with('\n');
+        }
         // Live text may be on the page already: an utterance that comes to
         // nothing still has to take it back.
         let typed_live = self.types_live();
         if !out.text.is_empty() || typed_live {
             if self.pad.is_some() {
-                self.pad_push(id, out.text, quote_before);
+                self.pad_push(id, out.text, manner, held);
             } else {
-                self.queue.push_back(Item::Segment(Pending { id, quote_before, out, ready: Instant::now(), list }));
+                self.queue.push_back(Item::Segment(Pending { id, quote_before, out, ready: Instant::now(), manner, held }));
             }
         }
         match pad_action {
@@ -187,9 +176,8 @@ impl Finisher {
         self.sentence_hold = config.sentence_hold;
         self.sentence_hold_speaking = config.sentence_hold_speaking;
         self.live_typing = config.live_typing;
-        self.list_mode = config.list_mode;
+        self.switch_list(config.list_mode);
         self.case_mode = config.case_mode;
-        self.list_join.configure(config.list_join);
         if !(self.live && self.live_typing && !config.pad) {
             self.tidy_stop();
         }

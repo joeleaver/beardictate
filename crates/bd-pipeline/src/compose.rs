@@ -28,13 +28,28 @@ pub struct Composer {
     /// When each delivered piece was appended, and the byte in `tail` it
     /// starts at, oldest first.
     stamps: VecDeque<(Instant, usize)>,
+    /// How the list items in `tail` ended, each with the byte it ends at,
+    /// oldest first.
+    held: VecDeque<(usize, Held)>,
+    /// The passage before this one, on the same line, ended without a space.
+    owes_space: bool,
+}
+
+/// How a list item, typed without its last mark, ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Held {
+    /// The recognizer's mark it was typed without, if any.
+    pub marks: String,
+    /// The speaker had stopped for long enough that the sentence was ended,
+    /// rather than going on to what comes next.
+    pub closed: bool,
 }
 
 impl Composer {
     /// Keeps at most `max_chars` characters of context. The cleanup prompt
     /// trims further; this only bounds memory.
     pub fn new(max_chars: usize) -> Self {
-        Self { tail: String::new(), max_chars, stamps: VecDeque::new() }
+        Self { tail: String::new(), max_chars, stamps: VecDeque::new(), held: VecDeque::new(), owes_space: false }
     }
 
     /// The delivered text of this passage, most recent last (bounded).
@@ -74,12 +89,17 @@ impl Composer {
     /// sentence tidied in place, and what was typed after it.
     pub(crate) fn replace_from(&mut self, from: usize, text: &str) {
         let at = self.stamps.iter().find(|&&(_, start)| start >= from).map_or_else(Instant::now, |&(t, _)| t);
+        // A list item edited by voice still ends as it did.
+        let held = self.held().cloned();
         self.tail.truncate(from);
         self.drop_stamps_after(from);
         if !text.is_empty() {
             self.stamps.push_back((at, from));
         }
         self.tail.push_str(text);
+        if let Some(held) = held.filter(|_| !text.is_empty() && !text.ends_with(char::is_whitespace)) {
+            self.hold(held);
+        }
         self.trim();
     }
 
@@ -87,6 +107,35 @@ impl Composer {
     pub fn clear(&mut self) {
         self.tail.clear();
         self.stamps.clear();
+        self.held.clear();
+        self.owes_space = false;
+    }
+
+    /// Starts a new passage where the last one ended, as far as anyone
+    /// knows: if that was without a space, one is owed before the next
+    /// words ([`Composer::owes_space`]).
+    pub(crate) fn clear_here(&mut self) {
+        let last = self.tail.chars().last();
+        let owes = last.map_or(self.owes_space, |c| !c.is_whitespace() && !OPENERS.contains(&c));
+        self.clear();
+        self.owes_space = owes;
+    }
+
+    /// Whether the passage before this one ended, on this line, without a
+    /// space.
+    pub(crate) fn owes_space(&self) -> bool {
+        self.owes_space
+    }
+
+    /// What was just delivered is a list item, which ended so.
+    pub(crate) fn hold(&mut self, held: Held) {
+        self.held.push_back((self.tail.len(), held));
+    }
+
+    /// How the list item just before ended, if the last thing delivered is
+    /// one (also once what came after it was erased).
+    pub(crate) fn held(&self) -> Option<&Held> {
+        self.held.back().filter(|&&(at, _)| at == self.tail.len()).map(|(_, held)| held)
     }
 
     /// Appends one cleaned segment and returns exactly what to deliver: how
@@ -98,12 +147,23 @@ impl Composer {
     }
 
     /// [`Composer::append`] with the punctuation setting (see [`join_placed`]).
-    pub(crate) fn append_placed(&mut self, segment: &str, placement: PunctuationPlacement) -> (usize, String) {
+    fn append_placed(&mut self, segment: &str, placement: PunctuationPlacement) -> (usize, String) {
         self.append_at(Instant::now(), segment, placement)
     }
 
     fn append_at(&mut self, now: Instant, segment: &str, placement: PunctuationPlacement) -> (usize, String) {
         let (take_back, delta) = join_placed(&self.tail, segment, placement);
+        self.put_at(now, take_back, &delta);
+        (take_back, delta)
+    }
+
+    /// What was delivered, already joined to what's before it
+    /// ([`join_placed`]).
+    pub(crate) fn put(&mut self, take_back: usize, delta: &str) {
+        self.put_at(Instant::now(), take_back, delta);
+    }
+
+    fn put_at(&mut self, now: Instant, take_back: usize, delta: &str) {
         for _ in 0..take_back {
             self.tail.pop();
         }
@@ -111,9 +171,8 @@ impl Composer {
         if !delta.is_empty() {
             self.stamps.push_back((now, self.tail.len()));
         }
-        self.tail.push_str(&delta);
+        self.tail.push_str(delta);
         self.trim();
-        (take_back, delta)
     }
 
     /// Takes back `delivered`, the most recent [`Composer::append`]'s
@@ -133,6 +192,9 @@ impl Composer {
         while self.stamps.back().is_some_and(|&(_, at)| at >= len) {
             self.stamps.pop_back();
         }
+        while self.held.back().is_some_and(|&(at, _)| at > len) {
+            self.held.pop_back();
+        }
     }
 
     fn trim(&mut self) {
@@ -142,6 +204,8 @@ impl Composer {
         }
         let cut = self.tail.char_indices().nth(len - self.max_chars).map_or(0, |(i, _)| i);
         self.tail.drain(..cut);
+        self.held.retain(|&(at, _)| at > cut);
+        self.held.iter_mut().for_each(|(at, _)| *at -= cut);
         // A piece cut into keeps its time, from the new start.
         for stamp in &mut self.stamps {
             stamp.1 = stamp.1.saturating_sub(cut);
@@ -240,6 +304,16 @@ pub(crate) fn join_placed(before: &str, segment: &str, placement: PunctuationPla
         Some(_) => (0, " "),
     };
     (take_back, format!("{lead}{segment}{trail}"))
+}
+
+/// [`join_placed`] without the space after `segment`, for a list item or a
+/// title. A special word's own spaces stay.
+pub(crate) fn join_bare(before: &str, segment: &str, placement: PunctuationPlacement) -> (usize, String) {
+    let (take_back, mut text) = join_placed(before, segment, placement);
+    if !segment.trim_end_matches([' ', '\t']).ends_with(bd_vocab::SPACE) {
+        text.truncate(text.trim_end_matches(' ').len());
+    }
+    (take_back, text)
 }
 
 #[cfg(test)]
@@ -410,5 +484,42 @@ mod tests {
         assert_eq!(c.context(), "rt. Second. ");
         assert_eq!(c.recent_at(at(60), Duration::from_secs(30), 600), "Second. ");
         assert_eq!(c.recent_at(at(60), window, 600), "rt. Second. ");
+    }
+
+    #[test]
+    fn how_an_item_ended_is_known_only_right_after_it() {
+        let held = Held { marks: ".".into(), closed: true };
+        let mut c = Composer::new(12);
+        c.put(0, "eggs");
+        c.hold(held.clone());
+        assert_eq!(c.held(), Some(&held));
+        c.put(0, " milk");
+        assert_eq!(c.held(), None);
+        // Taken back: it's the item before that's last again.
+        c.retract(" milk");
+        assert_eq!(c.held(), Some(&held));
+        // Also once the start of the context has gone.
+        c.put(0, " and bread");
+        c.hold(held.clone());
+        assert_eq!((c.context(), c.held()), ("gs and bread", Some(&held)));
+        c.replace_from(3, "or bread");
+        assert_eq!((c.context(), c.held()), ("gs or bread", Some(&held)));
+        c.clear();
+        assert_eq!(c.held(), None);
+    }
+
+    #[test]
+    fn a_passage_begun_on_the_same_line_owes_the_space() {
+        for (typed, owes) in [("eggs", true), ("eggs ", false), ("eggs\n", false), ("(", false), ("", false)] {
+            let mut c = Composer::new(40);
+            c.put(0, typed);
+            c.clear_here();
+            assert_eq!((c.context(), c.owes_space()), ("", owes), "{typed:?}");
+            // Still so if nothing was typed in it.
+            c.clear_here();
+            assert_eq!(c.owes_space(), owes);
+            c.clear();
+            assert!(!c.owes_space());
+        }
     }
 }

@@ -272,6 +272,7 @@ pub fn loaded(settings: &Settings, models: &Arc<Models>) -> Loaded {
         asr: if models.live { Recognizer::Live(Box::new(Hears::new(models))) } else { Recognizer::Segments(Box::new(Hears::new(models))) },
         cleanup: models.with_cleanup.then(|| Box::new(Cleans::new(models)) as _),
         focus: None,
+        by_hand: None,
     };
     let pipeline = Pipeline::spawn(parts, pipeline_config(settings, None, 1.0)).unwrap();
     Loaded { pipeline, recognizer: settings.recognizer, cleanup: "off".into(), template: None, info: None }

@@ -61,6 +61,7 @@ pub(super) fn load(settings: &Settings, gain: f32) -> Result<Loaded> {
         asr,
         cleanup: cleanup.map(|c| Box::new(c.engine) as _),
         focus: Some(focus_probe()),
+        by_hand: Some(hands_probe()),
     };
     let pipeline = Pipeline::spawn(parts, config).map_err(|e| anyhow::anyhow!(e))?;
     Ok(Loaded { pipeline, recognizer: settings.recognizer, cleanup: name, template, info })
@@ -107,6 +108,17 @@ fn focus_probe() -> bd_pipeline::FocusProbe {
     Box::new(move || probe.current().map(|app| app.exe_name.to_lowercase()))
 }
 
+/// What the user did by hand between two utterances, for the pipeline to
+/// know whether the next goes on the same line.
+fn hands_probe() -> bd_pipeline::HandsProbe {
+    let mut probe = bd_platform::HandsProbe::new();
+    Box::new(move || match probe.since() {
+        bd_platform::Hands::Moved => bd_pipeline::Hands::Moved,
+        bd_platform::Hands::Still => bd_pipeline::Hands::Still,
+        bd_platform::Hands::Unknown => bd_pipeline::Hands::Unknown,
+    })
+}
+
 /// The pipeline settings, for the cleanup model whose prompt is `template`
 /// (`None` for no model), with `gain` the microphone gain to start from.
 pub(super) fn pipeline_config(settings: &Settings, template: Option<&str>, gain: f32) -> PipelineConfig {
@@ -129,7 +141,6 @@ pub(super) fn pipeline_config(settings: &Settings, template: Option<&str>, gain:
         pad: live.pad,
         list_mode: live.list_mode,
         case_mode: live.case_mode,
-        list_join: live.list_join_pauses,
         sentence_wait: live.sentence_wait,
         ..PipelineConfig::default()
     }

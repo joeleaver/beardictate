@@ -554,7 +554,7 @@ behr); Piper's voices are heard as "There", "Rare", so test with your own.
   sentence sooner: closing at once when Nano was sure closed 172 of 462
   real mid-sentence thinking pauses, where the fixed wait closes 24
   (`docs/research/2026-12-sentence-end-cues.md`).
-- **The sentence wait is a setting** (Writing › Pauses and lists, 1–3 s,
+- **The sentence wait is a setting** (Writing › Pauses, 1–3 s,
   `sentence_wait_secs`; `PipelineConfig::sentence_wait`,
   `sentence_wait.rs`), asked for by the Windows tester, who pauses to think
   mid-sentence. On his labelled pauses 1.5 → 1.8 s cut false full stops
@@ -577,16 +577,42 @@ behr); Piper's voices are heard as "There", "Rare", so test with your own.
   (when to tidy, `stages/pad_mode.rs`) and the tidy's hold for an
   unfinished sentence (`sentence_hold`) count from after the listener has
   ended the sentence, so they don't follow the setting.
-- **A list item over a pause** (`stages/list_join.rs`): in a list, an
-  utterance the speaker went on to before the listener's deadline is the
-  rest of the item, unless Nemotron ended the one before with . ? or !
-  (17 of 18 items split at a pause kept whole, 1 false join in 39 item
-  ends): on by default (`list_join_pauses`), and telemetry's `rejoined`
-  says when it fires. Tried and dropped (2026-11-26): taking back the full
-  stop the listener puts at a longer thinking pause when the next words
-  carry the sentence on. A text rule fixed 1 of 11 such pauses, and
-  neither Bear nor stock Gemma 4 E2B could tell them from real ends
-  (`eval/rejoin/FINDINGS.md`).
+- **List mode never starts a line** (`stages/list.rs`, `stages/placing.rs`;
+  the Windows tester, 2026-12-18: "No new lines of any kind in list mode").
+  Items are for the editor's bullets: the speaker starts each, saying "new
+  line" or pressing Enter. What's typed has no space after it, no capital on
+  an item's first word unless it's a name or a special word, and no full
+  stop of the recognizer's. A mark said out loud stays.
+  - **More said on the same line** brings what the item was typed without:
+    the space, and the mark and capital where a sentence ended ("call Bob",
+    then ". He knows"). Nothing typed is taken back for it. Titles end
+    without a space too; what follows brings it.
+  - **Whether it's the same line**: on Windows, Enter, an arrow, Home, End,
+    Page Up/Down or a click since the last utterance says it isn't
+    (`bd-platform` `hands.rs`, from `GetAsyncKeyState`; no keyboard hook,
+    and Enters we type don't count, nor clicks on the bear). A click on a
+    toolbar in the middle of an item counts too, and costs a missing space:
+    rarer than a click on the next bullet. After Tab, and always on Linux,
+    nobody can tell: a space goes in, and after a pause long enough to end
+    the sentence an item starts, without the mark. So on Linux an item after
+    an Enter by hand has a space before it; "new line" said doesn't. More
+    than a minute after the last words, or after a wake, it's then taken to
+    be elsewhere.
+  - Up to 0.1.32 each utterance went on a line of its own, and one said
+    after a short pause was joined to the item before (`list_join_pauses`,
+    telemetry's `rejoined`). Tried and dropped then too (2026-11-26): taking
+    back the full stop the listener puts at a longer thinking pause when the
+    next words carry the sentence on (`eval/rejoin/FINDINGS.md`).
+  - In the Bear Pad, what's said in list or a case mode is kept as said:
+    the model doesn't clean it.
+- **How an utterance is typed is settled at its first word**
+  (`stages/manner.rs`): list and case mode, an open quotation, and whether a
+  new passage starts. Its words are placed twice, as they're spoken and when
+  it ends; read each time, these could change in between, and the page was
+  taken back and typed again (list items erased with their new line; words
+  after a long silence typed onto the passage before). In the Windows
+  tester's December lists, 208 of 222 take-backs came from this and the
+  space before the new line; 8 or so were the recognizer changing its mind.
 - Measured 2026-10-19, `bd file --stream --realtime` on NICO-TOP, tidy on:
   cleanup 0.3–0.5 s a sentence on its Radeon iGPU, about 2 s on its CPU
   alone with Nemotron running, never behind, so the tidied sentence lands

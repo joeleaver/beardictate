@@ -129,6 +129,22 @@ pub enum Recognizer {
 /// or `None` when the platform can't tell (Wayland).
 pub type FocusProbe = Box<dyn FnMut() -> Option<String> + Send>;
 
+/// What the user's hands did, as far as it matters to where the cursor is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hands {
+    /// They moved the cursor to another place or line: pressed Enter or an
+    /// arrow, say, or clicked.
+    Moved,
+    /// Nothing that moves it.
+    Still,
+    /// The platform can't tell (Linux), or what they did may have moved it or
+    /// not (Tab).
+    Unknown,
+}
+
+/// What the user's hands did since it was last asked.
+pub type HandsProbe = Box<dyn FnMut() -> Hands + Send>;
+
 /// The stages a pipeline runs. Each moves onto its own thread.
 pub struct Parts {
     pub segmenter: Box<dyn Segmenting>,
@@ -140,6 +156,10 @@ pub struct Parts {
     /// another app than the last segment's starts a new passage, so cleanup
     /// never reads one app's text as context for another's.
     pub focus: Option<FocusProbe>,
+    /// Asked at each utterance's first word (outside the pad): after a list
+    /// item or a title, which end without a space, it says whether the next
+    /// words go on the same line. `None` is [`Hands::Unknown`] every time.
+    pub by_hand: Option<HandsProbe>,
 }
 
 /// Settings for a pipeline. All but `context_chars` can be changed while it
@@ -207,14 +227,12 @@ pub struct PipelineConfig {
     /// speaker pauses, and are delivered only when the user sends it
     /// ([`Event::PadSend`]). Off, each segment is cleaned and delivered.
     pub pad: bool,
-    /// List mode: each segment an item on a line of its own, without a
-    /// capital or the recognizer's full stop, and not tidied. "bear, start
-    /// a list" and "bear, end the list" switch it too ([`Event::ListMode`]).
+    /// List mode: items for the editor's bullets, whose first word has no
+    /// capital unless it's a name, without the recognizer's full stop or a
+    /// space at the end, and not tidied. It never starts a line itself. "bear,
+    /// start a list" and "bear, end the list" switch it too
+    /// ([`Event::ListMode`]).
     pub list_mode: bool,
-    /// List mode: an utterance said before the listener's deadline is the
-    /// rest of the item, unless the recognizer ended the one before with
-    /// . ? or ! (`stages/list_join.rs`). On by default.
-    pub list_join: bool,
     /// How long a stopped utterance waits for the speaker to go on before
     /// the listener ends its sentence there, with a streaming recognizer;
     /// after a word a sentence doesn't end on, [`sentence_wait::unfinished`]
@@ -248,7 +266,6 @@ impl Default for PipelineConfig {
             drop_far_voices: false,
             pad: false,
             list_mode: false,
-            list_join: true,
             sentence_wait: sentence_wait::DEFAULT,
             case_mode: CaseMode::Normal,
         }
@@ -304,9 +321,6 @@ pub enum Event {
     },
     /// A spoken "scratch that" dropped this segment before delivery.
     Scratched { id: u64 },
-    /// In list mode, segment `id` goes on the item of `onto`, said before a
-    /// pause ([`PipelineConfig::list_join`]).
-    Rejoined { id: u64, onto: u64 },
     /// The speaker went on mid-sentence after this pause, before the
     /// listener's wait ran out: what [`sentence_wait::suggest`] learns from.
     Paused(sentence_wait::Pause),

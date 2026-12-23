@@ -11,6 +11,9 @@ fn settings_round_trip_and_fill_in_missing_keys() {
     assert!(!partial.style().dialog_paragraphs);
     assert!(partial.commands().break_commands);
     assert_eq!(partial.pause_paragraph(), None);
+    // 0.1.24 to 0.1.32 saved one for pauses in a list.
+    let listed: Settings = toml::from_str("list_join_pauses = false\nsentence_wait_secs = 2.0\n").unwrap();
+    assert_eq!(listed, Settings { sentence_wait_secs: 2.0, ..Settings::default() });
 }
 
 #[test]

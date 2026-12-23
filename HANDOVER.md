@@ -54,6 +54,27 @@ words in the window, menu, tooltip, Bear Pad and notifications.
   shortcut another program holds (General shows the key with a note under it);
   a notification.
 
+**Merged, not released: list mode reworked** (2026-12-23, for Will: "still
+unusable"; DESIGN.md, "List mode never starts a line"). It never starts a
+line, leaves no space at the end, and gives a later sentence in an item its
+capital. Its erasing and retyping came from the live words and the finished
+ones reading the mode and the passage at different moments; that's settled
+once an utterance now, in ordinary dictation too. The setting "Allow short
+pauses within a list item" is gone (its key in a saved file is ignored).
+Titles end without a space.
+
+- **By hand on NICO-TOP before releasing it** (only tests so far, nothing by
+  voice or on Windows), with Nemotron and then Nano, in Word or Google Docs
+  and in Notepad: a bulleted list with Enter pressed after each item (no
+  space before the next, no capital, no period, nothing erased); the same
+  saying "new line"; an item of two sentences with a pause between them; a
+  stop mid-item, then going on; a name first; list mode from the menu and by
+  voice; a title, then Enter, then dictation; a list in the Bear Pad, with
+  Tidy up on.
+- **If a space comes before items after Enter there:** another program is
+  taking the key press first (`bd-platform` `windows/hands.rs`).
+- **After release:** Will's list sessions in telemetry, for `retyped`.
+
 ## Earlier: 0.1.31 (2026-12-16, site v35)
 
 **0.1.31 is published** (2026-12-16, site v35, from main `abc10e7`, PR #34;
@@ -335,12 +356,8 @@ too many "Claude"s in 16 of 40 → 0, invented names found (of 88)
 blank penalty (1.0, from Parakeet) raises the repeats but isn't the cause,
 and stays: without it 200 ordinary clips lose 62 words of 1267.
 
-**Since 0.1.23 (2026-11-26, in 0.1.24, tests only):** pauses
-(`stages/list_join.rs`). In a list, words said after a short pause stay on
-the same item (setting `list_join_pauses`, on, under Writing › Pauses;
-telemetry `rejoined`). Try by voice: a list item with a pause in it.
-Next idea there: fillers ("um") in the listener's UNFINISHED words, so it
-waits.
+**Next idea for pauses:** fillers ("um") in the listener's UNFINISHED words,
+so it waits.
 **The sentence wait is a setting** (in 0.1.24, tests only; Writing ›
 Pauses, `sentence_wait_secs`, 1–3 s, default 1.5), with a wait suggested
 from the user's own pauses once 150 are kept (`sentence_wait.rs`,
@@ -586,8 +603,8 @@ they wondered if it worked, and cleanup quoted lines that weren't dialog.
   stay as said; "numeral …" gives digits (25, 21st, 4:30 p.m., 3.5); a
   Writing setting writes them as a style guide does (`bd-commands`
   `numbers.rs`). List mode ("bear, start a list" / "bear, end the list", or
-  the bear's menu): items on lines of their own, no capital, no
-  recognizer's full stop, not tidied (`stages/list.rs`); never saved. The
+  the bear's menu): items with no capital and no recognizer's full stop,
+  not tidied (`stages/list.rs`; reworked 2026-12-23); never saved. The
   site's help page has a "What you can say" guide, linked from Writing.
   Piper can't say "bear" well enough for Nemotron to hear it, so the list
   commands are proved by a pipeline test, not by audio.

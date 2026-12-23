@@ -20,7 +20,7 @@ use bd_commands::{CommandConfig, is_spoken_mark};
 use bd_core::{AudioSegment, BoxError, Held, LiveAudio, SAMPLE_RATE, StreamingAsr};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 
-use super::list_join::Ending;
+use super::placing::Ending;
 use super::transcribe::Report;
 use super::{Cut, Heard, noise, wake};
 use crate::gain::Raised;

@@ -122,7 +122,7 @@ impl Dropping {
 
 pub(super) fn pad(lines: Vec<&'static str>) -> (Pipeline, Hold) {
     let (cleanup, hold) = model();
-    let parts = Parts { segmenter: Box::new(ChunkSegmenter { seq: 0, offset: 0 }), asr: Recognizer::Segments(Box::new(ScriptAsr(lines))), cleanup: Some(cleanup), focus: None };
+    let parts = Parts { segmenter: Box::new(ChunkSegmenter { seq: 0, offset: 0 }), asr: Recognizer::Segments(Box::new(ScriptAsr(lines))), cleanup: Some(cleanup), focus: None, by_hand: None };
     let config = PipelineConfig { pad: true, ..PipelineConfig::default() };
     (Pipeline::spawn(parts, config).unwrap(), hold)
 }
@@ -131,7 +131,7 @@ pub(super) fn pad(lines: Vec<&'static str>) -> (Pipeline, Hold) {
 pub(super) fn typing(lines: Vec<&'static str>, focus: Option<crate::FocusProbe>) -> (Pipeline, Hold) {
     let (cleanup, hold) = model();
     let lines = lines.into_iter().map(|l| vec![l]).collect();
-    let parts = Parts { segmenter: Box::new(LiveChunks), asr: Recognizer::Live(Box::new(Script { lines, line: 0, fed: 0 })), cleanup: Some(cleanup), focus };
+    let parts = Parts { segmenter: Box::new(LiveChunks), asr: Recognizer::Live(Box::new(Script { lines, line: 0, fed: 0 })), cleanup: Some(cleanup), focus, by_hand: None };
     (Pipeline::spawn(parts, PipelineConfig::default()).unwrap(), hold)
 }
 

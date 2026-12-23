@@ -26,6 +26,11 @@ const SMALL: &[&str] = &[
     "to", "up", "via", "vs", "from", "into", "onto", "over", "with",
 ];
 
+/// Whether `word` is one a title keeps in lower case.
+pub(crate) fn is_small(word: &str) -> bool {
+    SMALL.contains(&word.to_lowercase().as_str())
+}
+
 /// One segment's text in `mode`. `names` (the special words) keep their
 /// spelling. In title case the recognizer's full stop at the end comes off,
 /// as a heading has none; `said_last` keeps a mark the speaker said.

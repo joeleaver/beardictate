@@ -1,5 +1,5 @@
 //! When the finisher moves on: how long a half sentence waits for the rest,
-//! when cleanup is too far behind to wait for, and when a new passage starts.
+//! and when cleanup is too far behind to wait for.
 
 use std::time::{Duration, Instant};
 
@@ -69,22 +69,5 @@ impl Finisher {
         };
         let left = deadline.saturating_duration_since(Instant::now());
         (!left.is_zero()).then_some(left)
-    }
-
-    /// Starts a new passage before this segment if the speaker paused a long
-    /// time since the last one, or is dictating into another app: what's in
-    /// the context then belongs somewhere else.
-    pub(super) fn new_passage_if_moved_on(&mut self) {
-        let now = Instant::now();
-        let paused = self.last_segment_at.replace(now).is_some_and(|t| now - t >= self.passage_gap);
-        let app = self.focus.as_mut().and_then(|probe| probe());
-        let moved = matches!((&self.last_focus, &app), (Some(a), Some(b)) if a != b);
-        if app.is_some() {
-            self.last_focus = app;
-        }
-        if (paused || moved) && self.passage_has_text {
-            tracing::info!(paused, moved, "new passage");
-            self.take_in(Heard::NewPassage);
-        }
     }
 }
