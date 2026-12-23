@@ -5,6 +5,17 @@ Shown once in the app, at the first start of a new version (see
 `- ` lines, newest first; write them for the people using the app, not for
 us. `site/publish.sh add` refuses a version with no section here.
 
+## 0.1.33
+
+- List mode no longer starts new lines by itself. Say “new line” when you want the next item (on Windows, pressing Enter works too), and stop to think in the middle of one.
+- List mode no longer erases an item and types it again, and it leaves no space or period after an item. Special words and common names keep their capitals. On Windows, so does a second sentence you say soon after in the same item.
+- On Linux, beardictate can’t tell when you press Enter in a list, so the next item may start with a space; saying “new line” avoids that. After a long pause in the middle of an item, check the space and punctuation there.
+- Title case leaves no space at the end.
+- The setting “In a list, keep going on the same item after a short pause” is gone: there’s nothing left for it to do.
+- In Settings › Special words, you can copy, cut, paste, select with the mouse and dictate into the boxes.
+- Settings is easier to find your way around: six pages, plainer words, and one name for each thing. Post-processing is now called tidying, both kinds of model are on the Models page, and Tidy up and Dialog are at the top of Writing.
+- “Commas and periods next to a closing quotation mark”, in Settings › Writing, now works with Bear too.
+
 ## 0.1.32
 
 - Words you say just before waking beardictate are no longer typed. Start talking after you press the shortcut.
