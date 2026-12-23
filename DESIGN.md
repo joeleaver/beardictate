@@ -596,8 +596,9 @@ behr); Piper's voices are heard as "There", "Rare", so test with your own.
     rarer than a click on the next bullet. After Tab, and always on Linux,
     nobody can tell: a space goes in, and after a pause long enough to end
     the sentence an item starts, without the mark. So on Linux an item after
-    an Enter by hand has a space before it; "new line" said doesn't. More
-    than a minute after the last words, or after a wake, it's then taken to
+    an Enter by hand has a space before it; "new line" said doesn't. And
+    a second sentence said there after a long pause has no capital, nor the
+    period before it. More than a minute after the last words, or after a wake, it's then taken to
     be elsewhere.
   - Up to 0.1.32 each utterance went on a line of its own, and one said
     after a short pause was joined to the item before (`list_join_pauses`,

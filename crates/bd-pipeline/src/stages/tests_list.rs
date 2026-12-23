@@ -232,6 +232,43 @@ fn a_mode_switched_in_the_middle_of_an_utterance_waits_for_the_next() {
 }
 
 #[test]
+fn a_sentence_typed_once_is_said_in_the_mode_it_began_in() {
+    let (tx, events) = unbounded();
+    let config = PipelineConfig { live_typing: false, ..list() };
+    let f = Finisher::new(None, config.clone(), tx, true, None, None);
+    let mut page = Page { f, events, text: String::new(), taken_back: Vec::new() };
+    page.f.take_in(Heard::Partial { id: 1, text: "Milk and".into(), settled: false });
+    page.f.take_in(Heard::Reconfigure(Box::new(PipelineConfig { list_mode: false, ..config })));
+    page.f.take_in(Heard::Text { id: 1, text: "Milk and bread.".into(), pause: None, ending: Ending::Closed });
+    page.handle_all();
+    assert_eq!(page.text, "milk and bread");
+}
+
+#[test]
+fn the_model_reads_the_item_before_with_its_mark() {
+    struct Reads(Arc<Mutex<Vec<String>>>);
+    impl Cleanup for Reads {
+        fn clean(&mut self, request: &CleanupRequest<'_>) -> Result<String, BoxError> {
+            self.0.lock().unwrap().push(request.context.to_string());
+            Ok(request.raw.to_string())
+        }
+    }
+    let contexts = Arc::new(Mutex::new(Vec::new()));
+    let (tx, events) = unbounded();
+    // Hands unknown: the item isn't given its mark on the page.
+    let f = Finisher::new(Some(Box::new(Reads(contexts.clone()))), PipelineConfig { live_typing: true, ..list() }, tx, true, None, None);
+    let mut page = Page { f, events, text: String::new(), taken_back: Vec::new() };
+    for (id, text) in ["Eggs.", "Bear, end the list.", "That was all."].into_iter().enumerate() {
+        page.f.take_in(Heard::Text { id: id as u64, text: text.into(), pause: None, ending: Ending::Closed });
+        page.handle_all();
+    }
+    page.f.tidy_flush();
+    page.handle_all();
+    assert_eq!(page.text, "eggs That was all. ");
+    assert_eq!(*contexts.lock().unwrap(), ["eggs."]);
+}
+
+#[test]
 fn a_mark_said_takes_the_place_of_the_one_left_off() {
     check(&list(), true, &[Say("Call the vet."), Say("Question mark."), Say("Today.")], "call the vet? Today");
     check(&list(), true, &[Say("Call the vet, question mark.")], "call the vet?");
@@ -289,6 +326,10 @@ fn a_list_in_the_pad_ends_as_it_was_said_whatever_shows_meanwhile() {
         (&["Eggs.", "Bear, end the list.", "New paragraph. That was all.", "Bear, send it."], "eggs\n\nThat was all."),
         (&["Eggs.", "Bear, end the list.", "That was all.", "Bear, send it."], "eggs. That was all."),
         (&["Eggs.", "Scratch that.", "Milk.", "It keeps.", "Bear, send it."], "milk. It keeps"),
+        (&["Bear, end the list.", "We need things.", "Bear, start a list.", "Eggs.", "Scratch that.", "Milk.", "Bear, send it."], "We need things. milk"),
+        // The first item is gone, but not scratched.
+        (&["Eggs.", "Bear, send it.", "Milk.", "Oops.", "Scratch that.", "It keeps.", "Bear, send it."], "milk. It keeps"),
+        (&["Eggs.", "Bear, clear the pad.", "Milk.", "Oops.", "Scratch that.", "It keeps.", "Bear, send it."], "milk. It keeps"),
     ] {
         let (tx, events) = unbounded();
         let mut f = Finisher::new(None, PipelineConfig { pad: true, ..list() }, tx, true, None, None);
@@ -302,7 +343,7 @@ fn a_list_in_the_pad_ends_as_it_was_said_whatever_shows_meanwhile() {
             }
             f.take_in(Heard::Text { id, text: text.to_string(), pause: None, ending: Ending::Closed });
         }
-        let sent = events.try_iter().find_map(|e| if let Event::PadSend { text } = e { Some(text) } else { None });
+        let sent = events.try_iter().filter_map(|e| if let Event::PadSend { text } = e { Some(text) } else { None }).last();
         assert_eq!(sent.as_deref(), Some(want));
     }
 }

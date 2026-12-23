@@ -173,10 +173,11 @@ impl Finisher {
 
     /// "Scratch that": see [`Pad::undo`].
     pub(super) fn pad_undo(&mut self) -> Option<bool> {
-        let quote = self.pad.as_mut()?.pad.undo(self.quote_open);
-        if let Some(first) = self.first_item
-            && !self.pad.as_ref()?.pad.has(first)
-        {
+        let pad = &mut self.pad.as_mut()?.pad;
+        // Not one sent or cleared before.
+        let first = self.first_item.filter(|&id| pad.has(id));
+        let quote = pad.undo(self.quote_open);
+        if let Some(first) = first.filter(|&id| !pad.has(id)) {
             self.item_dropped(first);
         }
         self.pad_emit();
