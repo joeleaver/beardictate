@@ -133,7 +133,9 @@ impl Finisher {
         let Some(mode) = self.pad.as_ref() else { return };
         // As typed into an app: no capital reading on from an open
         // sentence, and the special words' own spaces.
-        let text = self.on_from(&mode.pad.settled(), mode.pad.held(), &text, manner);
+        let said = text;
+        let text = self.on_from(&mode.pad.settled(), mode.pad.held(), &said, manner);
+        let held = held.map(|h| h.led_by(mode.pad.held(), &said, &text));
         let Some(mode) = self.pad.as_mut() else { return };
         if manner.as_said() {
             mode.pad.push_kept(id, text, manner.quote_open, held);

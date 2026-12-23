@@ -120,7 +120,7 @@ mod tests {
     }
 
     fn after(before: &str, marks: &str, closed: bool, hands: Hands, text: &str) -> String {
-        in_list(before, Some(&Held { marks: marks.into(), closed }), text, manner(hands), &["Ysolde".to_string()])
+        in_list(before, Some(&Held { marks: marks.into(), closed, lead: String::new() }), text, manner(hands), &["Ysolde".to_string()])
     }
 
     #[test]

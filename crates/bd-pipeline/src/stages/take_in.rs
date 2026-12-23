@@ -137,7 +137,7 @@ impl Finisher {
             if manner.list {
                 let (item, marks) = list::item(&out.text, &out.actions, cased, &self.vocabulary.spellings());
                 out.text = item;
-                held = Some(Held { marks, closed: ending != Ending::WentOn });
+                held = Some(Held { marks, closed: ending != Ending::WentOn, lead: String::new() });
                 if self.list_starts {
                     self.first_item = Some(id);
                 }

@@ -49,9 +49,7 @@ impl Finisher {
             }
             let before = Pieces { typed: self.typed[j..].to_vec(), held: self.held_in(j) };
             let mut after = before.clone();
-            let start = self.composer.context().len().checked_sub(before.typed.iter().map(|t| t.text.len()).sum());
-            let marks_before = start.and_then(|at| self.composer.held_at(at)).map_or("", |h| h.marks.as_str());
-            if !edit_item(&mut after.typed[0].text, &mut after.held[0], marks_before, from, to) {
+            if !edit_item(&mut after.typed[0].text, &mut after.held[0], from, to) {
                 continue;
             }
             if let Err(why) = self.retype_pieces(&before, &after) {
@@ -71,7 +69,8 @@ impl Finisher {
             .iter()
             .rev()
             .map(|t| {
-                let of = self.composer.held_at(end).cloned();
+                // One edited to nothing ends where the one before it does.
+                let of = self.composer.held_at(end).filter(|_| !t.text.is_empty()).cloned();
                 end = end.saturating_sub(t.text.len());
                 of
             })

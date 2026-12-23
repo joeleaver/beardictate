@@ -41,8 +41,9 @@ impl Finisher {
         let text = if self.blank_line_paragraphs { text } else { single_return_paragraphs(&text) };
         let base = self.composer.context().to_string();
         let (take_back, text) = self.place(&base, &text, manner);
+        let held = held.filter(|_| !text.is_empty()).map(|h| h.led_by(self.composer.held(), &commanded, &text));
         self.composer.put(take_back, &text);
-        if let Some(held) = held.filter(|_| !text.is_empty()) {
+        if let Some(held) = held {
             self.composer.hold(held);
         }
         self.typed_taken_back(self.typed.len(), take_back);

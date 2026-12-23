@@ -260,12 +260,11 @@ impl Pad {
         }
         let before = self.spans.clone();
         for i in (0..self.spans.len()).rev() {
-            let marks_before = self.held_before(i).map_or(String::new(), |h| h.marks.clone());
             let span = &mut self.spans[i];
             // Only a list item has one, and it's a span of its own.
             let mut held = span.segs.last_mut().and_then(|s| s.held.take());
             let item = held.is_some();
-            let edited = edit_item(span.text_mut(), &mut held, &marks_before, from, to);
+            let edited = edit_item(span.text_mut(), &mut held, from, to);
             if let Some(seg) = span.segs.last_mut() {
                 seg.held = held;
             }
@@ -468,18 +467,18 @@ fn last_paragraphs(text: &str, n: usize) -> &str {
 }
 
 /// [`edit_text`] for a piece that may be a list item, which ended as `held`
-/// says, after one left without `marks_before`. With no words left it's no
-/// longer an item, and if it began with those marks they go too: the one
-/// before is last again, without them. A mark that was said stays.
-pub(crate) fn edit_item(text: &mut String, held: &mut Option<Held>, marks_before: &str, from: &str, to: &str) -> bool {
+/// says. With no words left it's no longer an item, and the mark of the one
+/// before that it began with goes too: that one is last again, without it. A
+/// mark that was said stays.
+pub(crate) fn edit_item(text: &mut String, held: &mut Option<Held>, from: &str, to: &str) -> bool {
     if !edit_text(text, from, to) {
         return false;
     }
-    if held.is_some() && !text.contains(char::is_alphanumeric) {
-        *held = None;
-        if text.trim_matches(' ') == marks_before {
-            text.clear();
-        }
+    if !text.contains(char::is_alphanumeric)
+        && let Some(item) = held.take()
+        && let Some(rest) = text.strip_prefix(&item.lead)
+    {
+        *text = rest.trim_matches(' ').to_string();
     }
     true
 }

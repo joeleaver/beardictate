@@ -383,26 +383,62 @@ fn the_first_item_undone_with_the_button_makes_what_is_being_said_the_first() {
     assert_eq!(sent(&mut f, &events), "We need things. milk. It keeps");
 }
 
+/// The page after `said`, each handled as it comes. Not [`check`]: a voice
+/// edit takes words back.
+fn on_the_page(known: bool, said: &[&str]) -> String {
+    let (tx, events) = unbounded();
+    let by_hand: Option<crate::HandsProbe> = known.then(|| Box::new(|| Hands::Still) as _);
+    let f = Finisher::new(None, PipelineConfig { live_typing: true, ..list() }, tx, true, None, by_hand);
+    let mut page = Page { f, events, text: String::new(), taken_back: Vec::new() };
+    for (id, text) in said.iter().enumerate() {
+        say(&mut page.f, id as u64, text);
+        page.handle_all();
+    }
+    page.text
+}
+
+/// What the pad sends after `said`.
+fn in_the_pad(known: bool, said: &[&str]) -> String {
+    let (tx, events) = unbounded();
+    let by_hand: Option<crate::HandsProbe> = known.then(|| Box::new(|| Hands::Still) as _);
+    let mut f = Finisher::new(None, PipelineConfig { pad: true, ..list() }, tx, true, None, by_hand);
+    said.iter().enumerate().for_each(|(id, text)| say(&mut f, id as u64, text));
+    sent(&mut f, &events)
+}
+
+#[test]
+fn deleting_an_item_is_as_if_it_was_never_said() {
+    const ENDS: [&str; 4] = [".", "?", "!", ""];
+    const ORDERS: [[usize; 3]; 6] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    let delete = ["Bear, delete eggs.", "Bear, delete milk.", "Bear, delete bread."];
+    for (n, known) in (0..64).flat_map(|n| [(n, true), (n, false)]) {
+        let items: Vec<String> = ["Eggs", "Milk", "Bread"].iter().zip([n % 4, n / 4 % 4, n / 16]).map(|(w, e)| format!("{w}{}", ENDS[e])).collect();
+        let said = |also: &[&'static str], keep: usize| -> [String; 2] {
+            let mut all = vec!["Is it open?"];
+            all.extend(items[..keep].iter().map(String::as_str));
+            all.extend(also);
+            [on_the_page(known, &all), in_the_pad(known, &all)]
+        };
+        let ends: [&[&'static str]; 3] = [&[], &["They know."], &["Bear, end the list.", "They know."]];
+        for end in ends {
+            let with = |edits: &[&'static str]| said(&[edits, end].concat(), 3);
+            // The last one, the last two, and all three in any order.
+            assert_eq!(with(&[delete[2]]), said(end, 2), "{items:?} {end:?} hands known {known}");
+            assert_eq!(with(&[delete[2], delete[1]]), said(end, 1), "{items:?} {end:?} hands known {known}");
+            assert_eq!(with(&[delete[1], delete[2]]), said(end, 1), "{items:?} {end:?} hands known {known}");
+            for order in ORDERS {
+                assert_eq!(with(&order.map(|i| delete[i])), said(end, 0), "{items:?} {order:?} {end:?} hands known {known}");
+            }
+            // Any one, taken back.
+            for one in delete {
+                assert_eq!(with(&[one, "Bear, undo."]), said(end, 3), "{items:?} {one} {end:?} hands known {known}");
+            }
+        }
+    }
+}
+
 #[test]
 fn an_item_deleted_by_voice_leaves_nothing_behind() {
-    // Not `check`: an edit takes words back.
-    let page = |known: bool, said: &[&str]| {
-        let (tx, events) = unbounded();
-        let by_hand: Option<crate::HandsProbe> = known.then(|| Box::new(|| Hands::Still) as _);
-        let f = Finisher::new(None, PipelineConfig { live_typing: true, ..list() }, tx, true, None, by_hand);
-        let mut page = Page { f, events, text: String::new(), taken_back: Vec::new() };
-        for (id, text) in said.iter().enumerate() {
-            say(&mut page.f, id as u64, text);
-            page.handle_all();
-        }
-        page.text
-    };
-    let pad = |said: &[&str]| {
-        let (tx, events) = unbounded();
-        let mut f = Finisher::new(None, PipelineConfig { pad: true, ..list() }, tx, true, None, Some(Box::new(|| Hands::Still)));
-        said.iter().enumerate().for_each(|(id, text)| say(&mut f, id as u64, text));
-        sent(&mut f, &events)
-    };
     for (said, want) in [
         (&["Eggs.", "Bear, delete eggs.", "Bear, end the list.", "That was all."][..], "That was all."),
         (&["Call the vet.", "Eggs.", "Bear, delete eggs.", "Bear, end the list.", "That was all."], "call the vet. That was all."),
@@ -412,18 +448,26 @@ fn an_item_deleted_by_voice_leaves_nothing_behind() {
         (&["Is it open?", "Eggs.", "Bear, delete eggs.", "They know."], "is it open? They know"),
         (&["Call the vet.", "Question mark. Today.", "Bear, delete today."], "call the vet?"),
         (&["Call the vet.", "Question mark. Today.", "Bear, delete today.", "They know."], "call the vet? They know"),
+        (&["Call the vet.", "Today question mark.", "Bear, delete today."], "call the vet?"),
+        // Said, though it's the one that was left off.
+        (&["Is it open?", "Question mark. Today.", "Bear, delete today."], "is it open?"),
+        // One after the other, from either end.
+        (&["Eggs.", "Milk.", "Bear, delete eggs.", "Bear, delete milk.", "Bread."], "bread"),
+        (&["Is it open?", "Eggs.", "Milk.", "Bear, delete eggs.", "Bear, delete milk.", "They know."], "is it open? They know"),
+        (&["Is it open?", "Eggs.", "Milk.", "Bear, delete milk.", "Bear, delete eggs.", "They know."], "is it open? They know"),
+        (&["Is it open?", "Eggs.", "Milk.", "Bear, delete milk.", "Bear, delete eggs.", "Bear, undo.", "They know."], "is it open? Eggs. They know"),
         // Taken back, it's an item again.
         (&["Eggs.", "Bear, delete eggs.", "Bear, undo.", "It keeps."], "eggs. It keeps"),
         // Part of one, or one before the last.
         (&["Eggs and milk.", "Bear, delete milk.", "It keeps."], "eggs and. It keeps"),
         (&["Eggs.", "Milk.", "Bear, change eggs to bread.", "Scratch that.", "It keeps."], "bread. It keeps"),
     ] {
-        assert_eq!(page(true, said).trim_end(), want, "{said:?}");
+        assert_eq!(on_the_page(true, said).trim_end(), want, "{said:?}");
         if !said.contains(&"Scratch that.") {
-            assert_eq!(pad(said), want, "in the pad: {said:?}");
+            assert_eq!(in_the_pad(true, said), want, "in the pad: {said:?}");
         }
     }
-    assert_eq!(page(false, &["Eggs.", "Bear, delete eggs.", "Bear, end the list.", "That was all."]), "That was all. ");
+    assert_eq!(on_the_page(false, &["Eggs.", "Bear, delete eggs.", "Bear, end the list.", "That was all."]), "That was all. ");
 }
 
 #[test]

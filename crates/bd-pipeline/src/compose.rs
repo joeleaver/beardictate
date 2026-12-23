@@ -43,6 +43,22 @@ pub(crate) struct Held {
     /// The speaker had stopped for long enough that the sentence was ended,
     /// rather than going on to what comes next.
     pub closed: bool,
+    /// The mark at its start that is the item before's, which that was typed
+    /// without ([`Held::led_by`]).
+    pub lead: String,
+}
+
+impl Held {
+    /// For an item said as `said` and typed as `placed` after one which ended
+    /// as `before` says: notes whether it began with that one's mark.
+    pub(crate) fn led_by(mut self, before: Option<&Held>, said: &str, placed: &str) -> Held {
+        self.lead = before
+            .map(|b| b.marks.as_str())
+            .filter(|&marks| placed.starts_with(marks) && !said.trim_start_matches([' ', '\t']).starts_with(MARKS))
+            .unwrap_or_default()
+            .to_string();
+        self
+    }
 }
 
 impl Composer {
@@ -509,7 +525,7 @@ mod tests {
 
     #[test]
     fn how_an_item_ended_is_known_only_right_after_it() {
-        let held = Held { marks: ".".into(), closed: true };
+        let held = Held { marks: ".".into(), closed: true, lead: String::new() };
         let mut c = Composer::new(12);
         c.put(0, "eggs");
         c.hold(held.clone());
