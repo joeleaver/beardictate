@@ -135,7 +135,12 @@ impl Composer {
     /// How the list item just before ended, if the last thing delivered is
     /// one (also once what came after it was erased).
     pub(crate) fn held(&self) -> Option<&Held> {
-        self.held.back().filter(|&&(at, _)| at == self.tail.len()).map(|(_, held)| held)
+        self.held_at(self.tail.len())
+    }
+
+    /// How the list item ending at byte `at` ended, if one does.
+    pub(crate) fn held_at(&self, at: usize) -> Option<&Held> {
+        self.held.iter().rev().find(|&&(end, _)| end == at).map(|(_, held)| held)
     }
 
     /// Appends one cleaned segment and returns exactly what to deliver: how

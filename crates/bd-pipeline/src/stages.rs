@@ -283,6 +283,8 @@ struct Finisher {
     list_mode: bool,
     /// List mode was just switched on: nothing said in it yet.
     list_starts: bool,
+    /// The first thing said in it, until it's scratched.
+    first_item: Option<u64>,
     /// See [`PipelineConfig::case_mode`].
     case_mode: crate::CaseMode,
     /// How the last utterance asked about is typed, and which it was.
@@ -331,6 +333,7 @@ impl Finisher {
             edits: Vec::new(),
             list_mode: config.list_mode,
             list_starts: config.list_mode,
+            first_item: None,
             case_mode: config.case_mode,
             manner: None,
             ends_bare: false,
@@ -459,6 +462,7 @@ impl Finisher {
                 Item::Segment(_) => {
                     let Some(Item::Segment(p)) = self.queue.remove(i) else { unreachable!() };
                     self.untype(p.id);
+                    self.item_dropped(p.id);
                     self.emit(Event::Scratched { id: p.id });
                     return Some(p.quote_before);
                 }
@@ -467,6 +471,7 @@ impl Finisher {
         if let Some(flight) = self.in_flight.as_mut().filter(|f| !f.cancelled) {
             flight.cancelled = true;
             let (id, quote_before) = (flight.id, flight.quote_before);
+            self.item_dropped(id);
             self.emit(Event::Scratched { id });
             return Some(quote_before);
         }
@@ -482,6 +487,7 @@ impl Finisher {
     /// Scratches `last`, just taken off [`Finisher::typed`]. Closing marks it
     /// carried are the piece before's, so they stay, or are typed again.
     fn erase_typed(&mut self, last: Typed) {
+        self.item_dropped(last.id);
         self.composer.retract(&last.text);
         let Some(at) = last.closing_at() else {
             return self.emit(Event::Erase { id: last.id, text: last.text, scratch: true });

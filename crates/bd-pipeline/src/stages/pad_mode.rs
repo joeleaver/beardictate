@@ -148,11 +148,8 @@ impl Finisher {
     /// Its commands are carried out when it ends.
     pub(super) fn pad_live(&mut self, text: &str, manner: Manner) {
         let mut shown = bd_vocab::breaks_as_text(&self.own_words(text));
-        let Some(mode) = self.pad.as_mut() else { return };
-        if !manner.list && goes_on(&shown) {
-            mode.pad.end_item();
-        }
         let Some(mode) = self.pad.as_ref() else { return };
+        let ends_item = if !manner.list && goes_on(&shown) { mode.pad.marks_left_off().to_string() } else { String::new() };
         if manner.as_said() && shown.chars().any(char::is_alphanumeric) {
             let cased = manner.case != crate::CaseMode::Normal;
             if cased {
@@ -163,6 +160,11 @@ impl Finisher {
             }
             shown = self.on_from(&mode.pad.settled(), mode.pad.held(), &shown, manner);
         }
+        if !ends_item.is_empty() {
+            // Only shown: these may turn out to be a command, or nothing,
+            // and the item ends as it did.
+            shown = format!("{ends_item} {}", shown.trim_start());
+        }
         let Some(mode) = self.pad.as_mut() else { return };
         mode.pad.set_live(&shown);
         mode.last_heard = Instant::now();
@@ -172,6 +174,11 @@ impl Finisher {
     /// "Scratch that": see [`Pad::undo`].
     pub(super) fn pad_undo(&mut self) -> Option<bool> {
         let quote = self.pad.as_mut()?.pad.undo(self.quote_open);
+        if let Some(first) = self.first_item
+            && !self.pad.as_ref()?.pad.has(first)
+        {
+            self.item_dropped(first);
+        }
         self.pad_emit();
         quote
     }

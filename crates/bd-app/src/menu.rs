@@ -119,6 +119,8 @@ pub fn entries(shared: &Shared) -> Vec<Entry> {
 
 /// Does what an entry says. On the UI thread.
 pub fn perform(shared: &Shared, act: Act) {
+    // Every one is picked from a menu, the bear's or the tray's.
+    bd_platform::clicked_ours();
     match act {
         Act::Toggle => engine_send(engine::Command::Toggle),
         Act::Microphone { on } => change(shared, |st| st.microphone_on = on),

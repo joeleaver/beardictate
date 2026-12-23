@@ -128,6 +128,9 @@ fn typed(config: &PipelineConfig, known: bool, way: Way, late: bool, steps: &[Do
         }
     }
     page.handle_all();
+    // The model's answers: they change nothing here.
+    page.f.tidy_flush();
+    page.handle_all();
     assert!(page.taken_back.is_empty(), "taken back in {way:?}, late {late}: {:?} from {:?}", page.taken_back, page.text);
     page.text
 }
@@ -252,6 +255,10 @@ fn a_list_started_and_ended_by_voice_is_only_what_was_said_between() {
     check(&config, true, &steps, "We need things. eggs. That was all of it. ");
     let steps = [Say("Bear, start a list."), Say("Eggs."), Say("Bear, end the list."), Enter, Say("That was all of it.")];
     check(&config, true, &steps, "eggs\nThat was all of it. ");
+    check(&config, false, &steps, "eggs\n That was all of it. ");
+    // The item had no mark to give back.
+    let steps = [Say("Bear, start a list."), SayOn("Eggs"), SayOn("Bear, end the list."), Say("That was all of it.")];
+    check(&config, true, &steps, "eggs That was all of it. ");
     let steps = [Say("Bear, start a list."), Say("Eggs."), Say("Bear, end the list."), Say("New paragraph. That was all.")];
     check(&config, true, &steps, "eggs\n\nThat was all. ");
 }
@@ -260,6 +267,44 @@ fn a_list_started_and_ended_by_voice_is_only_what_was_said_between() {
 fn scratch_that_takes_an_item_and_leaves_the_one_before_as_it_was() {
     check(&list(), true, &[Say("Call Sarah."), Say("The milk is off."), Say("Scratch that."), Say("She knows.")], "call Sarah. She knows");
     check(&list(), true, &[Say("Eggs."), Say("Milk."), Say("Scratch that."), Enter, Say("Bread.")], "eggs\nbread");
+}
+
+#[test]
+fn the_first_item_scratched_makes_the_next_the_first() {
+    let config = PipelineConfig { list_mode: false, ..list() };
+    let steps = [Say("We need things."), Say("Bear, start a list."), Say("Eggs."), Say("Scratch that."), Say("Milk."), Say("It keeps.")];
+    check(&config, true, &steps, "We need things. milk. It keeps");
+    let steps = [Say("We need things."), Say("Bear, start a list."), Say("Eggs."), Say("Scratch that. Milk.")];
+    check(&config, true, &steps, "We need things. milk");
+    let steps = [Say("We need things."), Say("Bear, start a list."), Say("Eggs."), Say("Bear, undo."), Say("Milk.")];
+    for way in [Way::Words, Way::AtPause, Way::Finished] {
+        assert_eq!(typed(&config, true, way, false, &steps), "We need things. milk", "{way:?}");
+    }
+}
+
+#[test]
+fn a_list_in_the_pad_ends_as_it_was_said_whatever_shows_meanwhile() {
+    for (said, want) in [
+        (&["Eggs.", "Bear, end the list.", "Bear, send it."][..], "eggs"),
+        (&["Eggs.", "Bear, end the list.", "New paragraph. That was all.", "Bear, send it."], "eggs\n\nThat was all."),
+        (&["Eggs.", "Bear, end the list.", "That was all.", "Bear, send it."], "eggs. That was all."),
+        (&["Eggs.", "Scratch that.", "Milk.", "It keeps.", "Bear, send it."], "milk. It keeps"),
+    ] {
+        let (tx, events) = unbounded();
+        let mut f = Finisher::new(None, PipelineConfig { pad: true, ..list() }, tx, true, None, None);
+        // Closed: a step carries out what's waiting and returns.
+        let closed = unbounded().1;
+        for (id, text) in said.iter().enumerate() {
+            let (id, words) = (id as u64, text.split(' ').collect::<Vec<_>>());
+            for n in 1..=words.len() {
+                f.take_in(Heard::Partial { id, text: words[..n].join(" "), settled: false });
+                f.pad_step(&closed);
+            }
+            f.take_in(Heard::Text { id, text: text.to_string(), pause: None, ending: Ending::Closed });
+        }
+        let sent = events.try_iter().find_map(|e| if let Event::PadSend { text } = e { Some(text) } else { None });
+        assert_eq!(sent.as_deref(), Some(want));
+    }
 }
 
 #[test]

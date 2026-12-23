@@ -65,10 +65,12 @@ impl PadHost {
                                 _ => continue,
                             },
                         };
+                        bd_platform::clicked_ours();
                         let _ = commands.send(command);
                     }
                 })
                 .ok()?;
+            bd_platform::our_window(child.id());
             tracing::info!("Bear Pad window started");
             self.child = Some((child, stdin));
         }

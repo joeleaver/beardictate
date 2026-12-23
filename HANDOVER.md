@@ -63,14 +63,18 @@ once an utterance now, in ordinary dictation too. The setting "Allow short
 pauses within a list item" is gone (its key in a saved file is ignored).
 Titles end without a space.
 
-- **By hand on NICO-TOP before releasing it** (only tests so far, nothing by
-  voice or on Windows), with Nemotron and then Nano, in Word or Google Docs
+- **By hand on NICO-TOP before releasing it** (nothing tried there, or by a
+  person's voice), with Nemotron and then Nano, in Word or Google Docs
   and in Notepad: a bulleted list with Enter pressed after each item (no
   space before the next, no capital, no period, nothing erased); the same
   saying "new line"; an item of two sentences with a pause between them; a
   stop mid-item, then going on; a name first; list mode from the menu and by
   voice; a title, then Enter, then dictation; a list in the Bear Pad, with
-  Tidy up on.
+  Tidy up on; between two items, a click on the next bullet (no space), and
+  a click on the bear or a pick from its menu (a space, nothing run
+  together).
+- **Tried on Linux** in the real app (X11, a recorded computer voice, a
+  terminal showing every key): items, "new line", Enter by hand, a title.
 - **If a space comes before items after Enter there:** another program is
   taking the key press first (`bd-platform` `windows/hands.rs`).
 - **After release:** Will's list sessions in telemetry, for `retyped`.

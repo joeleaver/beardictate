@@ -79,8 +79,7 @@ impl Finisher {
         let mut n = if settled { words.len() } else { words.len().saturating_sub(1) };
         // A sentence starting "bear, …" may be voice wake's, or an edit
         // ("bear, change Smith to Smythe"): it waits for the utterance's end.
-        if let Some(i) = name_at_sentence_start(&words[..n])
-        {
+        if let Some(i) = name_at_sentence_start(&words[..n]) {
             n = i;
         }
         n -= command_tail(&words[..n], &self.pass.config);

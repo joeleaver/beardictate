@@ -590,7 +590,8 @@ behr); Piper's voices are heard as "There", "Rare", so test with your own.
   - **Whether it's the same line**: on Windows, Enter, an arrow, Home, End,
     Page Up/Down or a click since the last utterance says it isn't
     (`bd-platform` `hands.rs`, from `GetAsyncKeyState`; no keyboard hook,
-    and Enters we type don't count, nor clicks on the bear). A click on a
+    and Enters we type don't count, nor clicks on the bear and its menus: after those
+    nobody can tell). A click on a
     toolbar in the middle of an item counts too, and costs a missing space:
     rarer than a click on the next bullet. After Tab, and always on Linux,
     nobody can tell: a space goes in, and after a pause long enough to end

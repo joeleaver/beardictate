@@ -182,6 +182,11 @@ impl Pad {
         self.spans[..i].last().and_then(|s| s.segs.last()).and_then(|s| s.held.as_ref())
     }
 
+    /// The mark the list item at the end, if there is one, was left without.
+    pub fn marks_left_off(&self) -> &str {
+        self.held().map_or("", |h| h.marks.as_str())
+    }
+
     /// What's pushed next isn't in the list: the item at the end, if there
     /// is one, gets the mark it was left without.
     pub fn end_item(&mut self) {
@@ -230,6 +235,11 @@ impl Pad {
                 Some(quote)
             }
         }
+    }
+
+    /// Whether the segment `id` is in the pad.
+    pub fn has(&self, id: u64) -> bool {
+        self.spans.iter().any(|s| s.segs.iter().any(|g| g.id == id))
     }
 
     /// Empties the pad, which "scratch that" can undo. False if it was empty.

@@ -32,13 +32,16 @@ impl Finisher {
             Heard::Reconfigure(config) => return self.reconfigure(*config),
             Heard::Partial { id, text, settled } => {
                 self.speaking = (!text.is_empty()).then_some(id);
-                // Typed a sentence at a time, it only says someone's speaking.
                 // Asleep, nothing of it is shown: told now, in order with
                 // the switches, as its finished text will be, not when it's
                 // typed (a wake or sleep taken in since doesn't change it).
-                if self.gate.awake() && !self.testing && (self.types_live() || self.pad.is_some()) {
+                if self.gate.awake() && !self.testing {
                     // Not speech after all: nothing to settle it for.
                     let manner = if text.is_empty() { self.manner_now(Hands::Still) } else { self.manner(id) };
+                    // Typed a sentence at a time, that's all it says.
+                    if !self.types_live() && self.pad.is_none() {
+                        return;
+                    }
                     self.queue.push_back(Item::Partial(id, text, settled, manner));
                 }
                 return;
@@ -116,6 +119,7 @@ impl Finisher {
             if let Some(quote) = restored {
                 self.quote_open = quote;
                 manner.quote_open = quote;
+                manner.first = self.list_starts;
                 out = self.pass.apply(&text, quote);
                 // What's last on the page now may be either.
                 self.ends_bare = true;
@@ -134,6 +138,9 @@ impl Finisher {
                 let (item, marks) = list::item(&out.text, &out.actions, cased, &self.vocabulary.spellings());
                 out.text = item;
                 held = Some(Held { marks, closed: ending != Ending::WentOn });
+                if self.list_starts {
+                    self.first_item = Some(id);
+                }
                 self.list_starts = false;
             }
         }

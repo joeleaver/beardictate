@@ -6,38 +6,45 @@
 //! that way costs a space at the start of a line, no more.
 //!
 //! Where a click was can't be asked afterwards. The pointer is likely still
-//! there, so one over our own window says it was the bear or its menu.
+//! there, so one over our own windows says it was the bear or its menu; so
+//! does something picked from that menu ([`crate::clicked_ours`]).
 
 use std::sync::{Mutex, PoisonError};
 
 use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowThreadProcessId, WindowFromPoint};
+use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetSystemMetrics, GetWindowThreadProcessId, SM_SWAPBUTTON, WindowFromPoint};
 
-use crate::hands::{Hands, both, read, watched};
+use crate::hands::{Hands, VK_LBUTTON, both, on_ours, read, watched};
 use crate::win_keys::KeyEvent;
+
+const VK_RBUTTON: u16 = 0x02;
 
 /// What was read before our own keys were sent, for the next that asks.
 static BEFORE: Mutex<Hands> = Mutex::new(Hands::Still);
 
 fn read_now() -> Hands {
     // SAFETY: plain call. High bit: down now; low bit: pressed since.
-    read(|vk| unsafe { GetAsyncKeyState(i32::from(vk)) } as u16 & 0x8001 != 0, pointer_on_ours)
+    let pressed = |vk| unsafe { GetAsyncKeyState(i32::from(vk)) } as u16 & 0x8001 != 0;
+    // It tells of the button that's physically on the left.
+    // SAFETY: plain call.
+    let main_button = if unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0 { VK_RBUTTON } else { VK_LBUTTON };
+    read(|vk| pressed(if vk == VK_LBUTTON { main_button } else { vk }), on_ours(under_pointer()))
 }
 
-/// Whether the mouse pointer is over a window of this program.
-fn pointer_on_ours() -> bool {
+/// The process whose window the mouse pointer is over, or 0.
+fn under_pointer() -> u32 {
     let mut at = POINT { x: 0, y: 0 };
     let mut pid = 0;
     // SAFETY: `at` and `pid` are valid out-pointers; a null or stale window
     // leaves `pid` 0.
     unsafe {
         if GetCursorPos(&mut at) == 0 {
-            return false;
+            return 0;
         }
         GetWindowThreadProcessId(WindowFromPoint(at), &mut pid);
     }
-    pid == std::process::id()
+    pid
 }
 
 /// See [`crate::HandsProbe::since`].

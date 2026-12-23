@@ -44,7 +44,7 @@ pub use config::{
 };
 pub use driver::Erased;
 pub use error::PlatformError;
-pub use hands::{Hands, HandsProbe};
+pub use hands::{Hands, HandsProbe, clicked_ours, our_window};
 /// Value of `KEYBDINPUT::dwExtraInfo` on every event we inject, so a
 /// low-level keyboard hook can tell our keystrokes from the user's.
 #[cfg(windows)]

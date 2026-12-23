@@ -35,6 +35,15 @@ impl Finisher {
         changed
     }
 
+    /// The utterance `id` was scratched: if it was the first thing said in
+    /// the list, the next is.
+    pub(super) fn item_dropped(&mut self, id: u64) {
+        if self.first_item == Some(id) {
+            self.first_item = None;
+            self.list_starts = self.list_mode;
+        }
+    }
+
     /// A case mode, by voice ("bear, all caps") or reconfigured.
     pub(super) fn set_case(&mut self, mode: crate::CaseMode) {
         if self.case_mode != mode {
