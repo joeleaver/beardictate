@@ -1,10 +1,84 @@
 # beardictate — handover
 
-Last updated: 2026-12-17 (0.1.32 published for Windows and Linux, site v36). Read this, then
+Last updated: 2026-12-23 (0.1.33 published for Windows and Linux, site v37). Read this, then
 [DESIGN.md](DESIGN.md), which is canonical for *what* we're building. This
 file is *where things stand*.
 
-## Start here (2026-12-17: 0.1.32 published for Windows and Linux, site v36)
+## Start here (2026-12-23: 0.1.33 published for Windows and Linux, site v37)
+
+**0.1.33 is published** (2026-12-23, site v37, from main `bc70109`, PR #40;
+built from `02da397`, the same tree; 0.1.32 pruned on both). It holds the
+Special words fields, the Settings rework and list mode, each below. Joe's
+call: Will tests it, with no hand check first.
+
+- **Smoke test** on NICO-TOP from the installed build: Nemotron and Nano, both
+  with Bear, special word lists and names in capitals all gave the right text;
+  Nano + Bear types the same as 0.1.32; uninstalled cleanly.
+- **Started on its real desktop** (12 s, NVIDIA, then AMD only): stays up, no
+  errors. Started over SSH (session 0, no screen), it logs `the GPU device was
+  lost (Destroyed); replacing it` several times a second without end; 0.1.32
+  logs nothing there. Not seen on a real desktop. rinch puts no limit on
+  repeated losses (`device_loss.rs`), so look for that line in testers' logs.
+- **Not tried on Windows by hand:** everything in the lists below. Linux was
+  built with `scripts/package-linux.sh` and not run as the app from the
+  package.
+
+**In 0.1.33: the Special words fields** (2026-12-22). They copy,
+cut, paste, select with the mouse and take dictation: rinch's `clipboard`
+feature was off, and the pinned rinch had no mouse selection in text fields
+and dropped text Windows types with `SendInput`, so rinch moved forward about
+3,900 commits. Leaving an edited field no longer rebuilds its row, which took
+the keyboard from the field just clicked (`window/words_tests.rs`).
+
+- **Still to check by hand:** on Windows, dictate, copy, paste and select in
+  every Special words field, and look over every Settings page, the bear, its
+  menu and the Bear Pad. Nothing on the new rinch was tried on Windows.
+- **Known:** on X11, beardictate's own paste (only when a text can't be typed)
+  types "v" into its own fields: the Ctrl of the chord is lost there.
+
+**In 0.1.33: Settings reworded and regrouped** (2026-12-22). Six
+pages (DESIGN.md, "Settings window"); one Models page in place of two; the same
+words in the window, menu, tooltip, Bear Pad and notifications.
+
+- **"Commas and periods next to a closing quotation mark" now works with
+  Bear,** by a rule after the model (DESIGN.md). Still to do: dictate a
+  few quotations with the real Bear model, on both choices: it's only been
+  tested with made-up model answers.
+- **The site** went out with it: its help and download
+  pages name the new pages and labels, and Settings opens `help.html#commands`,
+  `help.html#word-breaks` and `download.html#alpha`. The home page still says
+  "post-processing": left as it is on purpose.
+- **Still to check on Windows:** look over every page, scrolled to its end, and the first-run
+  card; the tray's tooltip and menu (Dialog grayed out without Tidy up); a
+  shortcut another program holds (General shows the key with a note under it);
+  a notification.
+
+**In 0.1.33: list mode reworked** (2026-12-23, for Will: "still
+unusable"; DESIGN.md, "List mode never starts a line"). It never starts a
+line, leaves no space at the end, and gives a later sentence in an item its
+capital. Its erasing and retyping came from the live words and the finished
+ones reading the mode and the passage at different moments; that's settled
+once an utterance now, in ordinary dictation too. The setting "Allow short
+pauses within a list item" is gone (its key in a saved file is ignored).
+Titles end without a space.
+
+- **Still to check by hand on Windows** (nothing tried there, or by a
+  person's voice), with Nemotron and then Nano, in Word or Google Docs
+  and in Notepad: a bulleted list with Enter pressed after each item (no
+  space before the next, no capital, no period, nothing erased); the same
+  saying "new line"; an item of two sentences with a pause between them; a
+  stop mid-item, then going on; a name first; list mode from the menu and by
+  voice; a title, then Enter, then dictation; a list in the Bear Pad, with
+  Tidy up on; between two items, a click on the next bullet (no space), and
+  a click on the bear or a pick from its menu (a space, nothing run
+  together).
+- **Tried on Linux** in the real app (X11, a recorded computer voice, a
+  terminal showing every key): items, "new line", Enter by hand, a title.
+- **If a space comes before items after Enter there:** another program is
+  taking the key press first (`bd-platform` `windows/hands.rs`).
+- **After release:** Will's list sessions in telemetry, for `retyped`.
+
+## Earlier: 0.1.32 (2026-12-17, site v36)
 
 **0.1.32 is published** (2026-12-17, site v36, from main `65152c0`, PR #35;
 0.1.31 pruned on both). Waking by the hotkey or the app now cuts the
@@ -23,61 +97,6 @@ while the last sentence is still being finished (docs/telemetry.md).
   more audio than the time since waking, and no first words lost often.
 - **Known, small:** audio captured in the tens of ms before the press can be
   taken in after it (`engine.rs`'s `select!` has no order between the two).
-
-**Merged, not released: the Special words fields** (2026-12-22). They copy,
-cut, paste, select with the mouse and take dictation: rinch's `clipboard`
-feature was off, and the pinned rinch had no mouse selection in text fields
-and dropped text Windows types with `SendInput`, so rinch moved forward about
-3,900 commits. Leaving an edited field no longer rebuilds its row, which took
-the keyboard from the field just clicked (`window/words_tests.rs`).
-
-- **Before releasing it:** on NICO-TOP, dictate, copy, paste and select in
-  every Special words field, and look over every Settings page, the bear, its
-  menu and the Bear Pad. Nothing on the new rinch was tried on Windows.
-- **Known:** on X11, beardictate's own paste (only when a text can't be typed)
-  types "v" into its own fields: the Ctrl of the chord is lost there.
-
-**Merged, not released: Settings reworded and regrouped** (2026-12-22). Six
-pages (DESIGN.md, "Settings window"); one Models page in place of two; the same
-words in the window, menu, tooltip, Bear Pad and notifications.
-
-- **"Commas and periods next to a closing quotation mark" now works with
-  Bear,** by a rule after the model (DESIGN.md). Before releasing it, dictate a
-  few quotations with the real Bear model, on both choices: it's only been
-  tested with made-up model answers.
-- **With the next release:** publish the site too. Its help and download
-  pages name the new pages and labels, and Settings opens `help.html#commands`,
-  `help.html#word-breaks` and `download.html#alpha`. The home page still says
-  "post-processing": left as it is on purpose.
-- **On NICO-TOP:** look over every page, scrolled to its end, and the first-run
-  card; the tray's tooltip and menu (Dialog grayed out without Tidy up); a
-  shortcut another program holds (General shows the key with a note under it);
-  a notification.
-
-**Merged, not released: list mode reworked** (2026-12-23, for Will: "still
-unusable"; DESIGN.md, "List mode never starts a line"). It never starts a
-line, leaves no space at the end, and gives a later sentence in an item its
-capital. Its erasing and retyping came from the live words and the finished
-ones reading the mode and the passage at different moments; that's settled
-once an utterance now, in ordinary dictation too. The setting "Allow short
-pauses within a list item" is gone (its key in a saved file is ignored).
-Titles end without a space.
-
-- **By hand on NICO-TOP before releasing it** (nothing tried there, or by a
-  person's voice), with Nemotron and then Nano, in Word or Google Docs
-  and in Notepad: a bulleted list with Enter pressed after each item (no
-  space before the next, no capital, no period, nothing erased); the same
-  saying "new line"; an item of two sentences with a pause between them; a
-  stop mid-item, then going on; a name first; list mode from the menu and by
-  voice; a title, then Enter, then dictation; a list in the Bear Pad, with
-  Tidy up on; between two items, a click on the next bullet (no space), and
-  a click on the bear or a pick from its menu (a space, nothing run
-  together).
-- **Tried on Linux** in the real app (X11, a recorded computer voice, a
-  terminal showing every key): items, "new line", Enter by hand, a title.
-- **If a space comes before items after Enter there:** another program is
-  taking the key press first (`bd-platform` `windows/hands.rs`).
-- **After release:** Will's list sessions in telemetry, for `retyped`.
 
 ## Earlier: 0.1.31 (2026-12-16, site v35)
 
