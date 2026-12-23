@@ -38,7 +38,7 @@ fn rig(lines: Vec<(&'static str, bool)>) -> Pipeline {
         segmenter: Box::new(LiveChunks),
         asr: Recognizer::Live(Box::new(Doubting { lines, line: 0 })),
         cleanup: None,
-        focus: None,
+        focus: None, by_hand: None,
     };
     Pipeline::spawn(parts, PipelineConfig::default()).unwrap()
 }

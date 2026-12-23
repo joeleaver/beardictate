@@ -76,3 +76,34 @@ fn the_pad_keeps_a_special_words_own_spaces() {
         assert_eq!(sent(&events), Some("  Ysolde came. Then  Ysolde left."), "cleanup {cleanup}");
     }
 }
+
+#[test]
+fn a_list_in_the_pad_stays_as_it_was_said() {
+    let script = vec!["Um, we need things.", "Bear, start a list.", "Um, we need eggs.", "New line. Milk.", "It keeps.", "Bear, end the list.", "Um, we went.", "Bear, send it."];
+    for cleanup in [false, true] {
+        let r = pad_rig(script.clone(), cleanup);
+        for i in 0..script.len() {
+            say(&r.pipeline, i);
+        }
+        let contexts = r.contexts.clone();
+        let events: Vec<Event> = r.pipeline.finish().try_iter().collect();
+        let (first, last) = if cleanup { ("We need things.", "We went.") } else { ("Um, we need things.", "Um, we went.") };
+        // The model would have put "We need eggs." for the item.
+        assert_eq!(sent(&events), Some(format!("{first} um, we need eggs\nmilk. It keeps. {last}").as_str()), "cleanup {cleanup}");
+        assert_eq!(contexts.lock().unwrap().len(), if cleanup { 2 } else { 0 }, "only what's outside the list is cleaned");
+    }
+}
+
+#[test]
+fn a_list_item_waits_for_no_model_in_the_pad_and_scratches_whole() {
+    let r = pad_rig(vec!["Bear, start a list.", "Eggs.", "Milk.", "Scratch that.", "New line. Bread.", "Bear, send it."], true);
+    let rx = r.pipeline.events().clone();
+    say(&r.pipeline, 0);
+    say(&r.pipeline, 1);
+    until(&rx, |e| matches!(e, Event::Pad(v) if v.text() == "eggs " && v.parts.iter().all(|p| p.clean)));
+    for i in 2..6 {
+        say(&r.pipeline, i);
+    }
+    let events: Vec<Event> = r.pipeline.finish().try_iter().collect();
+    assert_eq!(sent(&events), Some("eggs\nbread"));
+}

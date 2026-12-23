@@ -178,13 +178,14 @@ impl Finisher {
             let mut raw = first[0].own_text();
             raw.extend(rest.iter().map(|t| t.text.as_str()));
             raw.push_str(later.iter().find(|t| !t.text.is_empty()).map_or("", Typed::carried));
-            let raw = raw.trim_end_matches([' ', '\t']).to_string();
+            let raw = raw.trim_matches([' ', '\t']).to_string();
             if !raw.chars().any(char::is_alphanumeric) {
                 continue;
             }
             let end = self.composer.context().len() - finished.len();
             let context = self.composer.recent_before(end, self.context_window, self.cleanup_context_chars).trim_end_matches(' ');
-            let context = format!("{context}{}", first[0].carried());
+            let marks = self.composer.held_at(end).map_or("", |h| h.marks.as_str());
+            let context = format!("{context}{marks}{}", first[0].carried());
             let job = (context.clone(), raw.clone(), self.style.clone(), self.vocabulary.spellings());
             let tidy = self.tidy.as_mut().expect("checked above");
             if tidy.cleaner.send(job) {
@@ -221,8 +222,10 @@ impl Finisher {
         let cleaned = if self.blank_line_paragraphs { cleaned.to_string() } else { single_return_paragraphs(cleaned) };
         // What it was said after, with its own closing marks back.
         let mut base = format!("{before}{}", first.carried());
-        // Only pieces said in sentence case are tidied.
-        let cleaned = self.join_on(&base, &cleaned, false);
+        // After a list item it's a new sentence, whatever the item ends with
+        // (as [`Finisher::on_from`] typed it).
+        let after_item = self.composer.held_at(before.len()).is_some();
+        let cleaned = if after_item { self.vocabulary.space(&cleaned) } else { self.join_on(&base, &cleaned) };
         if cleaned.starts_with([',', '.'])
             && let Some(1..) = first.closing_at()
             && !before.ends_with('.')

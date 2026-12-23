@@ -153,7 +153,10 @@ fn main() {
         .with_tooltip("Starting…")
         .with_icon(tray_image(&starting, shared.settings.get().tray_theme))
         .with_menu(ui::tray_menu(&shared))
-        .on_activate(|| engine_send(engine::Command::Toggle))
+        .on_activate(|| {
+            bd_platform::clicked_ours();
+            engine_send(engine::Command::Toggle);
+        })
         .build();
     // Without a tray (GNOME without an AppIndicator extension, a bare
     // compositor) the status window stands in for it.

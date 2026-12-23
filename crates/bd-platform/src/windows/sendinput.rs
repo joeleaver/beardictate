@@ -10,7 +10,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 
-use super::process;
+use super::{hands, process};
 use crate::config::Settings;
 use crate::driver::Typed;
 use crate::text::Token;
@@ -52,14 +52,16 @@ pub(crate) fn send(events: &[KeyEvent]) -> usize {
         return 0;
     }
     let inputs: Vec<INPUT> = events.iter().map(to_input).collect();
-    // SAFETY: `inputs` is a valid array of `len` INPUT structs.
-    let sent = unsafe {
-        SendInput(
-            inputs.len() as u32,
-            inputs.as_ptr(),
-            std::mem::size_of::<INPUT>() as i32,
-        )
-    } as usize;
+    let sent = hands::sending(events, || {
+        // SAFETY: `inputs` is a valid array of `len` INPUT structs.
+        unsafe {
+            SendInput(
+                inputs.len() as u32,
+                inputs.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            )
+        }
+    }) as usize;
     if sent < inputs.len() {
         // SAFETY: plain call.
         let code = unsafe { GetLastError() };

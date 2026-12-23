@@ -9,7 +9,7 @@ use bd_core::{AudioSegment, BoxError, Cleanup, Style};
 use bd_vocab::Vocabulary;
 use crossbeam_channel::{Receiver, Sender, unbounded};
 
-use crate::compose::{Composer, join_placed};
+use crate::compose::{Composer, Held, join_placed};
 use crate::end_mark::MARKS;
 use crate::gain::{InputGain, Raised};
 mod cleaner;
@@ -19,8 +19,8 @@ mod gate;
 mod join_on;
 mod listen;
 mod list;
-mod list_join;
 mod live_type;
+mod manner;
 mod notes;
 mod segment;
 mod transcribe;
@@ -28,13 +28,16 @@ mod noise;
 mod pace;
 mod pad_mode;
 mod pad_voice;
+mod placing;
 mod rewrite;
 mod take_in;
 mod tidy;
 mod wake;
+#[cfg(test)]
+mod tests_list;
 
 use gate::Gate;
-use crate::{Awake, Event, FocusProbe, Input, PadAction, Parts, PipelineConfig, Recognizer};
+use crate::{Awake, Event, FocusProbe, HandsProbe, Input, PadAction, Parts, PipelineConfig, Recognizer};
 use pace::Waited;
 use pad_mode::PadMode;
 
@@ -57,7 +60,7 @@ enum Cut {
 enum Heard {
     /// A transcript, with the silence before it in this session (`None` for
     /// a session's first segment), and how its sentence was left.
-    Text { id: u64, text: String, pause: Option<Duration>, ending: list_join::Ending },
+    Text { id: u64, text: String, pause: Option<Duration>, ending: placing::Ending },
     /// A streaming recognizer's text so far for utterance `id`; empty when
     /// it turned out not to be speech. `settled` when the utterance has
     /// ended: no word of it changes now but the last one's punctuation.
@@ -82,14 +85,14 @@ pub(crate) fn spawn(
 ) -> Result<(), BoxError> {
     let (cut_tx, cut_rx) = unbounded();
     let (heard_tx, heard_rx) = unbounded();
-    let Parts { segmenter, asr, cleanup, focus } = parts;
+    let Parts { segmenter, asr, cleanup, focus, by_hand } = parts;
     let live = matches!(asr, Recognizer::Live(_));
     let asr_events = events.clone();
     let gain = InputGain::new(&config.microphone, config.input_gain, config.auto_gain);
     let voice = crate::voice::VoiceLevel::new(config.drop_far_voices);
     let listening = config.clone();
     let voice_wake = config.voice_wake;
-    let finisher = Finisher::new(cleanup, config, events, live, focus);
+    let finisher = Finisher::new(cleanup, config, events, live, focus, by_hand);
     threads.push(start("bd-segment", move || segment::segment(segmenter, input, cut_tx, gain, live, voice_wake))?);
     threads.push(start("bd-asr", move || match asr {
         Recognizer::Segments(asr) => transcribe::transcribe(asr, cut_rx, heard_tx, asr_events, voice, listening.voice_wake),
@@ -119,14 +122,17 @@ struct Pending {
     /// When it was ready to clean: when it, or the last part joined onto
     /// it, arrived.
     ready: Instant,
-    /// A list item, or said in a case mode: typed as it is, not tidied.
-    list: bool,
+    manner: manner::Manner,
+    /// How a list item ends.
+    held: Option<Held>,
 }
 
 enum Item {
     Segment(Pending),
     EndSession,
-    NewPassage,
+    /// `elsewhere`: known, or taken, to be at another place on the page than
+    /// where the last one ended.
+    NewPassage { elsewhere: bool },
     /// Voice wake woke up here.
     Wake,
     /// Voice wake went to sleep here.
@@ -135,7 +141,7 @@ enum Item {
     StayedAsleep,
     /// A streaming recognizer's text so far, and whether it's settled (see
     /// [`Heard::Partial`]).
-    Partial(u64, String, bool),
+    Partial(u64, String, bool, manner::Manner),
     /// A test began here ([`crate::Feeder::set_testing`]).
     Test,
     /// A spoken edit of what's been typed into your app ("bear, change …").
@@ -145,10 +151,11 @@ enum Item {
 impl Pending {
     /// Whether this ends a sentence, so cleanup can see it whole. A segment
     /// ending in a comma, a dash or mid-word ("…and said,") is waiting for
-    /// its other half, which is often the line of dialog to quote.
+    /// its other half, which is often the line of dialog to quote. What's
+    /// typed as it's said doesn't wait.
     fn ends_sentence(&self) -> bool {
         let text = self.out.text.trim_end_matches([' ', '\t']);
-        if text.ends_with('\n') || !self.out.has_words() {
+        if self.manner.as_said() || text.ends_with('\n') || !self.out.has_words() {
             return true;
         }
         let text = text.trim_end_matches(['\u{201D}', '\u{2019}', '"', '\'', ')', ']', '\u{00BB}']);
@@ -156,9 +163,9 @@ impl Pending {
     }
 
     /// Whether this can be read on from the segment before it: not the
-    /// start of a paragraph.
+    /// start of a paragraph, nor typed as it's said.
     fn continues(&self) -> bool {
-        !self.out.text.trim_start_matches([' ', '\t']).starts_with('\n')
+        !self.manner.as_said() && !self.out.text.trim_start_matches([' ', '\t']).starts_with('\n')
     }
 }
 
@@ -254,6 +261,8 @@ struct Finisher {
     /// See [`Parts::focus`]; and the app the last segment was dictated into.
     focus: Option<FocusProbe>,
     last_focus: Option<String>,
+    /// See [`Parts::by_hand`].
+    by_hand: Option<HandsProbe>,
     /// See [`PipelineConfig::blank_line_paragraphs`].
     blank_line_paragraphs: bool,
     gate: Gate,
@@ -272,16 +281,23 @@ struct Finisher {
     edits: Vec<edit::Edit>,
     /// See [`PipelineConfig::list_mode`].
     list_mode: bool,
-    /// A list just ended: what comes next starts on a line of its own.
-    after_list: bool,
+    /// List mode was just switched on: nothing said in it yet.
+    list_starts: bool,
+    /// The first thing said in it, until it's scratched.
+    first_item: Option<u64>,
     /// See [`PipelineConfig::case_mode`].
     case_mode: crate::CaseMode,
-    /// List items the speaker went on with over a pause.
-    list_join: list_join::ListJoin,
+    /// How the last utterance asked about is typed, and which it was.
+    manner: Option<(u64, manner::Manner)>,
+    /// What was last taken in ends without a space ([`manner::Manner::bare`]).
+    ends_bare: bool,
+    /// A new passage was asked for since ([`crate::Feeder::new_passage`]),
+    /// as when dictation starts again after a while.
+    begun_anew: bool,
 }
 
 impl Finisher {
-    fn new(cleanup: Option<Box<dyn Cleanup>>, config: PipelineConfig, events: Sender<Event>, live: bool, focus: Option<FocusProbe>) -> Self {
+    fn new(cleanup: Option<Box<dyn Cleanup>>, config: PipelineConfig, events: Sender<Event>, live: bool, focus: Option<FocusProbe>, by_hand: Option<HandsProbe>) -> Self {
         let pad = config.pad;
         let mut finisher = Self {
             vocabulary: config.vocabulary,
@@ -306,6 +322,7 @@ impl Finisher {
             last_segment_at: None,
             focus,
             last_focus: None,
+            by_hand,
             blank_line_paragraphs: config.blank_line_paragraphs,
             gate: Gate::new(config.voice_wake),
             testing: false,
@@ -315,9 +332,12 @@ impl Finisher {
             tidy: None,
             edits: Vec::new(),
             list_mode: config.list_mode,
-            after_list: false,
+            list_starts: config.list_mode,
+            first_item: None,
             case_mode: config.case_mode,
-            list_join: list_join::ListJoin::new(config.list_join),
+            manner: None,
+            ends_bare: false,
+            begun_anew: false,
         };
         finisher.set_pad(pad);
         finisher
@@ -361,11 +381,15 @@ impl Finisher {
                 self.edits.clear();
                 self.emit(Event::SessionEnded);
             }
-            Item::NewPassage => {
+            Item::NewPassage { elsewhere } => {
                 self.tidy_drop();
                 self.typed.clear();
                 self.edits.clear();
-                self.composer.clear();
+                if elsewhere {
+                    self.composer.clear();
+                } else {
+                    self.composer.clear_here();
+                }
             }
             Item::Wake => self.emit(Event::Woke),
             Item::Test => {
@@ -384,7 +408,7 @@ impl Finisher {
             }
             Item::StayedAsleep => self.emit(Event::StayedAsleep),
             Item::Segment(p) => self.finish(p, input),
-            Item::Partial(id, text, settled) => self.partial(id, &text, settled),
+            Item::Partial(id, text, settled, manner) => self.partial(id, &text, settled, manner),
             Item::Edit(action) => self.edit_typed(action),
         }
     }
@@ -432,12 +456,16 @@ impl Finisher {
         let mut crossed_session = false;
         for i in (0..self.queue.len()).rev() {
             match &self.queue[i] {
-                Item::NewPassage => return None,
+                Item::NewPassage { .. } => return None,
                 Item::EndSession | Item::Sleep | Item::Test => crossed_session = true,
                 Item::Wake | Item::StayedAsleep | Item::Partial(..) | Item::Edit(_) => {}
+                // Came to nothing ("scratch that" itself, or a command), and
+                // is there only to take its live words back.
+                Item::Segment(p) if p.out.text.is_empty() => {}
                 Item::Segment(_) => {
                     let Some(Item::Segment(p)) = self.queue.remove(i) else { unreachable!() };
                     self.untype(p.id);
+                    self.item_dropped(p.id);
                     self.emit(Event::Scratched { id: p.id });
                     return Some(p.quote_before);
                 }
@@ -446,6 +474,7 @@ impl Finisher {
         if let Some(flight) = self.in_flight.as_mut().filter(|f| !f.cancelled) {
             flight.cancelled = true;
             let (id, quote_before) = (flight.id, flight.quote_before);
+            self.item_dropped(id);
             self.emit(Event::Scratched { id });
             return Some(quote_before);
         }
@@ -461,6 +490,7 @@ impl Finisher {
     /// Scratches `last`, just taken off [`Finisher::typed`]. Closing marks it
     /// carried are the piece before's, so they stay, or are typed again.
     fn erase_typed(&mut self, last: Typed) {
+        self.item_dropped(last.id);
         self.composer.retract(&last.text);
         let Some(at) = last.closing_at() else {
             return self.emit(Event::Erase { id: last.id, text: last.text, scratch: true });

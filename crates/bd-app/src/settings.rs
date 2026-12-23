@@ -122,9 +122,6 @@ pub struct Settings {
     /// New paragraph where the prose calls for one (topic, place, time).
     pub paragraph_on_topic: bool,
     pub pause_paragraph_secs: f32,
-    /// In a list, words said after a short pause go on the same item
-    /// rather than a new one ([`bd_pipeline::PipelineConfig::list_join`]).
-    pub list_join_pauses: bool,
     /// How long, in seconds, a pause waits for you to go on before the
     /// sentence ends there ([`bd_pipeline::PipelineConfig::sentence_wait`]).
     pub sentence_wait_secs: f32,
@@ -217,7 +214,6 @@ impl Default for Settings {
             paragraph_on_pause: false,
             paragraph_on_topic: false,
             pause_paragraph_secs: 3.0,
-            list_join_pauses: true,
             sentence_wait_secs: 1.5,
             quote_marks: QuoteMarks::Double,
             curly_quotes: true,
@@ -280,7 +276,6 @@ pub struct LiveSettings {
     pub pad: bool,
     pub list_mode: bool,
     pub case_mode: bd_pipeline::CaseMode,
-    pub list_join_pauses: bool,
     pub sentence_wait: Duration,
 }
 
@@ -389,7 +384,6 @@ impl Settings {
             pad: self.pad(),
             list_mode: self.list_mode,
             case_mode: self.case_mode,
-            list_join_pauses: self.list_join_pauses,
             sentence_wait: self.sentence_wait(),
         }
     }

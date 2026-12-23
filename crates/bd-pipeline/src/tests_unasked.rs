@@ -24,7 +24,7 @@ impl Segmenting for Lines {
 }
 
 fn rig(lines: Vec<&'static str>, config: PipelineConfig) -> Pipeline {
-    let parts = Parts { segmenter: Box::new(Lines { said: Vec::new() }), asr: Recognizer::Segments(Box::new(ScriptAsr(lines))), cleanup: None, focus: None };
+    let parts = Parts { segmenter: Box::new(Lines { said: Vec::new() }), asr: Recognizer::Segments(Box::new(ScriptAsr(lines))), cleanup: None, focus: None, by_hand: None };
     Pipeline::spawn(parts, config).unwrap()
 }
 

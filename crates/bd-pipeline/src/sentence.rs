@@ -38,26 +38,50 @@ pub(crate) fn read_on(before: &str, text: &str, names: &[String]) -> String {
 }
 
 /// The first word of `body` in lower case, unless it's "I" ("I'm"), has
-/// capitals after its first letter (NASA, McAllister), is a special word
-/// (the first word of one of `names`) or is known as a name
-/// ([`bd_vocab::is_name`]: Sarah, Monday).
+/// capitals after its first letter (NASA, McAllister), is known as a name
+/// ([`bd_vocab::is_name`]: Sarah, Monday) or starts one of the user's
+/// special words (`names`), or is any capitalized word of one ("Varrow" of
+/// "Port Varrow") but a small one: "The" keeps its capital in "The Hollow",
+/// not in "The eggs".
 pub(crate) fn lower_first_word(body: &mut String, names: &[String]) {
     let Some(start) = body.find(char::is_alphabetic) else { return };
     let word: String = body[start..].chars().take_while(|c| c.is_alphanumeric() || *c == '\'' || *c == '\u{2019}').collect();
     let first = word.chars().next().unwrap_or(' ');
     let rest_upper = word.chars().skip(1).any(char::is_uppercase);
     let bare = word.trim_end_matches("'s").trim_end_matches("\u{2019}s");
+    let special = names.iter().any(|name| starts_with_name(&body[start..], name) || is_word_of(bare, name));
     let keep = word == "I"
         || word.starts_with("I'")
         || word.starts_with("I\u{2019}")
         || rest_upper
         || bd_vocab::is_name(bare)
-        || names.iter().any(|n| n.split_whitespace().next() == Some(bare));
+        || special;
     if keep || !first.is_uppercase() {
         return;
     }
     let lower: String = first.to_lowercase().collect();
     body.replace_range(start..start + first.len_utf8(), &lower);
+}
+
+/// Whether `text` starts with the whole special word `name`.
+fn starts_with_name(text: &str, name: &str) -> bool {
+    let name = name.trim();
+    !name.is_empty() && text.strip_prefix(name).is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+}
+
+/// Whether `word` is one of `name`'s capitalized words, and not one that's
+/// as likely to be there by itself ("The").
+fn is_word_of(word: &str, name: &str) -> bool {
+    name.split_whitespace().any(|w| w == word && w.starts_with(char::is_uppercase)) && !crate::case::is_small(word)
+}
+
+/// Whether `text`, still being spoken, may be the start of a special word of
+/// several whose first word tells nothing by itself ("The" of "The Hollow").
+pub(crate) fn begins_name(text: &str, names: &[String]) -> bool {
+    let text = text.trim();
+    text.starts_with(char::is_uppercase)
+        && crate::case::is_small(text.split_whitespace().next().unwrap_or(""))
+        && names.iter().any(|n| n.trim().strip_prefix(text).is_some_and(|rest| rest.starts_with(' ')))
 }
 
 #[cfg(test)]
@@ -87,6 +111,20 @@ mod tests {
         // Only a word is lowered, not a quote it starts with.
         assert_eq!(on("He said, ", "\u{201C}Go.\u{201D}"), "\u{201C}Go.\u{201D}");
         assert_eq!(on("Hello, ", "\nNew line."), "\nNew line.");
+    }
+
+    #[test]
+    fn a_special_words_small_words_are_only_its_own_in_it() {
+        let names = ["The Hollow".to_string(), "Port Varrow".to_string()];
+        let on = |text: &str| read_on("Hello, ", text, &names);
+        assert_eq!(on("The Hollow is dark."), "The Hollow is dark.");
+        assert_eq!(on("The Hollow's edge."), "The Hollow's edge.");
+        assert_eq!(on("The Hollows are."), "the Hollows are.");
+        assert_eq!(on("The eggs."), "the eggs.");
+        assert_eq!(on("Hollow it was."), "Hollow it was.");
+        assert_eq!(on("Varrow's harbor."), "Varrow's harbor.");
+        assert!(begins_name("The", &names));
+        assert!(!begins_name("The Hollow", &names) && !begins_name("The eggs", &names) && !begins_name("Port", &names) && !begins_name("", &names));
     }
 
     #[test]

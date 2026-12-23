@@ -12,11 +12,12 @@
 //! The pad is a list of spans: a raw span is one segment; a clean span is
 //! the cleaned text of the segments it was made from, which it keeps, so
 //! "scratch that" can take one segment out of it (the rest goes back to raw
-//! and is cleaned again).
+//! and is cleaned again). What was said in list mode or a case mode stays as
+//! it was said: it's never cleaned, only read as context.
 
 use bd_core::PunctuationPlacement;
 
-use crate::compose::join_placed;
+use crate::compose::{Held, join_placed};
 
 /// A clean pass takes at most about this many characters of the pad.
 const BATCH_CHARS: usize = 900;
@@ -76,6 +77,10 @@ struct Seg {
     text: String,
     /// Whether a commanded quotation was open before it.
     quote_before: bool,
+    /// Never cleaned.
+    kept: bool,
+    /// How it ends, when it's a list item.
+    held: Option<Held>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +93,15 @@ struct Span {
 impl Span {
     fn raw(seg: Seg) -> Span {
         Span { segs: vec![seg], cleaned: None }
+    }
+
+    /// Waiting for the cleanup model.
+    fn is_raw(&self) -> bool {
+        self.cleaned.is_none() && !self.kept()
+    }
+
+    fn kept(&self) -> bool {
+        self.segs.iter().any(|s| s.kept)
     }
 
     fn text(&self) -> &str {
@@ -134,7 +148,7 @@ impl Pad {
     }
 
     pub fn has_raw(&self) -> bool {
-        self.spans.iter().any(|s| s.cleaned.is_none())
+        self.spans.iter().any(Span::is_raw)
     }
 
     pub fn set_placement(&mut self, placement: PunctuationPlacement) {
@@ -149,11 +163,48 @@ impl Pad {
 
     /// Adds a segment, raw. `text` is after the command pass.
     pub fn push(&mut self, id: u64, text: String, quote_before: bool) {
+        self.push_seg(Seg { id, text, quote_before, kept: false, held: None });
+    }
+
+    /// Adds a segment that stays as it is: a list item, which ends as `held`
+    /// says, or one in a case mode.
+    pub fn push_kept(&mut self, id: u64, text: String, quote_before: bool, held: Option<Held>) {
+        self.push_seg(Seg { id, text, quote_before, kept: true, held });
+    }
+
+    /// How the list item at the end ended, if there is one.
+    pub fn held(&self) -> Option<&Held> {
+        self.held_before(self.spans.len())
+    }
+
+    /// The same for the one before span `i`.
+    pub fn held_before(&self, i: usize) -> Option<&Held> {
+        self.spans[..i].last().and_then(|s| s.segs.last()).and_then(|s| s.held.as_ref())
+    }
+
+    /// The mark the list item at the end, if there is one, was left without.
+    pub fn marks_left_off(&self) -> &str {
+        self.held().map_or("", |h| h.marks.as_str())
+    }
+
+    /// What's pushed next isn't in the list: the item at the end, if there
+    /// is one, gets the mark it was left without.
+    pub fn end_item(&mut self) {
+        if let Some(span) = self.spans.last_mut()
+            && let Some(held) = span.segs.last_mut().and_then(|s| s.held.as_mut())
+        {
+            let marks = std::mem::take(&mut held.marks);
+            span.text_mut().push_str(&marks);
+        }
+    }
+
+    fn push_seg(&mut self, seg: Seg) {
+        let Seg { id, ref text, .. } = seg;
         self.live.clear();
         if text.trim().is_empty() && !text.contains('\n') {
             return;
         }
-        self.spans.push(Span::raw(Seg { id, text, quote_before }));
+        self.spans.push(Span::raw(seg));
         self.history.push(Change::Segment(id));
     }
 
@@ -186,6 +237,11 @@ impl Pad {
         }
     }
 
+    /// Whether the segment `id` is in the pad.
+    pub fn has(&self, id: u64) -> bool {
+        self.spans.iter().any(|s| s.segs.iter().any(|g| g.id == id))
+    }
+
     /// Empties the pad, which "scratch that" can undo. False if it was empty.
     pub fn clear(&mut self) -> bool {
         if self.spans.is_empty() {
@@ -203,8 +259,19 @@ impl Pad {
             return false;
         }
         let before = self.spans.clone();
-        for span in self.spans.iter_mut().rev() {
-            if edit_text(span.text_mut(), from, to) {
+        for i in (0..self.spans.len()).rev() {
+            let span = &mut self.spans[i];
+            // Only a list item has one, and it's a span of its own.
+            let mut held = span.segs.last_mut().and_then(|s| s.held.take());
+            let item = held.is_some();
+            let edited = edit_item(span.text_mut(), &mut held, from, to);
+            if let Some(seg) = span.segs.last_mut() {
+                seg.held = held;
+            }
+            if edited {
+                if item && span.text().is_empty() {
+                    self.spans.remove(i);
+                }
                 self.history.push(Change::Edit(before));
                 return true;
             }
@@ -233,7 +300,7 @@ impl Pad {
                 pop_part(&mut parts);
             }
             acc.push_str(&delta);
-            let clean = no_model || span.cleaned.is_some();
+            let clean = no_model || !span.is_raw();
             push_part(&mut parts, delta, clean);
         }
         if !self.live.is_empty() {
@@ -268,13 +335,13 @@ impl Pad {
     /// in, from its start, through its last raw sentence that's finished.
     /// With `all`, through the last raw span, finished or not.
     pub fn next_batch(&self, all: bool) -> Option<Batch> {
-        let first_raw = self.spans.iter().position(|s| s.cleaned.is_none())?;
+        let first_raw = self.spans.iter().position(Span::is_raw)?;
         // Back to the start of the paragraph, within the size limit.
         let mut start = first_raw;
         let mut size = self.spans[first_raw].text().chars().count();
         while start > 0 {
             let prev = self.spans[start - 1].text();
-            if starts_paragraph(self.spans[start].text()) || ends_paragraph(prev) {
+            if self.spans[start - 1].kept() || starts_paragraph(self.spans[start].text()) || ends_paragraph(prev) {
                 break;
             }
             size += prev.chars().count();
@@ -287,6 +354,11 @@ impl Pad {
         let mut finished = None;
         let mut end = start;
         while end < self.spans.len() {
+            if self.spans[end].kept() {
+                // Nothing more comes to finish it.
+                finished = Some((end, raw.clone()));
+                break;
+            }
             // One paragraph a pass.
             if end > first_raw && (starts_paragraph(self.spans[end].text()) || ends_paragraph(self.spans[end - 1].text())) {
                 break;
@@ -394,7 +466,23 @@ fn last_paragraphs(text: &str, n: usize) -> &str {
     text
 }
 
-/// The byte range of the last whole-word, ASCII-case-insensitive `needle`.
+/// [`edit_text`] for a piece that may be a list item, which ended as `held`
+/// says. With no words left it's no longer an item, and the mark of the one
+/// before that it began with goes too: that one is last again, without it. A
+/// mark that was said stays.
+pub(crate) fn edit_item(text: &mut String, held: &mut Option<Held>, from: &str, to: &str) -> bool {
+    if !edit_text(text, from, to) {
+        return false;
+    }
+    if !text.contains(char::is_alphanumeric)
+        && let Some(item) = held.take()
+        && let Some(rest) = text.strip_prefix(&item.lead)
+    {
+        *text = rest.trim_matches(' ').to_string();
+    }
+    true
+}
+
 /// Replaces the last `from` in `text` (whole words, ignoring case) with
 /// `to`, capitalized like what it replaces; an empty `to` cuts it out. False
 /// when `from` isn't there.
@@ -412,6 +500,7 @@ pub(crate) fn edit_text(text: &mut String, from: &str, to: &str) -> bool {
     true
 }
 
+/// The byte range of the last whole-word, ASCII-case-insensitive `needle`.
 fn find_last(hay: &str, needle: &str) -> Option<(usize, usize)> {
     let (h, n) = (hay.as_bytes(), needle.as_bytes());
     if n.len() > h.len() {

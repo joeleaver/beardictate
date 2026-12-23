@@ -7,7 +7,7 @@ use bd_core::{Asr, AudioSegment, BoxError, SAMPLE_RATE};
 use crossbeam_channel::{Receiver, Sender};
 
 use super::gate::Gate;
-use super::list_join::Ending;
+use super::placing::Ending;
 use super::{Cut, Heard, noise, wake};
 use crate::gain::Raised;
 use crate::voice::VoiceLevel;

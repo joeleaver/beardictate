@@ -23,7 +23,7 @@ pub enum Act {
     Dialog { on: bool },
     /// The bear on screen.
     Bear { on: bool },
-    /// List mode: items on lines of their own, bare.
+    /// List mode: items for the editor's bullets, bare.
     List { on: bool },
     /// A case mode: title case, lower case, all caps, or normal.
     Case { to: bd_pipeline::CaseMode },
@@ -119,6 +119,8 @@ pub fn entries(shared: &Shared) -> Vec<Entry> {
 
 /// Does what an entry says. On the UI thread.
 pub fn perform(shared: &Shared, act: Act) {
+    // Every one is picked from a menu, the bear's or the tray's.
+    bd_platform::clicked_ours();
     match act {
         Act::Toggle => engine_send(engine::Command::Toggle),
         Act::Microphone { on } => change(shared, |st| st.microphone_on = on),

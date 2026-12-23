@@ -163,6 +163,7 @@ fn spawn_pipeline(args: &DictateArgs) -> Result<Pipeline> {
         asr,
         cleanup: cleanup.map(|c| Box::new(c.engine) as _),
         focus: None,
+        by_hand: None,
     };
     let mut style = args.style.style();
     style.dialog = !args.no_dialog;
@@ -254,7 +255,6 @@ impl Reporter {
                 return Some(Output::Erase(text.clone()));
             }
             Event::Scratched { id } => eprintln!("[{id}] scratched"),
-            Event::Rejoined { id, onto } => eprintln!("[{id}] goes on the list item of [{onto}]"),
             Event::Paused(p) if self.verbose => eprintln!("[went on after {} ms, of {} ms]", p.pause.as_millis(), p.wait.as_millis()),
             Event::Paused(_) => {}
             Event::Woke => eprintln!("[awake]"),

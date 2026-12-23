@@ -4,6 +4,7 @@
 
 mod clipboard;
 mod edit_control;
+mod hands;
 mod process;
 mod sendinput;
 
@@ -15,6 +16,7 @@ use crate::error::PlatformError;
 use crate::text::Token;
 use crate::win_keys::paste_events;
 
+pub(crate) use hands::hands_since;
 pub use sendinput::INJECTED_MARKER;
 
 pub(crate) struct WindowsBackend {

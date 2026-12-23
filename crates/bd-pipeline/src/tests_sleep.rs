@@ -110,7 +110,7 @@ fn rig(lines: Vec<Vec<&'static str>>, config: PipelineConfig) -> Pipeline {
         segmenter: Box::new(OpenUtterance::default()),
         asr: Recognizer::Live(Box::new(Stream { lines, line: 0, fed: 0, text: "" })),
         cleanup: None,
-        focus: None,
+        focus: None, by_hand: None,
     };
     let p = Pipeline::spawn(parts, awake_with(config)).unwrap();
     p.set_awake(true);
@@ -204,7 +204,7 @@ fn typed_once_a_sentence_cut_by_sleep_is_cleaned_and_typed() {
         segmenter: Box::new(OpenUtterance::default()),
         asr: Recognizer::Live(Box::new(Stream { lines: vec![vec!["Um, we", "Um, we go"]], line: 0, fed: 0, text: "" })),
         cleanup: Some(Box::new(FakeCleanup { contexts: contexts.clone(), gate: None })),
-        focus: None,
+        focus: None, by_hand: None,
     };
     let p = Pipeline::spawn(parts, awake_with(typed_once())).unwrap();
     p.set_awake(true);
@@ -222,7 +222,7 @@ fn a_segment_recognizer_hears_an_utterance_cut_by_sleep() {
         segmenter: Box::new(OpenUtterance::default()),
         asr: Recognizer::Segments(Box::new(ScriptAsr(vec!["Yes."]))),
         cleanup: None,
-        focus: None,
+        focus: None, by_hand: None,
     };
     let p = Pipeline::spawn(parts, awake_with(PipelineConfig::default())).unwrap();
     p.set_awake(true);
@@ -240,7 +240,7 @@ fn turning_voice_wake_on_mid_sentence_types_it_whole() {
         segmenter: Box::new(OpenUtterance::default()),
         asr: Recognizer::Live(Box::new(Stream { lines, line: 0, fed: 0, text: "" })),
         cleanup: None,
-        focus: None,
+        focus: None, by_hand: None,
     };
     let p = Pipeline::spawn(parts, PipelineConfig::default()).unwrap();
     say(&p, 0);
@@ -256,7 +256,7 @@ fn turning_voice_wake_on_mid_sentence_types_it_whole() {
 
 /// Asleep, with a streaming recognizer, or one of whole segments.
 fn asleep(asr: Recognizer, config: PipelineConfig) -> Pipeline {
-    let parts = Parts { segmenter: Box::new(OpenUtterance::default()), asr, cleanup: None, focus: None };
+    let parts = Parts { segmenter: Box::new(OpenUtterance::default()), asr, cleanup: None, focus: None, by_hand: None };
     Pipeline::spawn(parts, awake_with(config)).unwrap()
 }
 

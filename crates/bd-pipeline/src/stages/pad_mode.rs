@@ -7,8 +7,10 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, never, select};
 
 use super::cleaner::{Cleaned, Cleaner};
-use super::{Finisher, Heard, pad_voice};
-use crate::compose::single_return_paragraphs;
+use super::manner::Manner;
+use super::placing::goes_on;
+use super::{Finisher, Heard, list, pad_voice};
+use crate::compose::{Held, single_return_paragraphs};
 use crate::pad::{Batch, Pad};
 use crate::{Event, PadAction, Stage};
 
@@ -122,29 +124,68 @@ impl Finisher {
         }
     }
 
-    pub(super) fn pad_push(&mut self, id: u64, text: String, quote_before: bool) {
-        let as_said = self.as_said();
+    /// `held`: how it ends, when it's a list item.
+    pub(super) fn pad_push(&mut self, id: u64, text: String, manner: Manner, held: Option<Held>) {
+        let Some(mode) = self.pad.as_mut() else { return };
+        if !manner.list && goes_on(&text) {
+            mode.pad.end_item();
+        }
         let Some(mode) = self.pad.as_ref() else { return };
         // As typed into an app: no capital reading on from an open
         // sentence, and the special words' own spaces.
-        let text = self.join_on(&mode.pad.settled(), &text, as_said);
+        let said = text;
+        let text = self.on_from(&mode.pad.settled(), mode.pad.held(), &said, manner);
+        let held = held.map(|h| h.led_by(mode.pad.held(), &said, &text));
         let Some(mode) = self.pad.as_mut() else { return };
-        mode.pad.push(id, text, quote_before);
+        if manner.as_said() {
+            mode.pad.push_kept(id, text, manner.quote_open, held);
+        } else {
+            mode.pad.push(id, text, manner.quote_open);
+        }
         mode.last_heard = Instant::now();
         self.pad_emit();
     }
 
     /// A streaming recognizer's text so far, shown at the end of the pad.
-    pub(super) fn pad_live(&mut self, text: &str) {
+    /// Its commands are carried out when it ends.
+    pub(super) fn pad_live(&mut self, text: &str, manner: Manner) {
+        let mut shown = bd_vocab::breaks_as_text(&self.own_words(text));
+        let Some(mode) = self.pad.as_ref() else { return };
+        let ends_item = if !manner.list && goes_on(&shown) { mode.pad.marks_left_off().to_string() } else { String::new() };
+        if manner.as_said() && shown.chars().any(char::is_alphanumeric) {
+            let cased = manner.case != crate::CaseMode::Normal;
+            if cased {
+                shown = self.in_case(&shown, manner.case, &[]);
+            }
+            if manner.list {
+                shown = list::item(&shown, &[], cased, &self.vocabulary.spellings()).0;
+            }
+            shown = self.on_from(&mode.pad.settled(), mode.pad.held(), &shown, manner);
+        }
+        if !ends_item.is_empty() {
+            // Only shown: these may turn out to be a command, or nothing,
+            // and the item ends as it did.
+            shown = format!("{ends_item} {}", shown.trim_start());
+        }
         let Some(mode) = self.pad.as_mut() else { return };
-        mode.pad.set_live(text);
+        mode.pad.set_live(&shown);
         mode.last_heard = Instant::now();
         self.pad_emit();
     }
 
     /// "Scratch that": see [`Pad::undo`].
     pub(super) fn pad_undo(&mut self) -> Option<bool> {
-        let quote = self.pad.as_mut()?.pad.undo(self.quote_open);
+        let pad = &mut self.pad.as_mut()?.pad;
+        // Not one sent or cleared before.
+        let first = self.first_item.filter(|&id| pad.has(id));
+        let quote = pad.undo(self.quote_open);
+        if let Some(first) = first.filter(|&id| !pad.has(id)) {
+            self.item_dropped(first);
+            // Undone with the pad's button while the next was being said.
+            if let Some((_, manner)) = self.manner.as_mut() {
+                manner.first = true;
+            }
+        }
         self.pad_emit();
         quote
     }
@@ -255,8 +296,12 @@ impl Finisher {
         };
         let Some(mode) = self.pad.as_ref() else { return };
         // The model may give back a capital after an open sentence, or drop
-        // a special word's own spaces. Only sentence case is tidied.
-        let text = self.join_on(&mode.pad.text_before(batch.start), &text, false);
+        // a special word's own spaces. After a list item it's a new sentence.
+        let text = if mode.pad.held_before(batch.start).is_some() {
+            self.vocabulary.space(&text)
+        } else {
+            self.join_on(&mode.pad.text_before(batch.start), &text)
+        };
         let Some(mode) = self.pad.as_mut() else { return };
         let kept = mode.pad.apply(batch, &text);
         tracing::info!(ms = elapsed.as_millis(), chars = raw.chars().count(), kept, "pad cleaned");

@@ -15,12 +15,14 @@ use crate::{Event, Stage};
 
 impl Finisher {
     pub(super) fn finish(&mut self, p: Pending, input: &Receiver<Heard>) {
-        self.in_flight = Some(InFlight { id: p.id, quote_before: p.quote_before, cancelled: false });
+        // Nothing to scratch in one that came to nothing.
+        self.in_flight = (!p.out.text.is_empty()).then_some(InFlight { id: p.id, quote_before: p.quote_before, cancelled: false });
         let ends_sentence = p.ends_sentence();
-        let list = p.list;
+        let (manner, held) = (p.manner, p.held);
         let commanded = p.out.text;
+        self.end_item(p.id, &commanded, manner);
         let behind = self.queue.iter().any(|item| matches!(item, Item::Segment(_)));
-        let (text, cleanup) = if self.types_live() || list {
+        let (text, cleanup) = if self.types_live() || manner.as_said() {
             // Typed as dictated now; tidied in place once it comes back.
             (commanded.clone(), None)
         } else if behind && self.cleanup.is_some() && p.ready.elapsed() > BACKLOG {
@@ -38,12 +40,16 @@ impl Finisher {
         }
         let text = if self.blank_line_paragraphs { text } else { single_return_paragraphs(&text) };
         let base = self.composer.context().to_string();
-        let text = self.join_on(&base, &text, list);
-        let (take_back, text) = self.composer.append_placed(&text, self.style.punctuation);
+        let (take_back, text) = self.place(&base, &text, manner);
+        let held = held.filter(|_| !text.is_empty()).map(|h| h.led_by(self.composer.held(), &commanded, &text));
+        self.composer.put(take_back, &text);
+        if let Some(held) = held {
+            self.composer.hold(held);
+        }
         self.typed_taken_back(self.typed.len(), take_back);
         if self.types_live() {
             self.typed_live(p.id, p.quote_before, &base, take_back, text);
-            if list {
+            if manner.as_said() {
                 return;
             }
             return self.tidy_typed(p.id, ends_sentence);
@@ -96,7 +102,7 @@ impl Finisher {
 mod tests {
     use crossbeam_channel::unbounded;
 
-    use super::super::list_join::Ending;
+    use super::super::placing::Ending;
     use super::*;
     use crate::PipelineConfig;
 
@@ -122,11 +128,12 @@ mod tests {
     #[test]
     fn a_segment_scratched_while_it_is_finished_takes_its_live_words_back() {
         let (events, seen) = unbounded();
-        let mut f = Finisher::new(None, PipelineConfig::default(), events, true, None);
+        let mut f = Finisher::new(None, PipelineConfig::default(), events, true, None, None);
         let mut on_page = String::new();
         assert!(f.types_live());
         // Its words are typed as they're spoken, then it ends.
-        f.partial(1, "We went down to", false);
+        let manner = f.manner(1);
+        f.partial(1, "We went down to", false, manner);
         assert_eq!(page(&mut on_page, &seen), "We went down");
         f.take_in(text(1, "We went down to the shop."));
         let Some(Item::Segment(p)) = f.queue.pop_front() else { panic!("not queued") };

@@ -19,7 +19,6 @@ pub(super) fn writing(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
     let numbers = numbers(__scope, s);
     let spelling = spelling(__scope, s);
     let wait = sentence_wait(__scope, s);
-    let join = toggle(__scope, s, "Allow short pauses within a list item", "Turn this off to start a new item at every pause.", |_| true, |st| &mut st.list_join_pauses);
     rsx! {
         div { style: "display: flex; flex-direction: column; gap: 18px;",
             Title { order: 3, "Writing" }
@@ -36,9 +35,8 @@ pub(super) fn writing(__scope: &mut RenderScope, s: &Shared) -> NodeHandle {
             {numbers}
             {spelling}
             div { style: GROUP,
-                Text { style: HEADING, "Pauses and lists" }
+                Text { style: HEADING, "Pauses" }
                 {wait}
-                {join}
             }
         }
     }

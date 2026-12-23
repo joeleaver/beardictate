@@ -182,7 +182,6 @@ const SETTINGS_HEADER: &str = "\
 #   sentence (in the pad, the paragraph) is tidied in place when you pause; false leaves them be.
 # tidy_device: where the model that tidies runs: \"auto\" (the graphics card if there is one) or \"cpu\"
 #   (the processor only; try it if tidying is slow).
-# list_join_pauses: true to keep words said after a short pause on the same list item.
 # sentence_wait_secs: how long (1 to 3 seconds) a pause waits for you to go on before
 #   the sentence ends there; longer if you pause to think mid-sentence.
 # word_groups: [[word_groups]] with name and enabled, each with

@@ -7,7 +7,8 @@
 use std::time::Duration;
 
 use super::{Finisher, Typed};
-use crate::pad::edit_text;
+use crate::compose::Held;
+use crate::pad::edit_item;
 use crate::{Event, PadAction};
 
 /// Text typed longer ago than this isn't searched: the speaker means
@@ -18,8 +19,15 @@ const EDIT_WINDOW: Duration = Duration::from_secs(60);
 /// after it.
 #[derive(Debug)]
 pub(super) struct Edit {
-    before: Vec<Typed>,
-    after: Vec<Typed>,
+    before: Pieces,
+    after: Pieces,
+}
+
+/// Typed pieces, each with how it ended when it's a list item.
+#[derive(Debug, Clone)]
+struct Pieces {
+    typed: Vec<Typed>,
+    held: Vec<Option<Held>>,
 }
 
 impl Finisher {
@@ -39,13 +47,11 @@ impl Finisher {
             if self.typed[j].at.elapsed() > EDIT_WINDOW {
                 break;
             }
-            let mut text = self.typed[j].text.clone();
-            if !edit_text(&mut text, from, to) {
+            let before = Pieces { typed: self.typed[j..].to_vec(), held: self.held_in(j) };
+            let mut after = before.clone();
+            if !edit_item(&mut after.typed[0].text, &mut after.held[0], from, to) {
                 continue;
             }
-            let before = self.typed[j..].to_vec();
-            let mut after = before.clone();
-            after[0].text = text;
             if let Err(why) = self.retype_pieces(&before, &after) {
                 tracing::info!(why, "voice edit not made");
                 return self.emit(Event::PadNotFound { words: from.to_string() });
@@ -54,6 +60,23 @@ impl Finisher {
             return;
         }
         self.emit(Event::PadNotFound { words: from.to_string() });
+    }
+
+    /// How each of the typed pieces from `j` on ended, for the list items.
+    fn held_in(&self, j: usize) -> Vec<Option<Held>> {
+        let mut end = self.composer.context().len();
+        let mut held: Vec<_> = self.typed[j..]
+            .iter()
+            .rev()
+            .map(|t| {
+                // One edited to nothing ends where the one before it does.
+                let of = self.composer.held_at(end).filter(|_| !t.text.is_empty()).cloned();
+                end = end.saturating_sub(t.text.len());
+                of
+            })
+            .collect();
+        held.reverse();
+        held
     }
 
     fn undo_edit(&mut self) {
@@ -73,9 +96,10 @@ impl Finisher {
 
     /// Replaces the last typed pieces, `old` (which must be what's there),
     /// with `new`, on the page and in [`Finisher::typed`].
-    fn retype_pieces(&mut self, old: &[Typed], new: &[Typed]) -> Result<(), &'static str> {
+    fn retype_pieces(&mut self, old: &Pieces, new: &Pieces) -> Result<(), &'static str> {
+        let (old, held, new) = (&old.typed, &new.held, &new.typed);
         let k = self.typed.len().checked_sub(old.len()).ok_or("typed since")?;
-        if self.typed[k..] != *old {
+        if self.typed[k..] != old[..] {
             return Err("typed since");
         }
         let finished: String = old.iter().map(|t| t.text.as_str()).collect();
@@ -90,6 +114,7 @@ impl Finisher {
         let ids: Vec<u64> = old.iter().map(|t| t.id).collect();
         self.tidy_void(&ids);
         self.typed.splice(k.., new.iter().cloned());
+        self.composer.hold_pieces(new.iter().map(|t| t.text.len()).zip(held.iter().cloned()).collect());
         Ok(())
     }
 }

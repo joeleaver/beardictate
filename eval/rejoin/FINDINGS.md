@@ -1,5 +1,9 @@
 # Rejoining a sentence the listener closed at a thinking pause
 
+Update, 2026-12-23: `list_join.rs` and its setting are gone. List mode no longer
+starts a line by itself, so there is nothing to join (DESIGN.md, "List mode never
+starts a line").
+
 2026-11-26. Can the app take back the full stop its listener adds when the
 speaker pauses mid-sentence for longer than its deadline, by a text rule,
 by the cleanup model (Bear, as shipped), or by stock Gemma 4 E2B? And, in

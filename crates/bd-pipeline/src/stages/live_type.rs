@@ -15,9 +15,9 @@
 use bd_commands::{ActionKind, command_tail};
 
 use super::wake::NAMES;
+use super::manner::Manner;
 use super::{Finisher, MAX_ERASABLE, Typed};
-use crate::Event;
-use crate::compose::join_placed;
+use crate::{CaseMode, Event};
 use crate::end_mark::closing_taken;
 
 /// The utterance being typed live.
@@ -34,21 +34,20 @@ impl Finisher {
     /// A streaming recognizer's text so far for utterance `id`.
     /// `settled` once it has ended: its last word is typed too.
     /// Only what was heard awake is queued (`take_in.rs`).
-    pub(super) fn partial(&mut self, id: u64, text: &str, settled: bool) {
+    pub(super) fn partial(&mut self, id: u64, text: &str, settled: bool, manner: Manner) {
         if self.pad.is_some() {
-            let shown = bd_vocab::breaks_as_text(&self.own_words(text));
-            return self.pad_live(&shown);
+            return self.pad_live(text, manner);
         }
-        let Some(body) = self.stable(id, text, settled) else { return };
+        let Some(body) = self.stable(text, settled, manner) else { return };
+        self.end_item(id, &body, manner);
         let base = self.composer.context().to_string();
-        let body = self.join_on(&base, &body, self.as_said());
-        let (take_back, delta) = join_placed(&base, &body, self.style.punctuation);
+        let (take_back, delta) = self.place(&base, &body, manner);
         // The space after it comes with the next words, or at the end.
         self.retype(id, &base, take_back, delta.trim_end_matches(' '));
     }
 
     /// The finished utterance's text, `take_back` and `text` as
-    /// [`crate::Composer::append`] gave them after `base`: makes the page
+    /// [`Finisher::place`] gave them after `base`: makes the page
     /// match, and remembers it for "scratch that".
     pub(super) fn typed_live(&mut self, id: u64, quote_before: bool, base: &str, take_back: usize, text: String) {
         self.retype(id, base, take_back, &text);
@@ -72,34 +71,45 @@ impl Finisher {
         }
     }
 
-    /// The part of utterance `id`'s `text` that won't change, vocabulary
-    /// and commands applied; `None` when nothing is sure yet. All of it
-    /// when `settled`.
-    fn stable(&mut self, id: u64, text: &str, settled: bool) -> Option<String> {
+    /// The part of an utterance's `text` that won't change, vocabulary and
+    /// commands applied; `None` when nothing is sure yet. All of it when
+    /// `settled`.
+    fn stable(&mut self, text: &str, settled: bool, manner: Manner) -> Option<String> {
         let words: Vec<&str> = text.split_whitespace().collect();
         let mut n = if settled { words.len() } else { words.len().saturating_sub(1) };
         // A sentence starting "bear, …" may be voice wake's, or an edit
         // ("bear, change Smith to Smythe"): it waits for the utterance's end.
-        if let Some(i) = name_at_sentence_start(&words[..n])
-        {
+        if let Some(i) = name_at_sentence_start(&words[..n]) {
             n = i;
         }
         n -= command_tail(&words[..n], &self.pass.config);
+        if manner.case == CaseMode::Title && !settled {
+            // "Of" has a capital only as a title's last word, which it isn't
+            // when another is coming.
+            while n > 1 && crate::case::is_small(words[n - 1].trim_matches(|c: char| !c.is_alphanumeric())) {
+                n -= 1;
+            }
+        }
         if n == 0 {
             return None;
         }
-        let out = self.pass.apply(&self.own_words(&words[..n].join(" ")), self.quote_open);
+        let out = self.pass.apply(&self.own_words(&words[..n].join(" ")), manner.quote_open);
         let scratches = out.actions.iter().any(|a| {
             matches!(a.kind, ActionKind::ScratchPreviousSegment | ActionKind::ScratchWithinSegment { .. })
         });
         // A "scratch that" takes effect when the utterance ends.
         let mut body = out.text.trim_end_matches([' ', '\t']).to_string();
-        let joins = !scratches && out.has_words() && self.joins_on(id, &body);
-        if self.case_mode != crate::CaseMode::Normal && out.has_words() {
-            body = self.in_case(&body, &out.actions);
+        let names = self.vocabulary.spellings();
+        if !settled && crate::sentence::begins_name(&body, &names) {
+            // Its capital goes by the rest of the name.
+            return None;
         }
-        if self.list_mode && out.has_words() {
-            body = super::list::item(&body, &out.actions, self.passage_has_text && !joins, &self.vocabulary.spellings());
+        let cased = manner.case != CaseMode::Normal;
+        if cased && out.has_words() {
+            body = self.in_case(&body, manner.case, &out.actions);
+        }
+        if manner.list && out.has_words() {
+            body = super::list::item(&body, &out.actions, cased, &names).0;
         }
         (!scratches && (body.chars().any(char::is_alphanumeric) || body.contains('\n'))).then_some(body)
     }
